@@ -68,7 +68,7 @@ fn test_inherited_prop_propagates_to_deep_children() {
     let mut harness = HeadlessHarness::new_with_size(root, root_view, 100.0, 100.0);
 
     // Initial: leaf should be RED
-    let style = harness.get_computed_style(leaf_id);
+    let style = harness.computed_style(leaf_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::RED),
@@ -81,7 +81,7 @@ fn test_inherited_prop_propagates_to_deep_children() {
     harness.rebuild();
 
     // Leaf should now be BLUE (inherited prop propagated through 4 levels)
-    let style = harness.get_computed_style(leaf_id);
+    let style = harness.computed_style(leaf_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -115,7 +115,7 @@ fn test_inherited_prop_propagates_to_siblings() {
 
     // All children should be GREEN
     for id in &child_ids {
-        let style = harness.get_computed_style(*id);
+        let style = harness.computed_style(*id);
         let bg = style.get(Background);
         assert!(
             matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GREEN),
@@ -129,7 +129,7 @@ fn test_inherited_prop_propagates_to_siblings() {
 
     // All children should now be YELLOW
     for id in &child_ids {
-        let style = harness.get_computed_style(*id);
+        let style = harness.computed_style(*id);
         let bg = style.get(Background);
         assert!(
             matches!(bg, Some(Brush::Solid(c)) if c == palette::css::YELLOW),
@@ -158,7 +158,7 @@ fn test_hover_selector_view_updates_correctly() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial: should be GRAY
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
@@ -167,7 +167,7 @@ fn test_hover_selector_view_updates_correctly() {
 
     // Hover: move pointer into the view
     harness.pointer_move(50.0, 50.0);
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::LIGHT_BLUE),
@@ -176,7 +176,7 @@ fn test_hover_selector_view_updates_correctly() {
 
     // Un-hover: move pointer outside
     harness.pointer_move(150.0, 150.0);
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
@@ -210,7 +210,7 @@ fn test_child_with_selectors_receives_inherited_updates() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Initial: child should be RED (from inherited)
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::RED),
@@ -223,7 +223,7 @@ fn test_child_with_selectors_receives_inherited_updates() {
     harness.rebuild();
 
     // Child should now be BLUE (inherited prop update propagated correctly)
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -258,7 +258,7 @@ fn test_class_application_triggers_child_recalc() {
     let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Child should have PURPLE background from class
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::PURPLE),
@@ -295,7 +295,7 @@ fn test_dynamic_class_change_updates_children() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Initial: no class styling, no background
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         bg.is_none(),
@@ -308,7 +308,7 @@ fn test_dynamic_class_change_updates_children() {
     harness.rebuild();
 
     // Child should now be LIME (class styling applied)
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::LIME),
@@ -342,7 +342,7 @@ fn test_disabled_state_propagates_to_children() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Initial: child should be GREEN
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GREEN),
@@ -354,7 +354,7 @@ fn test_disabled_state_propagates_to_children() {
     harness.rebuild();
 
     // Child should now be DARK_GRAY (inherited disabled state)
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::DARK_GRAY),
@@ -389,7 +389,7 @@ fn test_rapid_style_updates() {
         color_signal.set(color);
         harness.rebuild();
 
-        let style = harness.get_computed_style(id);
+        let style = harness.computed_style(id);
         let bg = style.get(Background);
         assert!(
             matches!(bg, Some(Brush::Solid(c)) if c == color),
@@ -422,7 +422,7 @@ fn test_combined_inherited_and_local_changes() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Initial check
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(matches!(bg, Some(Brush::Solid(c)) if c == palette::css::RED));
 
@@ -432,7 +432,7 @@ fn test_combined_inherited_and_local_changes() {
     harness.rebuild();
 
     // Should reflect both changes
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -455,7 +455,7 @@ fn test_empty_hierarchy() {
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Should not panic
-    let _style = harness.get_computed_style(id);
+    let _style = harness.computed_style(id);
 }
 
 /// Test very deep nesting (stress test for propagation).
@@ -492,7 +492,7 @@ fn test_very_deep_nesting_propagation() {
 
     // Should not panic, and style should be computed
     let root_id = harness.root_id();
-    let _style = harness.get_computed_style(root_id);
+    let _style = harness.computed_style(root_id);
 }
 
 /// Test that views without any styles still work.
@@ -508,5 +508,5 @@ fn test_unstyled_views() {
     let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Should not panic
-    let _style = harness.get_computed_style(child_id);
+    let _style = harness.computed_style(child_id);
 }

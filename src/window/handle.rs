@@ -251,7 +251,7 @@ impl WindowHandle {
         )));
         window_handle
             .window_state
-            .mark_style_dirty_selector(window_handle.id.get_element_id(), StyleSelector::DarkMode);
+            .mark_style_dirty_selector(window_handle.id.element_id(), StyleSelector::DarkMode);
         window_handle.size(size.get_untracked());
         // Shows the window, so what it was told while its view was built has to be done.
         if paint_state_initialized {
@@ -553,7 +553,7 @@ impl WindowHandle {
     pub fn event(&mut self, event: Event) {
         set_current_root(self.id.root());
 
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let window_state = &mut self.window_state;
         self.context_menu.around_event(event, |event| {
             GlobalEventCx::new(window_state, root_element_id, event).route_window_event();
@@ -656,7 +656,7 @@ impl WindowHandle {
             return;
         }
         self.window_state.mark_style_dirty_selector(
-            self.window_state.root_view_id.get_element_id(),
+            self.window_state.root_view_id.element_id(),
             StyleSelector::DarkMode,
         );
         if let Some(theme) = theme {
@@ -692,7 +692,7 @@ impl WindowHandle {
         self.window_state.set_root_size(size);
         if width_changed {
             self.window_state.mark_style_dirty_with(
-                self.window_state.root_view_id.get_element_id(),
+                self.window_state.root_view_id.element_id(),
                 StyleReason::with_selectors(StyleSelectors::empty().responsive()),
             );
         }
@@ -795,7 +795,7 @@ impl WindowHandle {
         // Clear paths and file hover state
         self.window_state.file_drag_paths = None;
         set_current_root(self.id.root());
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         GlobalEventCx::new(&mut self.window_state, root_element_id, Event::Extracted)
             .update_hover_from_path(&[]);
         self.process_update();
@@ -894,7 +894,7 @@ impl WindowHandle {
         }
 
         // Clear pending child changes after style pass completes
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Style));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
     }
@@ -907,7 +907,7 @@ impl WindowHandle {
         // Update box tree from layout after layout completes
         self.window_state.update_box_tree_from_layout();
 
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Layout));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
 
@@ -916,14 +916,14 @@ impl WindowHandle {
 
     fn update_box_tree_from_layout(&mut self) {
         self.window_state.update_box_tree_from_layout();
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::BoxTreeUpdate));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
     }
 
     fn process_pending_box_tree_updates(&mut self) {
         self.window_state.process_pending_box_tree_updates();
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(
             UpdatePhaseEvent::BoxTreePendingUpdates,
         ));
@@ -944,7 +944,7 @@ impl WindowHandle {
             .copied()
             .collect();
         for id in has_layout_listener {
-            if let Some(layout) = id.get_layout() {
+            if let Some(layout) = id.layout() {
                 let new_box = kurbo::Rect::from_origin_size(
                     (layout.location.x as f64, layout.location.y as f64),
                     (layout.size.width as f64, layout.size.height as f64),
@@ -996,9 +996,9 @@ impl WindowHandle {
             .copied()
             .collect();
         for id in needs_moved {
-            let transform = id.get_visual_transform();
-            let visual_aabb = id.get_visual_rect();
-            let element_id = id.get_element_id();
+            let transform = id.visual_transform();
+            let visual_aabb = id.visual_rect();
+            let element_id = id.element_id();
 
             let new_visual = VisualChanged {
                 new_visual_aabb: visual_aabb,
@@ -1031,7 +1031,7 @@ impl WindowHandle {
             }
         }
 
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::BoxTreeCommit));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
 
@@ -1045,9 +1045,6 @@ impl WindowHandle {
             match update {
                 FrameUpdate::Layout => {
                     self.window_state.needs_layout = true;
-                }
-                FrameUpdate::BoxTreeCommit => {
-                    self.window_state.needs_box_tree_commit = true;
                 }
                 FrameUpdate::Style(id, reason) => {
                     self.window_state.mark_style_dirty_with(id, reason);
@@ -1170,7 +1167,7 @@ impl WindowHandle {
         cx.paint_with_traversal(self.id);
 
         self.window.pre_present_notify();
-        let root_element_id = cx.window_state.root_view_id.get_element_id();
+        let root_element_id = cx.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::PaintPresent));
         GlobalEventCx::new(cx.window_state, root_element_id, event).route_window_event();
 
@@ -1339,7 +1336,7 @@ impl WindowHandle {
         self.set_cursor();
         self.set_window_semantics();
 
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Complete));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
 
@@ -1352,7 +1349,7 @@ impl WindowHandle {
         let Some(pending) = self.window_state.pending_focus.take() else {
             return;
         };
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let keyboard_navigation = self.window_state.keyboard_navigation;
         // Not routed, so no ProcessingMessages event reaches views here; one is sent separately.
         let cx = GlobalEventCx::new(
@@ -1383,7 +1380,7 @@ impl WindowHandle {
         if !self.focus_is_unavailable() {
             return;
         }
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         GlobalEventCx::new(
             &mut self.window_state,
             root_element_id,
@@ -1448,7 +1445,7 @@ impl WindowHandle {
         self.set_cursor();
         self.set_window_semantics();
 
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Complete));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
     }
@@ -1563,7 +1560,7 @@ impl WindowHandle {
                         let event = ScrollTo { id, rect };
                         let event = Event::new_custom(event);
                         // A scroll moves the boxes under its box, which need not be its view's descendants.
-                        GlobalEventCx::new(&mut self.window_state, self.id.get_element_id(), event)
+                        GlobalEventCx::new(&mut self.window_state, self.id.element_id(), event)
                             .route_along_boxes(id, Phases::BUBBLE);
                     }
                     UpdateMessage::State { id, state } => {
@@ -1608,7 +1605,7 @@ impl WindowHandle {
                         cx.window_state.user_scale = scale;
                         store_app_scale(self.id, scale);
                         cx.window_state.mark_style_dirty_with(
-                            cx.window_state.root_view_id.get_element_id(),
+                            cx.window_state.root_view_id.element_id(),
                             StyleReason::with_selectors(StyleSelectors::empty().responsive()),
                         );
                         cx.window_state.update_screen_size_bp();
@@ -1781,7 +1778,7 @@ impl WindowHandle {
         // After all messages are processed, re-parent any scopes that couldn't find
         // a parent scope earlier (because the view tree wasn't fully assembled yet).
         crate::view::process_pending_scope_reparents();
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(
             UpdatePhaseEvent::ProcessingMessages,
         ));
@@ -1842,7 +1839,7 @@ impl WindowHandle {
                 FrameUpdate::Style(_, reason) => {
                     !(reason.has_animation() || reason.has_transition())
                 }
-                FrameUpdate::Layout | FrameUpdate::BoxTreeCommit => true,
+                FrameUpdate::Layout => true,
             });
         messages
             || scheduled
@@ -2343,7 +2340,7 @@ mod tests {
         let orphan = ViewId::new();
         window_handle
             .window_state
-            .mark_style_dirty(orphan.get_element_id());
+            .mark_style_dirty_with(orphan.element_id(), StyleReason::full_recalc());
 
         // Must quiesce immediately instead of repeatedly trying to style an unreachable view.
         let quiescent =
@@ -2508,7 +2505,7 @@ mod tests {
         for (i, (id, c)) in counts.iter().enumerate().skip(1) {
             assert_eq!(c.get(), 1, "view {i} styled {} times", c.get());
             assert_eq!(
-                harness.get_computed_style(*id).get(FontSize),
+                harness.computed_style(*id).get(FontSize),
                 20.0,
                 "view {i} kept the old font size"
             );
@@ -2533,7 +2530,7 @@ mod tests {
             if self.styled_at_mark.get().is_none() {
                 self.styled_at_mark.set(Some(self.earlier_styled.get()));
                 cx.window_state
-                    .mark_style_dirty(self.earlier.get_element_id());
+                    .mark_style_dirty_with(self.earlier.element_id(), StyleReason::full_recalc());
             }
         }
     }
@@ -2805,7 +2802,7 @@ mod tests {
             });
         let mut harness = HeadlessHarness::new_with_size(root, parent, 400.0, 400.0);
         harness.rebuild();
-        let background = |h: &HeadlessHarness| h.get_computed_style(child_id).get(Background);
+        let background = |h: &HeadlessHarness| h.computed_style(child_id).get(Background);
         assert!(
             matches!(background(&harness), Some(Brush::Solid(c)) if c == css::GRAY),
             "built with the first class rule: {:?}",
@@ -2937,7 +2934,7 @@ mod focus_tests {
         let new = built.get().expect("the child was built");
         assert_eq!(gained.get(), 1, "one focus-gained event");
         assert_eq!(
-            harness.get_layout_rect(new).width(),
+            harness.layout_rect_in_parent(new).width(),
             30.,
             "the focus style applies in the same update"
         );
@@ -2998,7 +2995,7 @@ mod focus_tests {
 
         assert!(harness.is_focused(second_id));
         assert_eq!(
-            harness.get_layout_rect(second_id).width(),
+            harness.layout_rect_in_parent(second_id).width(),
             30.,
             "its focus style applies"
         );
@@ -3376,7 +3373,7 @@ mod focus_tests {
 
         fn background(&self, id: ViewId) -> Option<peniko::Brush> {
             self.harness
-                .get_computed_style(id)
+                .computed_style(id)
                 .get(crate::style::Background)
         }
 
@@ -3462,7 +3459,7 @@ mod focus_tests {
     fn a_removed_focused_view_hands_focus_on_with_no_focus_lost() {
         let mut scene = Hiding::new(true);
         scene.focus_input();
-        let input = scene.input().get_element_id();
+        let input = scene.input().element_id();
 
         scene.present.set(false);
         scene.harness.rebuild();
@@ -3544,7 +3541,7 @@ mod focus_tests {
         );
         let background = scene
             .harness
-            .get_computed_style(scene.outer)
+            .computed_style(scene.outer)
             .get(crate::style::Background);
         assert_ne!(
             background,
@@ -3727,13 +3724,13 @@ mod focus_tests {
 
         fn focus_visible(&self, id: ViewId) -> bool {
             self.harness
-                .get_computed_style(id)
+                .computed_style(id)
                 .get(crate::style::Background)
                 == Some(peniko::Brush::Solid(palette::css::RED))
         }
 
         fn click(&mut self, id: ViewId) {
-            let centre = id.get_visual_rect().center();
+            let centre = id.visual_rect().center();
             self.harness.click(centre.x, centre.y);
             self.harness.rebuild();
         }
@@ -4039,7 +4036,7 @@ mod focus_tests {
         let blue = Some(peniko::Brush::Solid(palette::css::BLUE));
         assert_ne!(
             harness
-                .get_computed_style(holder_id)
+                .computed_style(holder_id)
                 .get(crate::style::Background),
             blue,
             "the holder is not focus-within while the input has focus"
@@ -4049,7 +4046,7 @@ mod focus_tests {
         assert!(harness.is_focused(button_id), "the button has focus back");
         assert_eq!(
             harness
-                .get_computed_style(holder_id)
+                .computed_style(holder_id)
                 .get(crate::style::Background),
             blue,
             "the holder is focus-within again"
@@ -4313,7 +4310,7 @@ mod focus_tests {
             column(vec![a.into_any(), scope.into_any(), d.into_any()]),
         );
         for (id, order) in [(b_id, 1), (f_id, 2), (c_id, 3)] {
-            let element = id.get_element_id();
+            let element = id.element_id();
             let mut meta = id
                 .focus_nav_meta_for_element(element)
                 .expect("the view has focus metadata");
@@ -4402,7 +4399,7 @@ mod focus_tests {
         let mut s = Abcd::new(true, false);
         let (a, b, d) = (("A", s.a), ("B", s.b), ("D", s.d));
         s.scene.moves(a, NK::Tab, Mods::empty(), b);
-        let centre = s.d.get_visual_rect().center();
+        let centre = s.d.visual_rect().center();
         s.scene.harness.click(centre.x, centre.y);
         s.scene.harness.rebuild();
         assert!(

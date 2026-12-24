@@ -1006,7 +1006,7 @@ mod tests {
         assert_eq!(Window::current(), Window::of_root(second.root_id()));
         first.settle().unwrap();
         assert_eq!(id.window(), window);
-        assert_eq!(id.get_visual_rect(), Rect::new(40.0, 0.0, 60.0, 20.0));
+        assert_eq!(id.visual_rect(), Rect::new(40.0, 0.0, 60.0, 20.0));
         first.click(50.0, 10.0);
         let clicks = clicks.get().unwrap();
         assert_eq!(clicks.get_untracked(), 1);
@@ -1017,7 +1017,7 @@ mod tests {
         first.click(50.0, 10.0);
         first.settle().unwrap();
         assert_eq!(clicks.try_get_untracked(), Some(2));
-        assert_eq!(id.get_visual_rect().width(), 22.0);
+        assert_eq!(id.visual_rect().width(), 22.0);
     }
 
     #[test]

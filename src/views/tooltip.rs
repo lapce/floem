@@ -112,8 +112,7 @@ impl View for Tooltip {
         if let Ok(timer) = state.downcast::<Timer>()
             && self.hover_point.map(|(_, t)| t) == Some(*timer)
         {
-            let point =
-                self.id.get_visual_origin() + self.hover_point.unwrap().0.to_vec2() + (0., 10.);
+            let point = self.id.visual_origin() + self.hover_point.unwrap().0.to_vec2() + (0., 10.);
             let overlay = self.id.window().add_overlay(|| {
                 (self.tip)()
                     .class(TooltipClass)

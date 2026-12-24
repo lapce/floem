@@ -108,7 +108,7 @@ fn a_view_asking_to_be_scrolled_to_tells_those_above_it() {
     id.scroll_to(None);
     harness.settle().unwrap();
     for log in [&named, &own] {
-        assert_eq!(all_heard(log).id, id.get_element_id());
+        assert_eq!(all_heard(log).id, id.element_id());
     }
 }
 
@@ -185,7 +185,7 @@ pub mod library {
 use library::Pinned;
 
 fn tell(id: ViewId, event: impl CustomEvent) {
-    let target = id.get_element_id();
+    let target = id.element_id();
     id.route_event(
         Event::new_custom(event),
         RouteKind::Directed {

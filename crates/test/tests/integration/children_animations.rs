@@ -164,7 +164,7 @@ fn a_replaced_view_with_a_remove_animation_stays_until_the_animation_ends() {
             "{call:?}: the replaced view is still in the tree"
         );
         assert!(
-            leaving.get_layout_rect().height() > 0.0,
+            leaving.layout_rect_in_parent().height() > 0.0,
             "{call:?}: the replaced view is still laid out"
         );
         if built.was_built(1) {
@@ -220,7 +220,7 @@ fn a_new_view_plays_its_create_animation_when_a_rerun_attaches_it() {
         harness.advance_clock(DURATION / 2);
         harness.rebuild();
         assert_eq!(
-            built.id(0).get_layout_rect().width(),
+            built.id(0).layout_rect_in_parent().width(),
             100.0,
             "{call:?}: the first build plays no create animation"
         );
@@ -229,7 +229,7 @@ fn a_new_view_plays_its_create_animation_when_a_rerun_attaches_it() {
         harness.rebuild();
         harness.advance_clock(DURATION / 2);
         harness.rebuild();
-        let width = built.id(1).get_layout_rect().width();
+        let width = built.id(1).layout_rect_in_parent().width();
         assert!(
             (width - 50.0).abs() < 1.0,
             "{call:?}: the new view's create animation is half way, width {width}"
@@ -482,7 +482,7 @@ fn shape(parent_id: ViewId) -> Vec<(f64, f64, f64, f64)> {
         .children()
         .into_iter()
         .map(|c| {
-            let r = c.get_layout_rect();
+            let r = c.layout_rect_in_parent();
             (r.x0, r.y0, r.width(), r.height())
         })
         .collect()
@@ -567,7 +567,7 @@ fn a_view_that_waited_keeps_its_own_view_style() {
         let ys: Vec<f64> = column
             .children()
             .iter()
-            .map(|c| c.get_layout_rect().y0)
+            .map(|c| c.layout_rect_in_parent().y0)
             .collect();
         assert_eq!(ys, vec![0.0, 10.0], "{call:?}: the stack is still a column");
     }
@@ -607,7 +607,7 @@ fn a_descendant_of_a_new_view_plays_its_create_animation() {
             }
             harness.advance_clock(DURATION / 2);
             harness.rebuild();
-            let width = inner.borrow()[&1].get_layout_rect().width();
+            let width = inner.borrow()[&1].layout_rect_in_parent().width();
             assert!(
                 (width - 50.0).abs() < 1.0,
                 "{call:?}, old view waited for: {old_leaves_slowly}: the descendant's create \
@@ -676,7 +676,7 @@ fn a_create_animation_that_loops_forever_is_not_started() {
         harness.rebuild();
         harness.advance_clock(DURATION / 2);
         harness.rebuild();
-        let width = built.id(1).get_layout_rect().width();
+        let width = built.id(1).layout_rect_in_parent().width();
         assert_eq!(
             width, 100.0,
             "{call:?}: the looping create animation is not started"
@@ -1351,7 +1351,7 @@ fn other_requests_on_a_waiting_views_id_wait_with_it_and_act_once_it_goes_in() {
                 Request::RouteEvent => target.route_event(
                     Event::Window(WindowEvent::MaximizeChanged(true)),
                     RouteKind::Directed {
-                        target: target.get_element_id(),
+                        target: target.element_id(),
                         phases: Phases::TARGET,
                     },
                 ),

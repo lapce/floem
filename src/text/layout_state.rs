@@ -421,7 +421,7 @@ impl TextLayoutState {
                     is_overflowing: overflows,
                 }),
                 crate::event::RouteKind::Directed {
-                    target: id.get_element_id(),
+                    target: id.element_id(),
                     phases: Phases::TARGET,
                 },
             );
@@ -540,7 +540,7 @@ mod tests {
     use crate::{
         style::{NoWrapOverflow, TextOverflow},
         text::{Attrs, AttrsList, FamilyOwned, FontWeight, OverflowWrap, WordBreak},
-        view::{LayoutNodeCx, MeasureCx},
+        view::{LayoutNodeCx, MeasureFnCx},
     };
     use std::{cell::RefCell, rc::Rc};
     use taffy::{AvailableSpace, NodeId, Size, Style, TaffyTree};
@@ -575,7 +575,7 @@ mod tests {
                 )
                 .unwrap();
 
-            let mut measure_cx = MeasureCx::default();
+            let mut measure_cx = MeasureFnCx::default();
             taffy
                 .compute_layout_with_measure(
                     root,
@@ -611,7 +611,7 @@ mod tests {
             );
 
             taffy.mark_dirty(text).unwrap();
-            measure_cx = MeasureCx::default();
+            measure_cx = MeasureFnCx::default();
             taffy
                 .compute_layout_with_measure(
                     root,
@@ -681,7 +681,7 @@ mod tests {
             },
             NodeId::from(1_u64),
             &Style::DEFAULT,
-            &mut MeasureCx::default(),
+            &mut MeasureFnCx::default(),
         )
     }
 

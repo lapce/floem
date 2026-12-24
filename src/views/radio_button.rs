@@ -63,7 +63,7 @@ fn fire_selected<T: Clone + 'static>(cx: &EventCx, id: ViewId, value: T) {
     id.route_event_with_caused_by(
         Event::new_custom(RadioButtonSelected { value }),
         RouteKind::Directed {
-            target: id.get_element_id(),
+            target: id.element_id(),
             phases: Phases::TARGET,
         },
         Some(cx.event.clone()),
@@ -364,7 +364,7 @@ mod test {
                 shown.set(selected);
                 harness.settle().unwrap();
                 let red = ids.map(|id| {
-                    let background = harness.get_computed_style(circle(id)).get(Background);
+                    let background = harness.computed_style(circle(id)).get(Background);
                     background == Some(css::RED.into())
                 });
                 assert_eq!(red, [selected == 1, selected == 2], "{name}, {selected}");
@@ -389,6 +389,6 @@ mod test {
         assert_eq!(radio.children().len(), 2);
         assert_eq!(dot.parent(), Some(circle(radio)));
         assert_eq!(circle(radio).children(), [dot]);
-        assert!(dot.get_visual_rect().area() > 0.0);
+        assert!(dot.visual_rect().area() > 0.0);
     }
 }

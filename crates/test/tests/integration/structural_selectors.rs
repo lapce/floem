@@ -30,9 +30,9 @@ fn test_first_child_selector_applies() {
     let view = Stack::new().children((child1, child2, child3));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 30.0);
 
-    let s1 = harness.get_computed_style(id1);
-    let s2 = harness.get_computed_style(id2);
-    let s3 = harness.get_computed_style(id3);
+    let s1 = harness.computed_style(id1);
+    let s2 = harness.computed_style(id2);
+    let s3 = harness.computed_style(id3);
     assert!(matches!(s1.get(Background), Some(Brush::Solid(c)) if c == palette::css::RED));
     assert!(matches!(s2.get(Background), Some(Brush::Solid(c)) if c == palette::css::GRAY));
     assert!(matches!(s3.get(Background), Some(Brush::Solid(c)) if c == palette::css::GRAY));
@@ -63,9 +63,9 @@ fn test_last_child_selector_applies() {
     let view = Stack::new().children((child1, child2, child3));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 30.0);
 
-    let s1 = harness.get_computed_style(id1);
-    let s2 = harness.get_computed_style(id2);
-    let s3 = harness.get_computed_style(id3);
+    let s1 = harness.computed_style(id1);
+    let s2 = harness.computed_style(id2);
+    let s3 = harness.computed_style(id3);
     assert!(matches!(s1.get(Background), Some(Brush::Solid(c)) if c == palette::css::GRAY));
     assert!(matches!(s2.get(Background), Some(Brush::Solid(c)) if c == palette::css::GRAY));
     assert!(matches!(s3.get(Background), Some(Brush::Solid(c)) if c == palette::css::BLUE));
@@ -96,9 +96,9 @@ fn test_nth_child_selector_applies() {
     let view = Stack::new().children((child1, child2, child3));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 30.0);
 
-    let s1 = harness.get_computed_style(id1);
-    let s2 = harness.get_computed_style(id2);
-    let s3 = harness.get_computed_style(id3);
+    let s1 = harness.computed_style(id1);
+    let s2 = harness.computed_style(id2);
+    let s3 = harness.computed_style(id3);
     assert!(matches!(s1.get(Background), Some(Brush::Solid(c)) if c == palette::css::GREEN));
     assert!(matches!(s2.get(Background), Some(Brush::Solid(c)) if c == palette::css::GRAY));
     assert!(matches!(s3.get(Background), Some(Brush::Solid(c)) if c == palette::css::GREEN));
@@ -129,10 +129,10 @@ fn test_even_selector_applies_in_dropdown_items() {
     let row_ids = rows.take();
     assert_eq!(row_ids.len(), 4);
 
-    let s1 = harness.get_computed_style(row_ids[0]);
-    let s2 = harness.get_computed_style(row_ids[1]);
-    let s3 = harness.get_computed_style(row_ids[2]);
-    let s4 = harness.get_computed_style(row_ids[3]);
+    let s1 = harness.computed_style(row_ids[0]);
+    let s2 = harness.computed_style(row_ids[1]);
+    let s3 = harness.computed_style(row_ids[2]);
+    let s4 = harness.computed_style(row_ids[3]);
 
     assert!(!matches!(s1.get(Background), Some(Brush::Solid(c)) if c == palette::css::GREEN));
     assert!(matches!(s2.get(Background), Some(Brush::Solid(c)) if c == palette::css::GREEN));

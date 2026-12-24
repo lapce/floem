@@ -390,7 +390,7 @@ mod tests {
         let id = crate::view::View::id(&view);
         let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 100.0);
         let result = harness.settle_within(Duration::from_secs(2));
-        let laid_out = id.get_layout().map(|layout| layout.size.width);
+        let laid_out = id.layout().map(|layout| layout.size.width);
         assert_eq!((result, laid_out), (Ok(()), Some(200.0)));
     }
 

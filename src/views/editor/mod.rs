@@ -2022,7 +2022,7 @@ mod tests {
                 .editor_view_id
                 .get_untracked()
                 .unwrap()
-                .get_visual_origin();
+                .visual_origin();
             let middle = (above.y + below.y) / 2.0;
             (origin.x + above.x + 2.0, origin.y + middle)
         };

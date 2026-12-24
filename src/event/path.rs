@@ -112,7 +112,7 @@ pub(crate) fn hit_test_unplaced(
 ) -> Option<Rc<[ElementId]>> {
     let box_tree = root_id.box_tree();
     let hit_ids = box_tree.borrow_mut().hit_test_visual_stack_unplaced(
-        root_id.get_element_id().0,
+        root_id.element_id().0,
         point,
         understory_box_tree::QueryFilter::new().visible().pickable(),
         placed.0,
@@ -144,7 +144,7 @@ pub(crate) fn hit_test_unplaced(
 /// # Returns
 /// Optional visual path from root to target as Rc<[VisualId]>)
 pub fn hit_test(root_id: ViewId, point: Point) -> Option<Rc<[ElementId]>> {
-    let root_element_id = root_id.get_element_id();
+    let root_element_id = root_id.element_id();
     // Check cache first
     if let Some(cached_result) =
         HIT_TEST_CACHE.with(|cache| cache.borrow().lookup(root_element_id, point))

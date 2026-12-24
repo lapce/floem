@@ -72,7 +72,7 @@ fn scene() -> Scene {
 }
 
 fn centre(view: ViewId) -> (f64, f64) {
-    let rect = view.get_visual_rect_no_clip();
+    let rect = view.visual_rect_no_clip();
     ((rect.x0 + rect.x1) / 2.0, (rect.y0 + rect.y1) / 2.0)
 }
 

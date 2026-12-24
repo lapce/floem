@@ -32,7 +32,7 @@ fn test_class_if_adds_class_when_true() {
     harness.rebuild();
 
     // Should have the TestClass dimensions
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 75.0).abs() < 0.1,
         "View with TestClass should have width 75, got {}",
@@ -68,7 +68,7 @@ fn test_class_if_does_not_add_class_when_false() {
     harness.rebuild();
 
     // Should keep original size, not TestClass size
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "View without TestClass should keep width 100, got {}",
@@ -105,7 +105,7 @@ fn test_class_if_toggles_class_reactively() {
     harness.rebuild();
 
     // Initially: class not applied, should have default 100x100
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Initially should have width 100 (no class), got {}",
@@ -118,7 +118,7 @@ fn test_class_if_toggles_class_reactively() {
     harness.rebuild();
 
     // Should now have TestClass styles applied (but inline styles override)
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     // Note: inline .size() has higher specificity, so this won't change
     // Let's test by NOT having inline styles
     assert!(
@@ -132,7 +132,7 @@ fn test_class_if_toggles_class_reactively() {
     harness.rebuild();
 
     // Should be back to original size
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "After removing TestClass, should have width 100, got {}",
@@ -160,7 +160,7 @@ fn test_class_if_remove_does_not_recurse() {
     harness.rebuild();
 
     // Class is initially applied
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 60.0).abs() < 0.1,
         "With TestClass, width should be 60, got {}",
@@ -173,7 +173,7 @@ fn test_class_if_remove_does_not_recurse() {
 
     // If we get here, no infinite recursion occurred - test passes!
     let layout = child_id
-        .get_layout()
+        .layout()
         .expect("Layout should exist after removing class");
     // Width should revert (no class style, no inline style)
     assert!(
@@ -214,7 +214,7 @@ fn test_multiple_class_if_conditions() {
     apply_a.set(true);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 50.0).abs() < 0.1,
         "With ClassA, width should be 50, got {}",
@@ -225,7 +225,7 @@ fn test_multiple_class_if_conditions() {
     apply_b.set(true);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.width - 50.0).abs() < 0.1,
         "With both classes, width should be 50, got {}",
@@ -241,7 +241,7 @@ fn test_multiple_class_if_conditions() {
     apply_a.set(false);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
     assert!(
         (layout.size.height - 50.0).abs() < 0.1,
         "With ClassB only, height should still be 50, got {}",
@@ -254,7 +254,7 @@ fn test_multiple_class_if_conditions() {
 
     // If we get here without hanging, both remove_class calls worked correctly
     let _layout = child_id
-        .get_layout()
+        .layout()
         .expect("Layout should exist after removing both classes");
 }
 
@@ -319,8 +319,8 @@ fn test_class_if_shared_signal() {
     shared_state.set(true);
     harness.rebuild();
 
-    let layout1 = child1_id.get_layout().expect("Child1 layout should exist");
-    let layout2 = child2_id.get_layout().expect("Child2 layout should exist");
+    let layout1 = child1_id.layout().expect("Child1 layout should exist");
+    let layout2 = child2_id.layout().expect("Child2 layout should exist");
     assert!(
         (layout1.size.width - 60.0).abs() < 0.1,
         "Child1 should have TestClass width"
@@ -335,6 +335,6 @@ fn test_class_if_shared_signal() {
     harness.rebuild();
 
     // If we get here without hanging, remove_class worked on both views
-    let _layout1 = child1_id.get_layout().expect("Child1 layout after remove");
-    let _layout2 = child2_id.get_layout().expect("Child2 layout after remove");
+    let _layout1 = child1_id.layout().expect("Child1 layout after remove");
+    let _layout2 = child2_id.layout().expect("Child2 layout after remove");
 }

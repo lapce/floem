@@ -132,7 +132,7 @@ impl ScrollHandle {
                 cx.window_state.request_paint(parent_id);
             }
             Event::PointerCapture(PointerCaptureEvent::Gained(drag)) => {
-                self.initial_offset = parent_id.get_child_translation();
+                self.initial_offset = parent_id.child_translation();
                 cx.start_drag(
                     *drag,
                     crate::event::DragConfig::new(0., Duration::ZERO, Linear),
@@ -143,10 +143,7 @@ impl ScrollHandle {
                 let pos = dme.current_state.logical_point();
 
                 // Calculate scale (content_size / viewport_size)
-                let viewport_size = parent_id
-                    .get_content_rect_local()
-                    .size()
-                    .get_coord(self.axis);
+                let viewport_size = parent_id.local_content_rect().size().get_coord(self.axis);
                 let content_size = scrolled_size(parent_id).get_coord(self.axis);
                 let scale = content_size / viewport_size;
 
@@ -161,7 +158,7 @@ impl ScrollHandle {
                 );
 
                 // Apply scroll
-                let viewport_size_vec = parent_id.get_content_rect_local().size();
+                let viewport_size_vec = parent_id.local_content_rect().size();
                 let content_size_vec = scrolled_size(parent_id);
                 let max_scroll = (content_size_vec.to_vec2() - viewport_size_vec.to_vec2())
                     .max_by_component(Vec2::ZERO);
@@ -334,7 +331,7 @@ impl ScrollTrack {
                 let pos = e.state.logical_point();
 
                 // Inline click_track logic
-                let viewport = parent_id.get_content_rect_local();
+                let viewport = parent_id.local_content_rect();
                 let content_size = scrolled_size(parent_id);
 
                 let pos_val = pos.get_coord(self.axis);
@@ -361,7 +358,7 @@ impl ScrollTrack {
 
                 cx.window_state.request_paint(parent_id);
 
-                let mut offset = parent_id.get_child_translation();
+                let mut offset = parent_id.child_translation();
                 offset.set_coord(self.axis, new_offset);
                 ScrollEventResult {
                     propagation: EventPropagation::Stop,
@@ -761,7 +758,7 @@ impl Scroll {
         let id = self.id();
         Effect::new(move |_| {
             if let Some(view) = view() {
-                id.update_state_deferred(ScrollState::ScrollToElement(view.get_element_id()));
+                id.update_state_deferred(ScrollState::ScrollToElement(view.element_id()));
             }
         });
 
@@ -773,7 +770,7 @@ impl Scroll {
 /// which counts the child's margin box, in-flow content past the child, and absolute
 /// descendants whose containing block is inside the scroll view.
 fn scrolled_size(scroll: ViewId) -> peniko::kurbo::Size {
-    let viewport = scroll.get_content_rect_local().size();
+    let viewport = scroll.local_content_rect().size();
     let Some(layout) = scroll.taffy_layout(scroll.taffy_node()) else {
         return viewport;
     };
@@ -807,7 +804,7 @@ impl Scroll {
 
     /// The part of the content that shows.
     fn viewport(&self) -> Rect {
-        let size = self.id.get_content_rect_local().size();
+        let size = self.id.local_content_rect().size();
         Rect::from_origin_size(self.scroll_offset.to_point(), size)
     }
 
@@ -832,7 +829,7 @@ impl Scroll {
                 viewport,
             }),
             RouteKind::Directed {
-                target: self.id.get_element_id(),
+                target: self.id.element_id(),
                 phases: crate::event::Phases::TARGET,
             },
         );
@@ -841,7 +838,7 @@ impl Scroll {
     /// The largest offset on each axis: the content size minus the viewport, never below 0, and
     /// 0 on an axis that does not scroll.
     fn max_scroll(&self) -> Vec2 {
-        let viewport_size = self.id.get_content_rect_local().size();
+        let viewport_size = self.id.local_content_rect().size();
         let content_size = scrolled_size(self.id);
         let mut max_scroll =
             (content_size.to_vec2() - viewport_size.to_vec2()).max_by_component(Vec2::ZERO);
@@ -859,7 +856,7 @@ impl Scroll {
         use accesskit::{Action, ActionData, ScrollUnit};
         let step = match request.data {
             Some(ActionData::ScrollUnit(ScrollUnit::Page)) => {
-                self.id.get_content_rect_local().size().to_vec2()
+                self.id.local_content_rect().size().to_vec2()
             }
             _ => Vec2::new(
                 crate::event::DEFAULT_SCROLL_LINE,
@@ -899,7 +896,7 @@ impl Scroll {
     /// # Arguments
     /// * `rect` - The rectangle in content coordinates (relative to the child's layout)
     fn do_ensure_visible(&mut self, rect: Rect) {
-        let viewport = self.id.get_content_rect_local();
+        let viewport = self.id.local_content_rect();
         let viewport_size = viewport.size();
 
         // Calculate the rect's position relative to current scroll position
@@ -940,7 +937,7 @@ impl Scroll {
     }
 
     fn do_scroll_to_element(&mut self, scroll_to: ScrollTo) -> EventPropagation {
-        let child_element_id = self.child.get_element_id();
+        let child_element_id = self.child.element_id();
         let box_tree = self.id.box_tree();
         let mut box_tree = box_tree.borrow_mut();
 
@@ -971,7 +968,7 @@ impl Scroll {
 
         self.do_ensure_visible(target_rect);
 
-        let viewport_size = self.id.get_content_rect_local().size();
+        let viewport_size = self.id.local_content_rect().size();
         let visible_rect = Rect::from_origin_size(self.scroll_offset.to_point(), viewport_size);
 
         if visible_rect.contains_rect(target_rect) {
@@ -988,8 +985,8 @@ impl Scroll {
             self.reported = reported;
             self.id.request_semantics();
         }
-        let viewport = self.id.get_content_rect_local();
-        let full_rect = self.id.get_layout_rect_local();
+        let viewport = self.id.local_content_rect();
+        let full_rect = self.id.local_rect();
         let content_size = (viewport.size().to_vec2() + self.max_scroll()).to_size();
         let thickness = self.scroll_style.scrollbar_width().0;
         let v_inset = self.scroll_style.vertical_bar_inset().0;
@@ -1128,7 +1125,7 @@ impl View for Scroll {
         if UpdatePhaseLayout::extract(&cx.event).is_some() {
             // The content can be shorter now, or the view longer, than the offset allows for.
             // A hidden view has no size, and comes back where it was.
-            let laid_out = self.id.get_layout_rect_local().area() > 0.0;
+            let laid_out = self.id.local_rect().area() > 0.0;
             if laid_out && self.apply_scroll_delta(Vec2::ZERO).is_some() {
                 cx.window_state.request_paint(self.id);
             }
@@ -1196,7 +1193,7 @@ impl View for Scroll {
 
         // Handle scroll wheel events in bubble phase
         if let Event::Pointer(PointerEvent::Scroll(pse)) = &cx.event {
-            let size = self.id.get_layout_rect_local().size();
+            let size = self.id.local_rect().size();
             let delta = pse.resolve_to_points(None, Some(size));
             let delta = -if self.scroll_style.vertical_scroll_as_horizontal()
                 && delta.x == 0.0
@@ -1230,7 +1227,7 @@ impl View for Scroll {
 
         // Check which visual node we're painting
         // Scroll view creates multiple visual IDs for scrollbars/tracks
-        if cx.target_id == self.id.get_element_id() {
+        if cx.target_id == self.id.element_id() {
             // Main scroll container - children painted automatically by traversal
         } else if cx.target_id == self.v_handle.element_id {
             // Painting vertical scrollbar handle
@@ -1655,7 +1652,7 @@ mod tests {
         let bars = Bars::of(&scroll);
         let _harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
 
-        let child_right = child_id.get_layout_rect().x1;
+        let child_right = child_id.layout_rect_in_parent().x1;
         let bar_left = bars.rect(bars.v_track).x0;
         assert!(
             child_right <= bar_left,
@@ -1677,7 +1674,7 @@ mod tests {
         let bars = Bars::of(&scroll);
         let _harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
 
-        let child_bottom = child_id.get_layout_rect().y1;
+        let child_bottom = child_id.layout_rect_in_parent().y1;
         let bar_top = bars.rect(bars.h_track).y0;
         assert!(
             child_bottom <= bar_top,
@@ -1699,7 +1696,8 @@ mod tests {
         let bars = Bars::of(&scroll);
         let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
         let bar_left = bars.rect(bars.v_track).x0;
-        let child_right = || child_id.get_layout_rect().x1 - bars.scroll.get_child_translation().x;
+        let child_right =
+            || child_id.layout_rect_in_parent().x1 - bars.scroll.child_translation().x;
 
         harness.scroll_right(50.0, 50.0, 50.0);
         harness.rebuild();
@@ -1759,7 +1757,7 @@ mod tests {
         harness.scroll_down(50.0, 50.0, 10_000.0);
         harness.scroll_right(50.0, 50.0, 10_000.0);
         harness.rebuild();
-        bars.scroll.get_child_translation()
+        bars.scroll.child_translation()
     }
 
     /// A 100 x 200 child holding a 100 x 50 box styled by `boxed` at top 500, and the box's id.
@@ -1783,7 +1781,7 @@ mod tests {
         let (mut harness, bars) = scroll_of(root, child, |s| s, |s| s);
         let end = scroll_to_the_end(&mut harness, &bars);
         assert_eq!(end.y, 450.0, "the scroll reaches the box's bottom at 550");
-        let shown = placed.get_visual_rect();
+        let shown = placed.visual_rect();
         assert_eq!(
             shown.height(),
             50.0,
@@ -1841,7 +1839,7 @@ mod tests {
         let child_id = child.id();
         let (mut harness, bars) = scroll_of(root, child, |s| s, |s| s);
         assert_eq!(scroll_to_the_end(&mut harness, &bars).y, 120.0);
-        let bottom = child_id.get_visual_rect_no_clip().y1;
+        let bottom = child_id.visual_rect_no_clip().y1;
         assert!(
             bottom <= 100.0,
             "at the end the child ends at {bottom}, inside the viewport"
@@ -1878,14 +1876,14 @@ mod tests {
             |s| s,
             |s| s.scroll_to(|| Some(peniko::kurbo::Point::new(0.0, 400.0))),
         );
-        assert_eq!(bars.scroll.get_child_translation().y, 400.0, "scroll_to");
+        assert_eq!(bars.scroll.child_translation().y, 400.0, "scroll_to");
         drop(harness);
 
         let root = TestRoot::new();
         let (child, _) = tall_child_with_a_box(|s| s, |s| s.absolute());
         let (_harness, bars) = scroll_of(root, child, |s| s, |s| s.scroll_to_percent(|| 50.0));
         assert_eq!(
-            bars.scroll.get_child_translation().y,
+            bars.scroll.child_translation().y,
             225.0,
             "scroll_to_percent(50), half of 450"
         );
@@ -1936,7 +1934,7 @@ mod tests {
         );
         harness.scroll_down(10.0, 10.0, 1000.0);
         harness.settle().unwrap();
-        let top = || content.unwrap().get_visual_rect_no_clip().y0;
+        let top = || content.unwrap().visual_rect_no_clip().y0;
         assert_eq!(top(), -350.0);
         height.set(100.0);
         harness.rebuild();
@@ -1963,6 +1961,6 @@ mod tests {
             hidden.set(hide);
             harness.settle().unwrap();
         }
-        assert_eq!(content.unwrap().get_visual_rect_no_clip().y0, -120.0);
+        assert_eq!(content.unwrap().visual_rect_no_clip().y0, -120.0);
     }
 }

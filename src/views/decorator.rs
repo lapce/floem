@@ -214,6 +214,9 @@ pub trait Decorators: IntoView {
     /// disabled its context menu does not open. The view still hears a
     /// [`Click`](listener::Click), which a `Checkbox` changes on: disable that by its own name.
     ///
+    /// The name of a group, such as [`AnyPointer`](listener::AnyPointer), disables each event in
+    /// it.
+    ///
     /// # Reactivity
     /// This function is reactive and will re-run the disable function automatically in response to changes in signals
     #[cfg_attr(debug_assertions, track_caller)]

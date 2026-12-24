@@ -18,7 +18,7 @@ const TOLERANCE: f64 = 0.5;
 
 /// Asserts `id`'s layout rect, relative to its parent, is `(x, y, width, height)`.
 fn assert_rect(harness: &HeadlessHarness, id: ViewId, expected: (f64, f64, f64, f64), what: &str) {
-    let r = harness.get_layout_rect(id);
+    let r = harness.layout_rect_in_parent(id);
     let actual = (r.x0, r.y0, r.width(), r.height());
     let close = |a: f64, b: f64| (a - b).abs() <= TOLERANCE;
     assert!(
@@ -38,7 +38,7 @@ fn host(view: impl IntoView + 'static) -> impl IntoView {
 }
 
 fn rect(harness: &HeadlessHarness, id: ViewId) -> Rect {
-    harness.get_layout_rect(id)
+    harness.layout_rect_in_parent(id)
 }
 
 /// A 4x2 red PNG.

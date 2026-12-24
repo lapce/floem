@@ -19,9 +19,9 @@ fn styled(s: floem::style::Style) -> floem::style::Style {
 
 /// The text, font size and layout rect of `id`.
 fn shown(harness: &HeadlessHarness, id: ViewId) -> (String, f64, floem::kurbo::Rect) {
-    let name = View::debug_name(&**harness.get_view(id).borrow()).to_string();
-    let size = harness.get_computed_style(id).get(FontSize);
-    (name, size, harness.get_layout_rect(id))
+    let name = View::debug_name(&**harness.view(id).borrow()).to_string();
+    let size = harness.computed_style(id).get(FontSize);
+    (name, size, harness.layout_rect_in_parent(id))
 }
 
 /// The views `make` returns, a decorated value and `Label::new(value).style(styled)`, side by

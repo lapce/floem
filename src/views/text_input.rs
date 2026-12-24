@@ -605,7 +605,7 @@ impl TextInput {
         }
 
         let text_loc = self.get_text_origin();
-        let visual_origin = self.id.get_visual_origin();
+        let visual_origin = self.id.visual_origin();
 
         let pos = Point::new(
             visual_origin.x + self.cursor_x - self.scroll_offset + text_loc.x,
@@ -717,7 +717,7 @@ impl TextInput {
         self.cursor_x = cursor_glyph_pos;
 
         // Update scroll offset using layout context
-        let visible_width = self.id.get_content_rect_local().size().width;
+        let visible_width = self.id.local_content_rect().size().width;
         const SCROLL_PADDING: f64 = 10.0;
 
         let mut scroll_offset = self.scroll_offset;
@@ -979,7 +979,7 @@ impl TextInput {
             Key::Named(NamedKey::Enter) => {
                 self.id.route_event(
                     Event::new_custom(TextInputEnter),
-                    RouteKind::target(self.id.get_element_id()),
+                    RouteKind::target(self.id.element_id()),
                 );
                 true
             }
@@ -1195,7 +1195,7 @@ impl TextInput {
     /// Where the line box is drawn from: it keeps its full height, and the box the text box
     /// edge gives is centred in the content box.
     fn get_text_origin(&self) -> Point {
-        let content_rect = self.id.get_content_rect_local();
+        let content_rect = self.id.local_content_rect();
         let edge = self.style.text_box_edge();
         let mut origin = content_rect.origin();
         self.layout_data
@@ -1373,7 +1373,7 @@ impl View for TextInput {
                         let pos = pu.current.logical_point();
 
                         // Get visible width for scrolling using LayoutCx
-                        let content_rect = self.id.get_content_rect_local();
+                        let content_rect = self.id.local_content_rect();
                         let visible_width = content_rect.size().width;
 
                         if pos.x < content_rect.x0 && pos.x < self.last_pointer_down.x {
@@ -1555,8 +1555,8 @@ impl View for TextInput {
         let text_start_point = self.get_text_origin();
 
         // Apply custom clip for text content area
-        let mut clip_rect = self.id.get_layout_rect_local();
-        let content_rect = self.id.get_content_rect_local();
+        let mut clip_rect = self.id.local_rect();
+        let content_rect = self.id.local_content_rect();
         clip_rect.x0 = content_rect.x0;
         clip_rect.x1 = content_rect.x1;
         cx.clip(&clip_rect);
@@ -2069,7 +2069,7 @@ mod tests {
         let (mut harness, probe, _) = placed_input("hi", |s| {
             s.padding(0.0).border(0.0).width(200.0).height(60.0)
         });
-        let content = probe.id.get_content_rect_local();
+        let content = probe.id.local_content_rect();
         let drawn = probe.drawn(&mut harness).y;
         let expected = content.y0 + (content.height() - layout_height(&probe)) / 2.0;
         assert!(
@@ -2087,7 +2087,7 @@ mod tests {
                 .width(200.0)
                 .height(60.0)
         });
-        let content = probe.id.get_content_rect_local();
+        let content = probe.id.local_content_rect();
         let drawn = probe.drawn(&mut harness).x;
         assert!(
             (drawn - content.x0).abs() < 0.01,
@@ -2101,7 +2101,7 @@ mod tests {
         let (mut harness, probe, _) = placed_input("hi", |s| {
             s.padding(0.0).border(0.0).width(200.0).height(6.0)
         });
-        let content = probe.id.get_content_rect_local();
+        let content = probe.id.local_content_rect();
         assert!(
             layout_height(&probe) > content.height(),
             "the text is taller"
@@ -2145,7 +2145,7 @@ mod tests {
         let caret = match carets(&harness.paint_record())[..] {
             [caret] => caret,
             ref carets => panic!("the focused input drew {carets:?}, not one caret"),
-        } - probe.id.get_visual_rect().origin().to_vec2();
+        } - probe.id.visual_rect().origin().to_vec2();
         assert!(
             (caret.y0 - drawn).abs() < 0.01,
             "the caret's top {} and the line box top {drawn}",
@@ -2180,7 +2180,7 @@ mod tests {
     }
 
     fn assert_text_node_fills_content_box(probe: &Probe, which: &str) {
-        let content = probe.id.get_content_rect_local();
+        let content = probe.id.local_content_rect();
         let (width, height) = text_node_size(probe);
         assert!(
             (width - content.width()).abs() < 0.01 && (height - content.height()).abs() < 0.01,

@@ -39,7 +39,7 @@ fn a_navigation_stacks_key_and_view_chain_after_a_decorator() {
     let id = stack.view_id();
     let mut harness = HeadlessHarness::new_with_size(root, stack, 200.0, 200.0);
     harness.rebuild();
-    let size = harness.get_layout_rect(id).size();
+    let size = harness.layout_rect_in_parent(id).size();
     assert_eq!((size.width, size.height), (60.0, 40.0), "the style");
     assert!(keyed.get() > 0, "the custom key");
     assert_eq!(built.get(), 1, "the custom view");
@@ -52,7 +52,7 @@ fn decorated_stack_size<B: IntoView + HasViewId>(build: impl FnOnce() -> B) -> (
     let id = builder.view_id();
     let mut harness = HeadlessHarness::new_with_size(root, builder, 200.0, 200.0);
     harness.rebuild();
-    let size = harness.get_layout_rect(id).size();
+    let size = harness.layout_rect_in_parent(id).size();
     (size.width, size.height)
 }
 
@@ -148,9 +148,9 @@ fn a_type_that_is_its_own_intermediate_chains_its_methods_after_a_decorator() {
     let id = card.view_id();
     let mut harness = HeadlessHarness::new_with_size(root, card, 200.0, 200.0);
     harness.rebuild();
-    let size = harness.get_layout_rect(id).size();
+    let size = harness.layout_rect_in_parent(id).size();
     assert_eq!((size.width, size.height), (60.0, 40.0), "the style");
-    let name = View::debug_name(&**harness.get_view(id).borrow()).to_string();
+    let name = View::debug_name(&**harness.view(id).borrow()).to_string();
     assert!(name.contains("hello"), "the title: {name}");
 }
 

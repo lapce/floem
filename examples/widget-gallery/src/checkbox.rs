@@ -19,7 +19,7 @@ pub const CROSS_SVG: &str = r##"
 pub fn checkbox_view() -> impl IntoView {
     // let width = 160.0;
     let is_checked = RwSignal::new(true);
-    form((
+    form([
         form_item("Checkbox:", Checkbox::new_rw(is_checked)),
         form_item(
             "Custom Checkbox 1:",
@@ -48,5 +48,5 @@ pub fn checkbox_view() -> impl IntoView {
                 .label("Check me!")
                 .style(|s| s.set_disabled(true)),
         ),
-    ))
+    ])
 }

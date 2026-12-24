@@ -772,7 +772,7 @@ fn floating_action_button() -> impl IntoView {
 
 fn quick_action_sheet(button_id: ViewId) -> impl IntoView {
     let visible = current_router().quick_actions_open.get();
-    let button_rect = button_id.get_visual_rect();
+    let button_rect = button_id.visual_rect();
     let button_gap = 12.0;
     let button_height = button_rect.height();
 

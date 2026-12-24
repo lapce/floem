@@ -947,7 +947,7 @@ fn in_a_scrolled_scroll_a_nodes_transform_is_its_place_in_its_parents_space() {
 }
 
 fn window_rect(view: ViewId) -> Rect {
-    let rect = view.get_visual_rect_no_clip();
+    let rect = view.visual_rect_no_clip();
     Rect::new(rect.x0, rect.y0, rect.x1, rect.y1)
 }
 

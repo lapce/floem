@@ -125,7 +125,7 @@ fn the_keys_move_the_selection_and_take_the_item() {
 fn a_click_takes_the_item_the_current_one_too() {
     for row in 0..3 {
         let mut open = Open::new(3, 1);
-        let at = open.rows[row].get_visual_rect().center();
+        let at = open.rows[row].visual_rect().center();
         open.harness.click(at.x, at.y);
         open.harness.settle().unwrap();
         assert!(!open.is_open(), "item {row}");

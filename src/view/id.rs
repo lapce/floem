@@ -52,8 +52,8 @@ pub struct NotThreadSafe(*const ());
 
 /// A small unique identifier, and handle, for an instance of a [View](crate::View).
 ///
-/// Through this handle, you can access the associated view `ViewState`.
-/// You can also use this handle to access the children ViewId's which allows you access to their states.
+/// Through it a view asks floem for things, such as [`request_paint`](Self::request_paint), and
+/// anything can ask where the view is, what style it has, and what its parent and children are.
 ///
 /// This type is not thread safe and can only be used from the main thread.
 #[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -181,9 +181,9 @@ impl ViewId {
     /// Remove this view id and all of its children from the `VIEW_STORAGE`.
     ///
     /// Note: For full cleanup including taffy nodes and cleanup listeners,
-    /// use `window_state.remove_view()` or send an `UpdateMessage::RemoveViews`.
+    /// use [`request_remove_views`](Self::request_remove_views) of the parent.
     pub fn remove(&self) {
-        let element_id = self.get_element_id();
+        let element_id = self.element_id();
         let child_calls = std::mem::take(&mut self.state().borrow_mut().child_calls);
         for call in child_calls {
             for waiting in call.waiting {
@@ -232,7 +232,7 @@ impl ViewId {
         }
         // Invalidate this view and parent cache entries. During removal, using
         // explicit IDs avoids relying on storage lookups that may already be detached.
-        let parent_element_id = parent.map(|p| p.get_element_id());
+        let parent_element_id = parent.map(|p| p.element_id());
         {
             let _element_id = element_id;
             let _parent_element_id = parent_element_id;
@@ -315,7 +315,11 @@ impl ViewId {
         self.taffy().borrow().layout(node).cloned().ok()
     }
 
-    /// Mark the taffy node associated with this view as dirty.
+    /// Drops the size layout keeps for this view, so that the next layout asks for it again, by
+    /// [`View::measure`](crate::View::measure) or a [`LayoutNodeCx`](super::LayoutNodeCx).
+    ///
+    /// Call it when the size of the content changes, and [`request_layout`](Self::request_layout)
+    /// with it: this one asks for no layout.
     pub fn mark_view_layout_dirty(&self) -> taffy::TaffyResult<()> {
         let node = self.taffy_node();
         self.taffy().borrow_mut().mark_dirty(node)
@@ -352,7 +356,7 @@ impl ViewId {
         if !self.is_valid() {
             return;
         }
-        let child_element_id = child_id.get_element_id();
+        let child_element_id = child_id.element_id();
         VIEW_STORAGE.with_borrow_mut(|s| {
             s.children.entry(*self).unwrap().or_default().push(child_id);
             s.parent.insert(child_id, Some(*self));
@@ -615,8 +619,13 @@ impl ViewId {
         })
     }
 
-    /// The time on this view's window's clock.
-    pub(crate) fn now(&self) -> Instant {
+    /// The time on the clock of this view's window, which floem's own animations and transitions
+    /// run by.
+    ///
+    /// A view that moves something by itself reads the time here. In a
+    /// [`HeadlessHarness`](crate::headless::HeadlessHarness) the clock stands still until the test
+    /// moves it.
+    pub fn now(&self) -> Instant {
         self.clock().now()
     }
 
@@ -636,20 +645,48 @@ impl ViewId {
         VIEW_STORAGE.with_borrow(|s| s.root.get(*self).copied())
     }
 
-    /// Get the size of this View
-    pub fn get_size(&self) -> Option<Size> {
-        self.get_layout()
+    /// The size of this view's box as last laid out, or `None` if it has no layout.
+    pub fn size(&self) -> Option<Size> {
+        self.layout()
             .map(|l| Size::new(l.size.width as f64, l.size.height as f64))
     }
 
-    /// Get the Size of the parent View
-    pub fn parent_size(&self) -> Option<Size> {
-        let parent_id = self.parent()?;
-        parent_id.get_size()
+    /// The old name of [`size`](Self::size).
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use `ViewId::size`")]
+    pub fn get_size(&self) -> Option<Size> {
+        self.size()
     }
 
-    /// This gets the Taffy Layout and adjusts it to be relative to the parent `View`.
+    /// The old name of [`layout`](Self::layout).
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use `ViewId::layout`")]
     pub fn get_layout(&self) -> Option<Layout> {
+        self.layout()
+    }
+
+    /// The old name of [`local_content_rect`](Self::local_content_rect).
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use `ViewId::local_content_rect`")]
+    pub fn get_content_rect(&self) -> Rect {
+        self.local_content_rect()
+    }
+
+    /// The old name of [`combined_style`](Self::combined_style).
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use `ViewId::combined_style`")]
+    pub fn get_combined_style(&self) -> Style {
+        self.combined_style()
+    }
+
+    /// The size of the box of the view that holds this one.
+    pub fn parent_size(&self) -> Option<Size> {
+        let parent_id = self.parent()?;
+        parent_id.size()
+    }
+
+    /// The view's layout as taffy last computed it, with its place relative to the view that holds it.
+    pub fn layout(&self) -> Option<Layout> {
         let widget_parent = self.parent().map(|id| id.state().borrow().layout_id);
 
         let taffy = self.taffy();
@@ -680,26 +717,18 @@ impl ViewId {
         Some(layout)
     }
 
-    /// Returns the `VisualId` associated with this view.
-    ///
-    /// This id can be used with the box tree.
-    pub fn get_element_id(&self) -> ElementId {
+    /// The element the box tree and the events know this view by.
+    pub fn element_id(&self) -> ElementId {
         self.state().borrow().element_id
     }
 
-    /// Returns the complete local-to-window coordinate transform.
+    /// The transform from this view's own coordinates to the window's: its place and every transform on
+    /// the way, its own included.
     ///
-    /// This transform converts coordinates from this view's local space to window
-    /// coordinates. It combines:
-    /// - The view's position in the window
-    /// - Any CSS transforms (scale, rotate)
-    ///
-    /// To convert a local point to window coordinates: `visual_transform * point`
-    /// To convert a window point to local coordinates: `visual_transform.inverse() * point`
-    ///
-    /// This is the transform used by event dispatch to convert pointer coordinates.
-    pub fn get_visual_transform(&self) -> peniko::kurbo::Affine {
-        let element_id = self.get_element_id();
+    /// `visual_transform() * point` takes a point of the view to the window, and
+    /// `visual_transform().inverse() * point` takes one of the window to the view.
+    pub fn visual_transform(&self) -> peniko::kurbo::Affine {
+        let element_id = self.element_id();
         VIEW_STORAGE.with_borrow_mut(|s| {
             s.box_tree(*self)
                 .borrow_mut()
@@ -708,13 +737,11 @@ impl ViewId {
         })
     }
 
-    /// Return the world-space axis-aligned bounding box for this view.
+    /// Where the view shows in its window: the box around it after its transforms, cut by every clip.
     ///
-    /// This is the loose AABB computed after applying local transforms and any active clips.
-    /// It fully contains the transformed bounds but may not be tight, especially under rotation
-    /// or rounded clips.
-    pub fn get_visual_rect(&self) -> Rect {
-        let element_id = self.get_element_id();
+    /// A rotated or rounded view can cover less than this rectangle.
+    pub fn visual_rect(&self) -> Rect {
+        let element_id = self.element_id();
         VIEW_STORAGE.with_borrow_mut(|s| {
             s.box_tree(*self)
                 .borrow_mut()
@@ -723,10 +750,10 @@ impl ViewId {
         })
     }
 
-    /// Return the local bounds in world coordinate space
-    pub fn get_visual_rect_no_clip(&self) -> Rect {
-        let element_id = self.get_element_id();
-        let transform = self.get_visual_transform();
+    /// The box around the view in its window after its transforms, with no clip applied.
+    pub fn visual_rect_no_clip(&self) -> Rect {
+        let element_id = self.element_id();
+        let transform = self.visual_transform();
         VIEW_STORAGE.with_borrow_mut(|s| {
             let box_tree = s.box_tree(*self);
 
@@ -739,9 +766,9 @@ impl ViewId {
         })
     }
 
-    /// Returns the view's visual position (after applying all clips clips and css transforms) in window coordinates.
-    pub fn get_visual_origin(&self) -> peniko::kurbo::Point {
-        let element_id = self.get_element_id();
+    /// The top left corner of [`visual_rect`](Self::visual_rect), in the window's coordinates.
+    pub fn visual_origin(&self) -> peniko::kurbo::Point {
+        let element_id = self.element_id();
         VIEW_STORAGE
             .with_borrow_mut(|s| {
                 s.box_tree(*self)
@@ -752,13 +779,10 @@ impl ViewId {
             .origin()
     }
 
-    /// Returns the layout rect relative to the parent view.
-    ///
-    /// The position is relative to the parent view's origin. This is the raw layout
-    /// as computed by Taffy, useful for measuring and positioning views within their
-    /// parent's coordinate space.
-    pub fn get_layout_rect(&self) -> Rect {
-        self.get_layout()
+    /// The view's box in the coordinates of the view that holds it, as laid out: with no transform and
+    /// no scroll.
+    pub fn layout_rect_in_parent(&self) -> Rect {
+        self.layout()
             .map(|l| Rect {
                 x0: f64::from(l.location.x),
                 y0: f64::from(l.location.y),
@@ -768,13 +792,11 @@ impl ViewId {
             .unwrap_or_default()
     }
 
-    /// Returns the content rect relative to the parent view.
+    /// The view's content box, less border and padding, in the coordinates of the view that holds it.
     ///
-    /// The content rect excludes borders and padding, representing the area where
-    /// content is positioned. The position is relative to the parent view's
-    /// origin.
-    pub fn get_content_rect(&self) -> Rect {
-        self.get_layout()
+    /// In the view's own coordinates it is [`local_content_rect`](Self::local_content_rect).
+    pub fn content_rect_in_parent(&self) -> Rect {
+        self.layout()
             .map(|l| Rect {
                 x0: f64::from(l.content_box_x()),
                 y0: f64::from(l.content_box_y()),
@@ -784,9 +806,9 @@ impl ViewId {
             .unwrap_or_default()
     }
 
-    /// Returns the layout rect in the view's local coordinate space.
-    pub fn get_layout_rect_local(&self) -> Rect {
-        self.get_layout()
+    /// The view's box in its own coordinates, those it paints and hears events in: it starts at zero.
+    pub fn local_rect(&self) -> Rect {
+        self.layout()
             .map(|l| Rect {
                 x0: 0.0,
                 y0: 0.0,
@@ -796,16 +818,10 @@ impl ViewId {
             .unwrap_or_default()
     }
 
-    /// Returns the content rect in the view's local coordinate space.
-    ///
-    /// The content rect excludes borders and padding, representing the area where
-    /// child content should be positioned. This is in the view's local coordinate
-    /// space, with an offset that accounts for borders and padding.
-    ///
-    /// Like `layout_rect_local()`, this is in the same coordinate space as events
-    /// transformed via `window_event_to_view()`.
-    pub fn get_content_rect_local(&self) -> Rect {
-        self.get_layout()
+    /// The view's content box, less border and padding, in its own coordinates, those it paints and
+    /// hears events in.
+    pub fn local_content_rect(&self) -> Rect {
+        self.layout()
             .map(|r| {
                 let x0 = f64::from(r.border.left + r.padding.left);
                 let y0 = f64::from(r.border.top + r.padding.top);
@@ -816,13 +832,11 @@ impl ViewId {
             .unwrap_or_default()
     }
 
-    /// Returns the content rect of a child layout node, relative to the parent layout node's origin.
+    /// The content box of the layout node `child_node`, in the coordinates of `parent_node`.
     ///
-    /// This walks up the Taffy layout tree from `child_node` to `parent_node`, accumulating
-    /// the positions to compute the final relative content rect.
-    ///
-    /// Returns `None` if either node doesn't exist or if `child_node` is not a descendant of `parent_node`.
-    pub fn get_content_rect_relative(
+    /// `None` if either has no layout, or if `child_node` is not under `parent_node`. A view that lays
+    /// out nodes of its own finds them by it.
+    pub fn content_rect_relative(
         &self,
         child_node: taffy::NodeId,
         parent_node: taffy::NodeId,
@@ -882,14 +896,15 @@ impl ViewId {
         needs_box_tree_update
     }
 
-    /// Get the translation that affects children
-    pub fn get_child_translation(&self) -> peniko::kurbo::Vec2 {
+    /// How far this view, such as a scroll view, is scrolled. A child shows that much further up
+    /// and to the left than layout placed it.
+    pub fn child_translation(&self) -> peniko::kurbo::Vec2 {
         self.state().borrow().child_translation
     }
 
     /// set the clip rectange in local coordinates in the box tree
     pub fn set_box_tree_clip(&self, clip: Option<RoundedRect>) {
-        let element_id = self.get_element_id();
+        let element_id = self.element_id();
         VIEW_STORAGE.with_borrow_mut(|s| {
             let box_tree = s.box_tree(*self);
             box_tree.borrow_mut().set_local_clip(element_id.0, clip);
@@ -932,7 +947,7 @@ impl ViewId {
 
     /// Check if this id can be focused.
     ///
-    /// This is done by checking if the style for this view has `Focusable` set to `Focus::PointerAndProgramatic` or `Focus::KeyboardNavigable`.
+    /// This is done by checking if the style for this view has `Focusable` set to `Focus::PointerAndProgrammatic` or `Focus::Keyboard`.
     pub fn can_focus(&self) -> bool {
         self.state()
             .borrow()
@@ -945,7 +960,7 @@ impl ViewId {
     /// This will recursively request this for all parents.
     pub fn request_all(&self) {
         self.add_update_message(UpdateMessage::RequestStyle(
-            self.get_element_id(),
+            self.element_id(),
             StyleReason::full_recalc(),
         ));
         self.request_layout();
@@ -962,12 +977,17 @@ impl ViewId {
         crate::accessibility::mark(*self, SemanticsMark::Rebuild);
     }
 
-    /// Request that this view have it's layout pass run
+    /// Asks for a layout of the window in the next update.
+    ///
+    /// Layout keeps the sizes of what has not changed. A view whose content has another size calls
+    /// [`mark_view_layout_dirty`](Self::mark_view_layout_dirty) too, or it is not measured again.
     pub fn request_layout(&self) {
         self.add_update_message(UpdateMessage::RequestLayout);
     }
 
-    /// Request that this view have it's taffy node be marked dirty
+    /// [`mark_view_layout_dirty`](Self::mark_view_layout_dirty) in the next update in place of now,
+    /// for code that runs while the layout tree is in use, as a [`MeasureFn`](super::MeasureFn)
+    /// does. It asks for no layout either.
     pub fn request_mark_view_layout_dirty(&self) {
         self.add_update_message(UpdateMessage::MarkViewLayoutDirty(*self));
     }
@@ -1010,12 +1030,12 @@ impl ViewId {
 
     /// request that this node be styled again
     pub fn request_style(&self, reason: StyleReason) {
-        self.add_update_message(UpdateMessage::RequestStyle(self.get_element_id(), reason));
+        self.add_update_message(UpdateMessage::RequestStyle(self.element_id(), reason));
     }
 
     /// Request that this view gain the window focus
     pub fn request_focus(&self) {
-        self.add_update_message(UpdateMessage::Focus(self.get_element_id()));
+        self.add_update_message(UpdateMessage::Focus(self.element_id()));
     }
 
     /// Clear the focus from this window
@@ -1058,19 +1078,34 @@ impl ViewId {
     /// Capture is automatically released on `PointerUp` for the captured pointer.
     ///
     /// # Example
-    /// ```ignore
-    /// fn event_before_children(&mut self, cx: &mut EventCx, event: &Event) -> EventPropagation {
-    ///     if let Event::Pointer(PointerEvent::Down(e)) = event {
-    ///         if let Some(pointer_id) = e.pointer.pointer_id {
-    ///             self.id().set_pointer_capture(pointer_id);
-    ///         }
+    /// ```rust
+    /// use floem::ViewId;
+    /// use floem::context::EventCx;
+    /// use floem::event::{Event, EventPropagation};
+    /// use floem::prelude::*;
+    ///
+    /// struct Handle {
+    ///     id: ViewId,
+    /// }
+    ///
+    /// impl View for Handle {
+    ///     fn id(&self) -> ViewId {
+    ///         self.id
     ///     }
-    ///     EventPropagation::Continue
+    ///
+    ///     fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
+    ///         if let Event::Pointer(PointerEvent::Down(e)) = &cx.event {
+    ///             if let Some(pointer_id) = e.pointer.pointer_id {
+    ///                 self.id.set_pointer_capture(pointer_id);
+    ///             }
+    ///         }
+    ///         EventPropagation::Continue
+    ///     }
     /// }
     /// ```
     pub fn set_pointer_capture(&self, pointer_id: PointerId) {
         self.add_update_message(UpdateMessage::SetPointerCapture {
-            element_id: self.get_element_id(),
+            element_id: self.element_id(),
             pointer_id,
         });
     }
@@ -1085,7 +1120,7 @@ impl ViewId {
     /// It's safe to call even if this view doesn't have capture.
     pub fn release_pointer_capture(&self, pointer_id: PointerId) {
         self.add_update_message(UpdateMessage::ReleasePointerCapture {
-            element_id: self.get_element_id(),
+            element_id: self.element_id(),
             pointer_id,
         });
     }
@@ -1099,7 +1134,7 @@ impl ViewId {
     /// visible. The optional rectangle can be used to add an additional offset and intersection.
     pub fn scroll_to(&self, rect: Option<Rect>) {
         self.add_update_message(UpdateMessage::ScrollTo {
-            id: self.get_element_id(),
+            id: self.element_id(),
             rect,
         });
     }
@@ -1189,7 +1224,7 @@ impl ViewId {
     /// If you have a property that could be transitioned over time, make sure to use
     /// a [prop extractor](crate::prop_extractor) that is updated in a style method
     /// of the View to extract the property.
-    pub fn get_combined_style(&self) -> Style {
+    pub fn combined_style(&self) -> Style {
         self.state().borrow().combined_style.clone()
     }
 
@@ -1292,6 +1327,7 @@ impl ViewId {
     /// The setup function will be called inside the view's scope (resolved via `find_scope()`)
     /// when the message is processed. Every `ParentView` call sets up its children this way, so
     /// they are built inside the correct scope for context access.
+    #[doc(hidden)]
     pub fn setup_reactive_children_deferred(&self, setup: impl FnOnce() + 'static) {
         self.add_update_message(UpdateMessage::SetupReactiveChildren {
             setup: DeferredReactiveSetup::new(*self, setup),
@@ -1509,9 +1545,9 @@ impl ViewId {
         None
     }
 
-    /// get the local clip
-    pub fn get_local_clip(&self) -> Option<RoundedRect> {
-        let element_id = self.get_element_id();
+    /// The clip of this view in the box tree, in its own coordinates.
+    pub fn local_clip(&self) -> Option<RoundedRect> {
+        let element_id = self.element_id();
         VIEW_STORAGE
             .with_borrow_mut(|s| {
                 let box_tree = s.box_tree(*self);
@@ -1524,7 +1560,7 @@ impl ViewId {
     ///
     /// This will make it so that the visual id can receive events through the `ViewID`
     pub fn create_child_element_id(&self, z_index: i32) -> ElementId {
-        let parent_box_node = self.get_element_id();
+        let parent_box_node = self.element_id();
         VIEW_STORAGE.with_borrow_mut(|s| {
             let box_tree = s.box_tree(*self);
             let child_element_id = box_tree.borrow_mut().insert(
@@ -1638,20 +1674,20 @@ impl ViewId {
     /// Dispatch an event to this view using the specified routing strategy.
     ///
     /// This queues an event to be dispatched during the next event processing cycle.
-    /// The event will be routed according to the `dispatch_kind` parameter.
+    /// The event will be routed according to `route_kind`.
     ///
     /// # Arguments
     ///
     /// * `event` - The event to dispatch
-    /// * `dispatch_kind` - The routing strategy to use:
-    ///   - `DispatchKind::Directed { target, phases }` - Routes to target with specified phases
+    /// * `route_kind` - The routing strategy to use:
+    ///   - `RouteKind::Directed { target, phases }` - Routes to target with specified phases
     ///     - Use `Phases::all()` for full capture/bubble
     ///     - Use `Phases::TARGET` for direct dispatch only
     ///     - Use `Phases::BUBBLE` for bubble-only dispatch
-    ///   - `DispatchKind::Spatial { point, phases }` - Routes based on hit testing at a point
-    ///   - `DispatchKind::Subtree { target, stop }` - Routes to target and all descendants
-    ///   - `DispatchKind::Focused { phases }` - Routes to currently focused view
-    ///   - `DispatchKind::Global { stop }` - Broadcasts to all views
+    ///   - `RouteKind::Spatial { point, phases }` - Routes based on hit testing at a point
+    ///   - `RouteKind::Subtree { target, respect_propagation }` - Routes to target and all descendants
+    ///   - `RouteKind::Focused { phases }` - Routes to currently focused view
+    ///   - `RouteKind::Broadcast { respect_propagation }` - Broadcasts to all views
     ///
     /// # Examples
     ///
@@ -1660,12 +1696,12 @@ impl ViewId {
     /// # use floem::event::{Event, InteractionEvent, RouteKind};
     /// # use floem::ViewId;
     /// # let view_id = ViewId::new();
-    /// # let focused_view = view_id.get_element_id();
+    /// # let focused_view = view_id.element_id();
     /// // Dispatch a click directly to a specific view (target only, no propagation)
     /// view_id.route_event(
     ///     Event::Interaction(InteractionEvent::Click),
     ///     RouteKind::Directed {
-    ///         target: view_id.get_element_id(),
+    ///         target: view_id.element_id(),
     ///         phases: Phases::TARGET
     ///     }
     /// );
@@ -1688,13 +1724,13 @@ impl ViewId {
 
     /// Dispatch an event with an optional causing event.
     ///
-    /// This is similar to `dispatch_event`, but allows you to specify an event that caused
-    /// this dispatch. The causing event will be available in the `EventCx::caused_by` field.
+    /// This is [`route_event`](Self::route_event) with an event that caused this one, which is in
+    /// [`EventCx::triggered_by`](crate::context::EventCx::triggered_by).
     ///
     /// # Arguments
     ///
     /// * `event` - The event to dispatch
-    /// * `dispatch_kind` - The routing strategy to use
+    /// * `route_kind` - The routing strategy to use
     /// * `caused_by` - An optional event that caused this dispatch (e.g., a PointerDown that caused a Click)
     pub fn route_event_with_caused_by(
         &self,
@@ -1703,7 +1739,7 @@ impl ViewId {
         caused_by: Option<crate::event::Event>,
     ) {
         self.add_update_message(UpdateMessage::RouteEvent {
-            id: self.get_element_id(),
+            id: self.element_id(),
             event: Box::new(event),
             route_kind,
             triggered_by: caused_by.map(Box::new),
@@ -1713,7 +1749,7 @@ impl ViewId {
 
 impl From<ViewId> for ElementId {
     fn from(value: ViewId) -> Self {
-        value.get_element_id()
+        value.element_id()
     }
 }
 
@@ -1756,7 +1792,7 @@ fn reparent_scope_if_needed(child_id: ViewId, parent_id: ViewId) {
 /// This should be called after the view tree is fully assembled (e.g., after
 /// processing all update messages). It attempts to re-parent scopes that
 /// couldn't find a parent scope when they were first added.
-pub fn process_pending_scope_reparents() {
+pub(crate) fn process_pending_scope_reparents() {
     // Fast path: skip if nothing pending (common case)
     let has_pending = PENDING_SCOPE_REPARENTS.with_borrow(|pending| !pending.is_empty());
     if !has_pending {
@@ -2037,7 +2073,7 @@ mod tests {
         let mut harness = HeadlessHarness::new_with_size(root, SelfStyled(id), 100.0, 100.0);
         harness.rebuild();
 
-        let rect = harness.get_layout_rect(id);
+        let rect = harness.layout_rect_in_parent(id);
         assert_eq!(
             (rect.width(), rect.height()),
             (37.0, 11.0),

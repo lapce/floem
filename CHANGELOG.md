@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- `View::measure` gives a view that draws something of its own the size of it: text that wraps, an icon, a chart. Layout asks for it, and adds the padding and the border. `MeasureCx` says which width and height are settled and how much room there is.
+- `ViewId::now` is the time of the view's window, which a headless test moves. `floem::Instant` is its type, on the web too.
+- The docs of `floem::view` build a small view from start to end, and the new `rating` example is that view with its tests.
+- `Effect`, `Memo` and `Scope` are in the prelude.
 - `disable_default_event` keeps the event from the view itself again, as in floem 0.2.0, and not from its listeners alone: a `Scroll` with `PointerWheel` disabled does not scroll, and a `TextInput` with `PointerDown` disabled takes no caret and no focus. Unlike in 0.2.0 a view with `PointerDown` or `KeyDown` disabled still hears a `Click`. Disable `Click` to stop that.
 - `listener::AnyDrag` hears every drag event, and `AnyDragSource` hears each once. The first heard nothing, and the second heard each twice.
 - A double click soon after a click elsewhere is heard as one, and clicks are counted right for the rest of the window's life. Two quick clicks at two places used to leave the count wrong: `DoubleClick` did not come for a double click, and came for a single one.
@@ -146,7 +150,7 @@
 - The tiny-skia renderer draws an svg from a raster made at the size it is drawn. It used to rasterise an svg once, at the size of its first draw, and stretch that to every later size, so an svg first drawn small (under a scale animation, say) stayed blurred or a grey square.
 - On Linux, FreeBSD and wasm32, floem's built-in context menu stays open after a pointer release. A menu opened from a pointer-press handler no longer closes on that press's own release; a press outside the menu still closes it.
 - floem on Linux no longer needs GTK to build or run. Its menu item types there are floem's own instead of muda's, and the built-in menu shows what it showed before.
-- A view outside floem can size itself from its content as floem's own leaf views do: `LayoutNodeCx`, `LayoutTree`, `MeasureFn`, `FinalizeFn`, `BaselineFn` and `MeasureCx` are public at `floem::view`, and `MeasureCx::leaf_input` gives what taffy asked of the leaf being measured.
+- A view outside floem can size itself from its content as floem's own leaf views do: `LayoutNodeCx`, `LayoutTree`, `MeasureFn`, `FinalizeFn`, `BaselineFn` and `MeasureFnCx` are public at `floem::view`, and `MeasureFnCx::leaf_input` gives what taffy asked of the leaf being measured.
 - A `popout_menu` or `context_menu` on a view opens for clicks on its descendants too, as before the box tree event rework: the nearest enabled view with that kind of menu opens it. Only `prevent_default` on the click stops it; a handler that stops propagation no longer keeps its ancestors' menus shut.
 - On the tiny-skia renderer, an antialiased rect under 2 device px wide is drawn with tiny-skia's path fill. Debug builds used to panic in tiny-skia's rect fill when such a rect crossed a pixel boundary. Its edge pixels can differ slightly from before.
 - `create_ext_action`, `update_signal_from_channel` and `Timer::after` work before any window opens. Their callbacks run with no current view instead of panicking with "view id must have been set before getting". With no current view, the action of `Timer::next_frame` never runs, `Window::theme` returns `None`, and what `Window::current` is told is dropped.
@@ -589,6 +593,36 @@ These were on `main` only, and are gone:
 | `Checkbox::new_custom`, `new_rw_custom`, `custom_labeled`, `custom_labeled_rw`, `custom_checkbox`, `custom_labeled_checkbox` | `Checkbox::new(..).icon(svg)` |
 | `canvas`, `img_from_path`, `l10n`, `resizable` | `Canvas::new`, `Img::from_path`, `L10n::new`, `Resizable::new()` |
 | `LazyView`, `ViewId::request_view_style` | nothing used them outside floem |
+
+### Breaking: a view's place and size, by name
+
+A `ViewId`'s getters have no `get_`, and those for a rectangle say from where it is measured:
+
+| The rectangle | Its name |
+|---|---|
+| from the view's own top left corner | `local_rect`, and `local_content_rect` inside the padding and the border |
+| in its parent, as layout placed it | `layout_rect_in_parent`, `content_rect_in_parent` |
+| in the window, scrolled and transformed | `visual_rect`, `visual_rect_no_clip`, `visual_origin`, `visual_transform` |
+
+- `get_size`, `get_layout`, `get_content_rect` and `get_combined_style` of floem 0.2.0 are deprecated: use `size`, `layout`, `local_content_rect` and `combined_style`. On `main` `get_content_rect` gave the rectangle in the parent; it is 0.2.0's again.
+- `StyleCx::style_view` is gone: floem styles the children of a view, so a `style_pass` that called it for each child leaves the call out.
+- `ViewId::layout_rect` of 0.2.0, in the window's coordinates, is gone: use `visual_rect`.
+
+These were on `main` only, and are gone:
+
+| Before | After |
+|---|---|
+| `ViewId::get_layout_rect_local`, `get_content_rect_local` | `local_rect`, `local_content_rect` |
+| `ViewId::get_layout_rect` | `layout_rect_in_parent` |
+| `ViewId::get_visual_rect`, `get_visual_rect_no_clip`, `get_visual_origin`, `get_visual_transform` | the same without `get_` |
+| `ViewId::get_content_rect_relative`, `get_child_translation`, `get_local_clip`, `get_element_id` | the same without `get_` |
+| `HeadlessHarness::get_layout_rect`, `get_content_rect` | `layout_rect_in_parent`, `content_rect_in_parent` |
+| `HeadlessHarness::get_size`, `get_view`, `get_computed_style`, `get_interaction_state` | the same without `get_` |
+| `MeasureCx`, which a `MeasureFn` is given | `MeasureFnCx` |
+| `ViewTupleFlat` | `[a, b].into_iter().flatten()` |
+| `floem::Stack` and `StackOffset`, `StyleStack`, `ViewState`, `Visibility`, `VisibilityPhase`, `process_pending_scope_reparents`, `StyleCx::new`, and the methods of `WindowState` that run a pass | parts of floem that no view has a use for |
+| `WindowState::mark_style_dirty`, and the ones for an animation, a transition, a selector and a reason | `ViewId::request_style` |
+| `WindowState::schedule_box_tree_commit` | `ViewId::request_box_tree_commit` |
 
 ### Breaking: reactive children play remove and create animations
 

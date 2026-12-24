@@ -234,7 +234,7 @@ impl ToggleButton {
             self.snap();
             return;
         }
-        let size = self.id.get_layout_rect_local().size();
+        let size = self.id.local_rect().size();
         let radius = self.circle_radius(size);
         let inset = self.inset(size.width);
         self.handle.restrict(size.width, radius, inset);
@@ -242,7 +242,7 @@ impl ToggleButton {
     }
 
     fn snap(&mut self) {
-        let size = self.id.get_layout_rect_local().size();
+        let size = self.id.local_rect().size();
         let radius = self.circle_radius(size);
         let inset = self.inset(size.width);
         self.handle.snap(self.state, size, radius, inset);
@@ -376,7 +376,7 @@ impl View for ToggleButton {
             return EventPropagation::Continue;
         }
 
-        let toggle_size = self.id.get_layout_rect_local().size();
+        let toggle_size = self.id.local_rect().size();
         let radius = self.circle_radius(toggle_size);
         let inset = self.inset(toggle_size.width);
 
@@ -390,7 +390,7 @@ impl View for ToggleButton {
                 self.id.route_event_with_caused_by(
                     Event::new_custom(ToggleButtonChanged(self.state)),
                     crate::event::RouteKind::Directed {
-                        target: self.id.get_element_id(),
+                        target: self.id.element_id(),
                         phases: Phases::TARGET,
                     },
                     Some(cx.event.clone()),
@@ -420,7 +420,7 @@ impl View for ToggleButton {
                     self.id.route_event(
                         Event::new_custom(ToggleButtonChanged(self.state)),
                         crate::event::RouteKind::Directed {
-                            target: self.id.get_element_id(),
+                            target: self.id.element_id(),
                             phases: Phases::TARGET,
                         },
                     );
@@ -444,7 +444,7 @@ impl View for ToggleButton {
 
     fn paint(&mut self, cx: &mut PaintCx) {
         if cx.target_id == self.handle.element_id {
-            let size = self.id.get_layout_rect_local().size();
+            let size = self.id.local_rect().size();
             let radius = self.circle_radius(size);
             self.handle.paint(cx, self.style.foreground(), size, radius);
         }
@@ -515,7 +515,7 @@ mod tests {
     fn handle_x(toggle: ViewId) -> f64 {
         let box_tree = toggle.box_tree();
         let box_tree = box_tree.borrow();
-        let node = toggle.get_element_id().0;
+        let node = toggle.element_id().0;
         let handle = *box_tree.children_of(node).first().expect("a handle node");
         box_tree
             .local_bounds(handle)

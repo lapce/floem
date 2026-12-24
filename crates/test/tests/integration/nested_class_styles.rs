@@ -67,7 +67,7 @@ fn test_direct_nested_class_style() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
 
     assert!(
         (layout.size.height - 30.0).abs() < 0.1,
@@ -104,7 +104,7 @@ fn test_verify_nested_class_propagation() {
     let mut harness = HeadlessHarness::new_with_size(root, grandparent, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
 
     eprintln!(
         "Verify nested propagation: child height = {}",
@@ -146,7 +146,7 @@ fn test_outer_class_defines_item_style() {
     let mut harness = HeadlessHarness::new_with_size(root_harness, view, 300.0, 300.0);
     harness.rebuild();
 
-    let layout = item_id.get_layout().expect("Layout should exist");
+    let layout = item_id.layout().expect("Layout should exist");
 
     assert!(
         (layout.size.height - 25.0).abs() < 0.1,
@@ -199,7 +199,7 @@ fn test_multiple_nested_paths_specificity() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
 
-    let layout = item_id.get_layout().expect("Layout should exist");
+    let layout = item_id.layout().expect("Layout should exist");
 
     eprintln!(
         "Item height with multiple nested paths: {}",
@@ -256,7 +256,7 @@ fn test_css_like_padding_accumulation() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
 
-    let layout = item_id.get_layout().expect("Layout should exist");
+    let layout = item_id.layout().expect("Layout should exist");
 
     eprintln!(
         "Item layout with multiple padding sources: width={}, height={}, x={}, y={}",
@@ -319,7 +319,7 @@ fn test_context_mappings_from_multiple_paths() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
 
-    let layout = item_id.get_layout().expect("Layout should exist");
+    let layout = item_id.layout().expect("Layout should exist");
 
     eprintln!(
         "Item height with context mappings from multiple paths: {}",
@@ -406,7 +406,7 @@ fn test_css_like_style_accumulation_from_multiple_paths() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
 
-    let layout = item_id.get_layout().expect("Layout should exist");
+    let layout = item_id.layout().expect("Layout should exist");
 
     // CSS-like behavior: RowsClass is a closer ancestor than DropdownClass,
     // so RowsClass path's height=30 wins over DropdownClass path's height=25.
@@ -522,7 +522,7 @@ fn test_css_like_different_properties_accumulate() {
     // matching selectors all apply. Theme authors should design class styles
     // accordingly (either avoid overlap or explicitly override).
 
-    let layout = item_id.get_layout().expect("Layout should exist");
+    let layout = item_id.layout().expect("Layout should exist");
     eprintln!(
         "  Item position: x={}, y={} (CSS-like accumulation of different properties)",
         layout.location.x, layout.location.y
@@ -560,7 +560,7 @@ fn test_list_item_inside_list_class() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
 
-    let layout = item_id.get_layout().expect("Layout should exist");
+    let layout = item_id.layout().expect("Layout should exist");
 
     eprintln!(
         "List item inside RowsClass: width={}, height={}",
@@ -596,7 +596,7 @@ fn test_class_style_requires_matching_class() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = item_id.get_layout().expect("Layout should exist");
+    let layout = item_id.layout().expect("Layout should exist");
 
     // Item should keep its original height since it doesn't have ItemClass
     assert!(
@@ -644,7 +644,7 @@ fn test_deeply_nested_class_inheritance() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = target_id.get_layout().expect("Layout should exist");
+    let layout = target_id.layout().expect("Layout should exist");
 
     assert!(
         (layout.size.height - 15.0).abs() < 0.1,

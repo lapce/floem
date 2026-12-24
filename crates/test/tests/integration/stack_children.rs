@@ -54,7 +54,7 @@ type Tree = Vec<(Rect, usize)>;
 
 /// `id`'s rect and those of its descendants, in pre-order, each with its child count.
 fn tree(harness: &HeadlessHarness, id: ViewId) -> Tree {
-    let mut out = vec![(harness.get_layout_rect(id), id.children().len())];
+    let mut out = vec![(harness.layout_rect_in_parent(id), id.children().len())];
     for child in id.children() {
         out.extend(tree(harness, child));
     }
@@ -123,7 +123,7 @@ fn lays_out_in_a_row(build: fn() -> Stack) -> bool {
     let rects: Vec<Rect> = id
         .children()
         .into_iter()
-        .map(|child| harness.get_layout_rect(child))
+        .map(|child| harness.layout_rect_in_parent(child))
         .collect();
     let row = rects
         .windows(2)

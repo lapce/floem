@@ -27,7 +27,7 @@ use taffy::tree::NodeId;
 
 /// A stack of view attributes. Each entry is associated with a view decorator call.
 #[derive(Debug)]
-pub struct Stack<T> {
+pub(crate) struct Stack<T> {
     pub stack: SmallVec<[T; 3]>,
 }
 
@@ -40,7 +40,7 @@ impl<T> Default for Stack<T> {
 }
 
 #[derive(Debug)]
-pub struct StackOffset<T> {
+pub(crate) struct StackOffset<T> {
     offset: usize,
     phantom: PhantomData<T>,
 }
@@ -74,10 +74,6 @@ impl<T> Stack<T> {
             update(slot);
         }
     }
-
-    pub fn get(&mut self, offset: StackOffset<T>) -> &T {
-        &self.stack[offset.offset]
-    }
 }
 
 prop_extractor! {
@@ -105,7 +101,7 @@ prop_extractor! {
 /// This enum tracks the display state during CSS-driven visibility transitions
 /// (e.g., animating from visible to display:none).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum VisibilityPhase {
+pub(crate) enum VisibilityPhase {
     /// Initial state - display not yet computed.
     #[default]
     Initial,
@@ -178,7 +174,7 @@ impl VisibilityPhase {
 ///
 /// When `force_hidden` is true, the view is immediately hidden without animations.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Visibility {
+pub(crate) struct Visibility {
     /// The current visibility phase (for enter/exit animations).
     pub phase: VisibilityPhase,
     // /// When true, view is force-hidden via set_hidden() API.
@@ -214,7 +210,7 @@ impl ViewStyleProps {
 }
 
 /// Cached prefix-sum style stack with dirty tracking.
-pub struct StyleStack {
+pub(crate) struct StyleStack {
     /// The raw per-decorator styles (same role as `Stack<Style>`).
     pub stack: Stack<Style>,
     /// Prefix-sum cache: `cache[i]` = stack[0..=i] all applied together.
@@ -311,13 +307,6 @@ impl StyleStack {
     pub fn content_hash(&self) -> u64 {
         self.cached_content_hash
     }
-
-    /// Whether the top-of-stack style is cacheable (no structural selectors, no context values).
-    pub fn is_cacheable(&self) -> bool {
-        self.cache.last().is_some_and(|s| {
-            !s.is_empty() && !s.has_structural_selectors() && !s.has_context_values()
-        })
-    }
 }
 
 /// Where taffy placed a view whose containing block is not its parent view. taffy gives such
@@ -336,7 +325,7 @@ pub(crate) struct ContainingBlock {
 pub(crate) type SemanticsFn = dyn Fn(&mut accesskit::Node);
 
 /// View state stores internal state associated with a view which is owned and managed by Floem.
-pub struct ViewState {
+pub(crate) struct ViewState {
     pub(crate) layout_id: NodeId,
     pub(crate) element_id: crate::ElementId,
     pub(crate) style: StyleStack,

@@ -13,7 +13,7 @@ use serial_test::serial;
 const ROWS: usize = 30;
 
 fn shown(id: ViewId, d: &Dashboard) -> bool {
-    d.harness.get_computed_style(id).get(DisplayProp) != Display::None
+    d.harness.computed_style(id).get(DisplayProp) != Display::None
 }
 
 #[test]
@@ -151,9 +151,9 @@ fn relayout_leaf_changes_the_first_rows_note() {
 fn relayout_row_resizes_the_first_rows_progress_bar() {
     let mut d = Dashboard::new(ROWS);
     let bar = d.row(d.shown_order_ids()[0]).bar;
-    let before = bar.get_layout_rect().width();
+    let before = bar.layout_rect_in_parent().width();
     d.relayout_row();
-    assert_ne!(bar.get_layout_rect().width(), before);
+    assert_ne!(bar.layout_rect_in_parent().width(), before);
 }
 
 #[test]
@@ -162,10 +162,10 @@ fn relayout_kpi_widens_the_kpi_values() {
     let mut d = Dashboard::new(ROWS);
     d.page_overview();
     let value = d.overview.children()[0].children()[1];
-    let before = value.get_layout_rect().width();
+    let before = value.layout_rect_in_parent().width();
     d.relayout_kpi();
     assert!(
-        value.get_layout_rect().width() > before,
+        value.layout_rect_in_parent().width() > before,
         "a value four digits longer is wider"
     );
 }
@@ -178,7 +178,7 @@ fn positioning_builds_every_row() {
     assert!(
         p.rows_ids
             .iter()
-            .all(|r| r.get_layout_rect().height() > 0.0)
+            .all(|r| r.layout_rect_in_parent().height() > 0.0)
     );
     assert_eq!(p.headers.len(), ROWS.div_ceil(SECTION_ROWS));
 }
@@ -205,19 +205,19 @@ fn positioning_scroll_leaves_a_header_stuck() {
 fn positioning_relayout_row_changes_that_row() {
     let mut p = Positioning::new(ROWS);
     let label = p.rows_ids[0].children()[0].children()[0];
-    let before = label.get_layout_rect().width();
+    let before = label.layout_rect_in_parent().width();
     p.relayout_row();
-    assert!(label.get_layout_rect().width() > before);
+    assert!(label.layout_rect_in_parent().width() > before);
 }
 
 #[test]
 #[serial]
 fn positioning_toggle_moves_each_badge_from_its_row_to_its_wrapper() {
     let mut p = Positioning::new(ROWS);
-    let edge = |p: &Positioning, i: usize| p.badges[i].get_visual_rect_no_clip().x1;
-    let row_right = |p: &Positioning, i: usize| p.rows_ids[i].get_visual_rect_no_clip().x1;
+    let edge = |p: &Positioning, i: usize| p.badges[i].visual_rect_no_clip().x1;
+    let row_right = |p: &Positioning, i: usize| p.rows_ids[i].visual_rect_no_clip().x1;
     let wrapper_right =
-        |p: &Positioning, i: usize| p.rows_ids[i].children()[0].get_visual_rect_no_clip().x1;
+        |p: &Positioning, i: usize| p.rows_ids[i].children()[0].visual_rect_no_clip().x1;
     for i in 0..ROWS {
         assert!(
             (edge(&p, i) - (row_right(&p, i) - 4.0)).abs() < 0.01,

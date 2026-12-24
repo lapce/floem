@@ -125,7 +125,7 @@ fn a_disabled_event_goes_past_the_view_to_those_above_and_below_it() {
         });
     }
     goes_past(Told::listener(), None, |harness, child| {
-        let target = child.get_element_id();
+        let target = child.element_id();
         let phases = Phases::STANDARD;
         child.route_event(
             Event::new_custom(Told),
@@ -223,6 +223,27 @@ fn a_press_disabled_on_a_view_focuses_the_focusable_view_above_it() {
         harness.is_focused(inner),
         "an app can still give it the focus"
     );
+}
+
+#[test]
+fn a_press_disabled_by_its_group_focuses_the_focusable_view_above_it() {
+    let mut ids = None;
+    let (mut harness, disabled) = with_switch(|disabled| {
+        let inner = Empty::new()
+            .disable_default_event(listener::AnyPointer, move || disabled.get())
+            .style(|s| s.size(50.0, 50.0).focusable());
+        let inner_id = inner.view_id();
+        let outer = Stack::new().children(inner).style(|s| s.focusable());
+        ids = Some((inner_id, outer.view_id()));
+        outer
+    });
+    let (inner, outer) = ids.unwrap();
+    harness.click(10.0, 10.0);
+    assert!(harness.is_focused(outer), "disabled");
+    disabled.set(false);
+    harness.settle().unwrap();
+    harness.click(10.0, 10.0);
+    assert!(harness.is_focused(inner), "enabled");
 }
 
 #[test]
@@ -326,7 +347,7 @@ fn a_disabled_wheel_scrolls_the_view_around() {
         harness.settle().unwrap();
         harness.scroll_down(10.0, 10.0, 30.0);
         harness.settle().unwrap();
-        [inner, outer].map(|id| id.get_child_translation().y)
+        [inner, outer].map(|id| id.child_translation().y)
     };
     assert_eq!(scrolled(), [0.0, 30.0]);
     disabled.set(false);
@@ -353,7 +374,7 @@ fn a_disabled_press_does_not_reach_the_bar_of_a_scroll_view() {
         harness.pointer_move(97.0, 40.0);
         harness.pointer_up(97.0, 40.0);
         harness.settle().unwrap();
-        id.get_child_translation().y
+        id.child_translation().y
     };
     assert_eq!(dragged(), 0.0);
     disabled.set(false);

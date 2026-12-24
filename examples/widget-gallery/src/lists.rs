@@ -14,7 +14,7 @@ use crate::{
 };
 
 pub fn list_view() -> impl IntoView {
-    form((
+    form([
         form_item(
             "Stack".style(|s| s.grid_row(Line::from_line_index(1))),
             simple_list().style(|s| s.grid_row(Line::from_line_index(2))),
@@ -23,7 +23,7 @@ pub fn list_view() -> impl IntoView {
             "Virtual stack".style(|s| s.grid_row(Line::from_line_index(1))),
             enhanced_list().style(|s| s.grid_row(Line::from_line_index(2))),
         ),
-    ))
+    ])
     .style(|s| {
         s.grid_template_columns([fr(1.), fr(1.), fr(1.), fr(1.)])
             .grid_template_rows([auto(), auto(), length(20.), auto(), auto()])

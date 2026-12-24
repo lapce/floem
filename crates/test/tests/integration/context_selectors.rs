@@ -182,7 +182,7 @@ fn test_active_style_applied_from_with_context() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial state: background should be BLUE
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -194,7 +194,7 @@ fn test_active_style_applied_from_with_context() {
     harness.pointer_down(50.0, 50.0);
 
     // Now background should be RED (active)
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::RED),
@@ -205,7 +205,7 @@ fn test_active_style_applied_from_with_context() {
     // Pointer up - should go back to BLUE
     harness.pointer_up(50.0, 50.0);
 
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -233,7 +233,7 @@ fn test_hover_style_applied_from_with_context() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial state: background should be BLUE
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -245,7 +245,7 @@ fn test_hover_style_applied_from_with_context() {
     harness.pointer_move(50.0, 50.0);
 
     // Now background should be GREEN (hover)
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GREEN),
@@ -256,7 +256,7 @@ fn test_hover_style_applied_from_with_context() {
     // Move pointer outside - should go back to BLUE
     harness.pointer_leave();
 
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -315,7 +315,7 @@ fn test_active_style_uses_theme_values() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial state: background should be BLUE (primary)
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -326,7 +326,7 @@ fn test_active_style_uses_theme_values() {
     // Pointer down - should use theme's active color
     harness.pointer_down(50.0, 50.0);
 
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::DARK_BLUE),
@@ -540,7 +540,7 @@ fn test_disabled_style_applied_from_with_context() {
     harness.rebuild();
 
     // Background should be GRAY (disabled)
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
@@ -580,7 +580,7 @@ fn test_with_context_selectors_merge_correctly() {
     harness.pointer_down(50.0, 50.0);
 
     // Both active styles should be applied (border and background)
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::RED),
@@ -613,7 +613,7 @@ fn test_active_style_triggers_paint() {
     );
 
     // Check computed background color before clicking - should be None
-    let bg_before = harness.get_computed_style(id).get(Background);
+    let bg_before = harness.computed_style(id).get(Background);
     assert!(
         bg_before.is_none(),
         "Background should be None before clicking"
@@ -629,7 +629,7 @@ fn test_active_style_triggers_paint() {
     );
 
     // Check computed background color after clicking - should be RED
-    let bg_after = harness.get_computed_style(id).get(Background);
+    let bg_after = harness.computed_style(id).get(Background);
     assert!(
         bg_after.is_some(),
         "Background should be set after pointer down on view with :active style"

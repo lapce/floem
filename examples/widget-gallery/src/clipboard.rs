@@ -6,7 +6,7 @@ pub fn clipboard_view() -> impl IntoView {
     let text1 = RwSignal::new(String::new());
     let text2 = RwSignal::new("-".to_string());
 
-    form((
+    form([
         form_item(
             "Simple copy",
             Button::new()
@@ -40,5 +40,5 @@ pub fn clipboard_view() -> impl IntoView {
                 Label::new(move || text2.get()),
             )),
         ),
-    ))
+    ])
 }

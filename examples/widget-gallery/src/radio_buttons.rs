@@ -27,7 +27,7 @@ style_class!(RadioButtonGroupClass);
 pub fn radio_buttons_view() -> impl IntoView {
     // let width = 160.0;
     let operating_system = RwSignal::new(OperatingSystem::Windows);
-    form((
+    form([
         form_item(
             "Radio Buttons:",
             Stack::vertical()
@@ -65,7 +65,7 @@ pub fn radio_buttons_view() -> impl IntoView {
                 }))
                 .class(RadioButtonGroupClass),
         ),
-    ))
+    ])
     .style(|s| {
         s.class(RadioButtonGroupClass, |s| s.gap(10.).margin_left(5.))
             .class(LabelClass, |s| s.flex_shrink(0.0_f32))

@@ -1,0 +1,11 @@
+[package]
+name = "rating"
+version = "0.1.0"
+publish = false
+edition = "2024"
+
+[dependencies]
+floem = { path = "../..", features = ["vello"] }
+
+[dev-dependencies]
+floem_test = { path = "../../crates/test" }

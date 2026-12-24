@@ -93,7 +93,7 @@ pub fn perform_action(view: ViewId, request: ActionRequest) -> bool {
         return false;
     }
     target.add_update_message(UpdateMessage::AccessibilityAction {
-        id: target.get_element_id(),
+        id: target.element_id(),
         request: Box::new(request),
     });
     true
@@ -592,7 +592,7 @@ fn visible_children(box_tree: &BoxTree, view: ViewId) -> Vec<ViewId> {
         .into_iter()
         .filter(|child| {
             box_tree
-                .flags(child.get_element_id().0)
+                .flags(child.element_id().0)
                 .is_some_and(|flags| flags.contains(understory_box_tree::NodeFlags::VISIBLE))
         })
         .collect()
@@ -606,7 +606,7 @@ fn generic_fill(
     view: ViewId,
     parent: Option<ViewId>,
 ) -> (Node, bool) {
-    let element = view.get_element_id().0;
+    let element = view.element_id().0;
     let mut node = Node::new(Role::GenericContainer);
     if let Some(bounds) = box_tree.local_bounds(element) {
         node.set_bounds(Rect::new(bounds.x0, bounds.y0, bounds.x1, bounds.y1));
@@ -649,7 +649,7 @@ fn generic_fill(
             }
         }
         Some(parent) => {
-            let parent_element = parent.get_element_id().0;
+            let parent_element = parent.element_id().0;
             let transform = if box_tree.parent_of(element) == Some(parent_element) {
                 box_tree.placed_local_transform(element)
             } else {
@@ -755,7 +755,7 @@ mod tests {
         box_tree
             .borrow_mut()
             .mark_semantics(removed, SemanticsMark::Fill);
-        let element = removed.get_element_id();
+        let element = removed.element_id();
         box_tree.borrow_mut().remove(element.0);
         removed.remove();
         assert_eq!(

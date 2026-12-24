@@ -285,7 +285,7 @@ impl<T: 'static + Clone + PartialEq + core::fmt::Debug> View for Dropdown<T> {
                         self.id.route_event(
                             Event::new_custom(DropdownAccept { value: *val }),
                             RouteKind::Directed {
-                                target: self.id.get_element_id(),
+                                target: self.id.element_id(),
                                 phases: Phases::TARGET,
                             },
                         );
@@ -608,7 +608,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         self.id.route_event(
             Event::new_custom(DropdownOpenChanged { is_open }),
             RouteKind::Directed {
-                target: self.id.get_element_id(),
+                target: self.id.element_id(),
                 phases: Phases::TARGET,
             },
         );
@@ -663,7 +663,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
     }
 
     fn create_overlay(&mut self, window_state: &WindowState) {
-        let anchor_rect = self.id.get_visual_rect();
+        let anchor_rect = self.id.visual_rect();
         let width = self.width;
         let point = Point::new(anchor_rect.x0, anchor_rect.y1);
 
@@ -693,9 +693,9 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         let positioned = Stack::new().children(scroll);
         let positioned_id = positioned.view_id();
         let place_list = Rc::new(move |window_state: &WindowState| {
-            let anchor = anchor_id.get_visual_rect();
+            let anchor = anchor_id.visual_rect();
             let window = window_state.layout_size();
-            let list = positioned_id.get_visual_rect_no_clip().size();
+            let list = positioned_id.visual_rect_no_clip().size();
             if max_height.get_untracked() != room(window_state) {
                 max_height.set(room(window_state));
             }
@@ -885,7 +885,7 @@ mod tests {
             Window::current().set_scale(scale);
             harness.rebuild();
             if let Opened::ByAClick = opened {
-                let centre = dropdown_id.get_visual_rect().center();
+                let centre = dropdown_id.visual_rect().center();
                 harness.click(centre.x, centre.y);
                 harness.rebuild();
             }
@@ -920,7 +920,7 @@ mod tests {
         }
 
         fn anchor(&self) -> Rect {
-            self.dropdown.get_visual_rect()
+            self.dropdown.visual_rect()
         }
 
         /// The container the dropdown places: the list's scroll and its top margin.
@@ -931,7 +931,7 @@ mod tests {
                 .and_then(|list| list.parent())
                 .and_then(|scroll| scroll.parent())
                 .expect("the list's container")
-                .get_visual_rect_no_clip()
+                .visual_rect_no_clip()
         }
 
         #[track_caller]
@@ -1114,7 +1114,7 @@ mod tests {
         }
 
         fn click(&mut self, id: ViewId) {
-            let centre = id.get_visual_rect().center();
+            let centre = id.visual_rect().center();
             self.harness.click(centre.x, centre.y);
             self.harness.rebuild();
         }
@@ -1246,7 +1246,7 @@ mod tests {
                 size: RwSignal::new(WINDOW),
                 scale,
             };
-            let middle = dropdown.get_visual_rect().center();
+            let middle = dropdown.visual_rect().center();
             opened.click(middle);
             assert!(opened.is_open());
             opened.list().request_focus();
@@ -1291,7 +1291,7 @@ mod tests {
 
         /// The scroll view around the list.
         fn scroll(&self) -> Rect {
-            self.list().parent().unwrap().get_visual_rect_no_clip()
+            self.list().parent().unwrap().visual_rect_no_clip()
         }
 
         fn in_the_window(&self) -> Rect {
@@ -1311,7 +1311,7 @@ mod tests {
 
         #[track_caller]
         fn assert_shows(&self, index: usize, when: &str) {
-            let (item, list) = (self.item(index).get_visual_rect_no_clip(), self.scroll());
+            let (item, list) = (self.item(index).visual_rect_no_clip(), self.scroll());
             assert!(
                 list.inset(0.5).contains_rect(item),
                 "{when}: item {index} at {item:?} in {list:?}"
@@ -1332,7 +1332,7 @@ mod tests {
         }
         scene.settle();
         scene.assert_shows(199, "scrolled");
-        let last = scene.item(199).get_visual_rect_no_clip().center();
+        let last = scene.item(199).visual_rect_no_clip().center();
         scene.click(last);
         assert_eq!(scene.value.get_untracked(), 199);
         assert!(!scene.is_open());
@@ -1411,7 +1411,7 @@ mod tests {
             for count in [3, 200] {
                 let scene = Long::open(count, count - 1, at.into());
                 scene.assert_shows(count - 1, &format!("{count} items at {at:?}"));
-                let below = scene.dropdown.get_visual_rect().y1;
+                let below = scene.dropdown.visual_rect().y1;
                 assert!(scene.scroll().y0 <= below + 3.0 + 0.5);
             }
         }

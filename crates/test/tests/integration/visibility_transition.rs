@@ -46,7 +46,7 @@ fn test_display_none_style_triggers_hidden() {
     assert!(id.is_hidden(), "View should be hidden after display:none");
 
     // Layout should be zero
-    let layout = id.get_layout().expect("Should have layout");
+    let layout = id.layout().expect("Should have layout");
     assert!(
         layout.size.width < 0.1,
         "Hidden view should have zero width"
@@ -65,7 +65,7 @@ fn test_force_hidden_independent_of_style() {
 
     // Initially visible
     assert!(!id.is_hidden());
-    let layout = id.get_layout().expect("Should have layout");
+    let layout = id.layout().expect("Should have layout");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Initial width should be 100"
@@ -76,7 +76,7 @@ fn test_force_hidden_independent_of_style() {
     harness.rebuild();
 
     assert!(id.is_hidden(), "View should be hidden after set_hidden()");
-    let layout = id.get_layout().expect("Should have layout");
+    let layout = id.layout().expect("Should have layout");
     assert!(
         layout.size.width < 0.1,
         "Hidden view should have zero width"
@@ -90,7 +90,7 @@ fn test_force_hidden_independent_of_style() {
         !id.is_hidden(),
         "View should not be hidden after set_visible()"
     );
-    let layout = id.get_layout().expect("Should have layout");
+    let layout = id.layout().expect("Should have layout");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Visible view should have width 100"
@@ -132,7 +132,7 @@ fn test_run_on_remove_animation_delays_hidden() {
     );
 
     // Layout should still have size during animation
-    let layout = id.get_layout().expect("Should have layout");
+    let layout = id.layout().expect("Should have layout");
     assert!(
         layout.size.width > 0.1,
         "View should have size during exit animation, got {}",
@@ -175,7 +175,7 @@ fn test_cancel_exit_animation() {
     assert!(!id.is_hidden(), "Should be visible after cancelling");
 
     // Layout should have proper size
-    let layout = id.get_layout().expect("Should have layout");
+    let layout = id.layout().expect("Should have layout");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "After cancel, width should be 100"
@@ -302,7 +302,7 @@ fn test_hidden_to_visible_transition() {
     );
 
     // Layout should have proper size
-    let layout = id.get_layout().expect("Should have layout");
+    let layout = id.layout().expect("Should have layout");
     assert!(
         (layout.size.width - 100.0).abs() < 0.1,
         "Visible view should have width 100, got {}",

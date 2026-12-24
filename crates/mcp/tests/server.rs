@@ -849,7 +849,7 @@ fn in_a_scrolled_list_snapshot_bounds_and_offscreen_marks_are_the_window_rects()
         (65.0, true),
     ];
     for (row, (y, offscreen)) in row_ids.iter().zip(expected) {
-        let rect = row.get_visual_rect_no_clip();
+        let rect = row.visual_rect_no_clip();
         assert_eq!((rect.x0, rect.y0), (0.0, y), "the row's window rect");
         let marker = format!("#{}", row.accesskit_id().0);
         let line = snapshot

@@ -433,7 +433,7 @@ impl EditorView {
             let editor = editor.get_untracked();
             // Get parent size
             if let Some(parent) = view_id.parent() {
-                let parent_size = parent.get_content_rect_local();
+                let parent_size = parent.local_content_rect();
                 if editor.parent_size.with_untracked(|ps| ps != &parent_size) {
                     editor.parent_size.set(parent_size);
                 }
@@ -1042,8 +1042,8 @@ impl View for EditorView {
     fn event(&mut self, cx: &mut crate::event::EventCx) -> EventPropagation {
         if UpdatePhaseBoxTreeCommit::extract(&cx.event).is_some() {
             let editor = self.editor.get_untracked();
-            let visual_rect = self.id.get_visual_rect();
-            let layout_rect = self.id.get_visual_rect_no_clip();
+            let visual_rect = self.id.visual_rect();
+            let layout_rect = self.id.visual_rect_no_clip();
             let viewport = Rect::from_origin_size(
                 (
                     (visual_rect.x0 - layout_rect.x0).max(0.0),
@@ -1055,7 +1055,7 @@ impl View for EditorView {
                 editor.viewport.set(viewport);
             }
             if let Some(parent) = self.id.parent() {
-                let parent_size = parent.get_content_rect_local();
+                let parent_size = parent.local_content_rect();
                 // A place that wraps the editor grows with it, and following that would never end:
                 // so not in the layout after the editor's own. An absolute view stretches none.
                 let laid_out = std::mem::take(&mut self.laid_out);
@@ -1802,7 +1802,10 @@ mod tests {
         let laid_out = |(harness, editor): &mut (HeadlessHarness, Editor)| {
             harness.settle().unwrap();
             let view = editor.editor_view_id.get_untracked().unwrap();
-            (view.get_layout_rect(), editor.viewport.get_untracked())
+            (
+                view.layout_rect_in_parent(),
+                editor.viewport.get_untracked(),
+            )
         };
         for lines in [3, 30] {
             for beyond in [false, true] {
@@ -1850,7 +1853,7 @@ mod tests {
         let mut laid_out = |to| {
             size.set(to);
             harness.settle().unwrap();
-            made.get().unwrap().get_layout_rect().size()
+            made.get().unwrap().layout_rect_in_parent().size()
         };
         let opened = laid_out((200.0, 100.0));
         for to in [(200.0, 300.0), (400.0, 100.0)] {
@@ -1926,7 +1929,7 @@ mod tests {
                 );
                 harness.settle().unwrap();
                 if !beyond && matches!(kind, Bare | Padded | Bordered) {
-                    let size = editor.take().unwrap().get_layout_rect().size();
+                    let size = editor.take().unwrap().layout_rect_in_parent().size();
                     assert_eq!(size, *bare.get_or_insert(size), "{kind:?}");
                 }
             }
@@ -1963,7 +1966,10 @@ mod tests {
         let laid_out = |(harness, editor): &mut (HeadlessHarness, Editor)| {
             harness.settle().unwrap();
             let view = editor.editor_view_id.get_untracked().unwrap();
-            (view.get_layout_rect(), editor.viewport.get_untracked())
+            (
+                view.layout_rect_in_parent(),
+                editor.viewport.get_untracked(),
+            )
         };
         for beyond in [false, true] {
             for (from, to) in [(200.0, 400.0), (400.0, 200.0)] {
@@ -2018,14 +2024,14 @@ mod tests {
                 _ => 0.0,
             };
             for _ in 0..3 {
-                let before = place.get_layout_rect().height();
+                let before = place.layout_rect_in_parent().height();
                 editor.doc().edit_single(
                     Selection::caret(0, CursorAffinity::Backward),
                     "x",
                     EditType::InsertChars,
                 );
                 harness.settle().unwrap();
-                let grown = place.get_layout_rect().height() - before;
+                let grown = place.layout_rect_in_parent().height() - before;
                 assert!(
                     grown <= once,
                     "scroll_beyond_last_line {beyond}, beside another {beside}: {grown} for {once}"

@@ -2680,7 +2680,10 @@ pub(crate) mod tests {
     }
 
     fn width(made: &Made) -> f64 {
-        made.get().expect("the view").get_layout_rect().width()
+        made.get()
+            .expect("the view")
+            .layout_rect_in_parent()
+            .width()
     }
 
     #[test]

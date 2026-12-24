@@ -71,11 +71,11 @@ fn test_cache_hit_for_identical_styles() {
     let harness = HeadlessHarness::new_with_size(root, container, 300.0, 300.0);
 
     // All views should have identical computed styles
-    let first_style = harness.get_computed_style(ids[0]);
+    let first_style = harness.computed_style(ids[0]);
     let first_bg = first_style.get(Background);
 
     for id in &ids[1..] {
-        let style = harness.get_computed_style(*id);
+        let style = harness.computed_style(*id);
         let bg = style.get(Background);
         assert_eq!(
             bg, first_bg,
@@ -100,8 +100,8 @@ fn test_cache_miss_for_different_styles() {
         .style(|s| s.size(200.0, 100.0));
     let harness = HeadlessHarness::new_with_size(root, container, 200.0, 100.0);
 
-    let style1 = harness.get_computed_style(id1);
-    let style2 = harness.get_computed_style(id2);
+    let style1 = harness.computed_style(id1);
+    let style2 = harness.computed_style(id2);
 
     let bg1 = style1.get(Background);
     let bg2 = style2.get(Background);
@@ -148,8 +148,8 @@ fn test_cache_miss_for_different_parent_inherited() {
     let harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
 
     // Children should have different backgrounds due to different parent inherited values
-    let style1 = harness.get_computed_style(child1_id);
-    let style2 = harness.get_computed_style(child2_id);
+    let style1 = harness.computed_style(child1_id);
+    let style2 = harness.computed_style(child2_id);
 
     let bg1 = style1.get(Background);
     let bg2 = style2.get(Background);
@@ -183,7 +183,7 @@ fn test_cache_invalidation_on_inherited_change() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Initial: child should be RED
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::RED),
@@ -195,7 +195,7 @@ fn test_cache_invalidation_on_inherited_change() {
     harness.rebuild();
 
     // Child should now be BLUE (cache should not return stale RED)
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -223,7 +223,7 @@ fn test_cache_with_hover_state() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial: should be GRAY
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
@@ -232,7 +232,7 @@ fn test_cache_with_hover_state() {
 
     // Hover
     harness.pointer_move(50.0, 50.0);
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::YELLOW),
@@ -241,7 +241,7 @@ fn test_cache_with_hover_state() {
 
     // Un-hover
     harness.pointer_move(150.0, 150.0);
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
@@ -270,7 +270,7 @@ fn test_cache_with_disabled_state() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 150.0, 150.0);
 
     // Initial: should be GREEN
-    let style = harness.get_computed_style(view_id);
+    let style = harness.computed_style(view_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GREEN),
@@ -281,7 +281,7 @@ fn test_cache_with_disabled_state() {
     disabled_signal.set(true);
     harness.rebuild();
 
-    let style = harness.get_computed_style(view_id);
+    let style = harness.computed_style(view_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
@@ -293,7 +293,7 @@ fn test_cache_with_disabled_state() {
     disabled_signal.set(false);
     harness.rebuild();
 
-    let style = harness.get_computed_style(view_id);
+    let style = harness.computed_style(view_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GREEN),
@@ -318,7 +318,7 @@ fn test_cache_with_dynamic_style_changes() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::RED),
@@ -334,7 +334,7 @@ fn test_cache_with_dynamic_style_changes() {
         color_signal.set(color);
         harness.rebuild();
 
-        let style = harness.get_computed_style(id);
+        let style = harness.computed_style(id);
         let bg = style.get(Background);
         assert!(
             matches!(bg, Some(Brush::Solid(c)) if c == color),
@@ -367,7 +367,7 @@ fn test_cache_with_class_application() {
 
     let harness1 = HeadlessHarness::new_with_size(root, parent1, 100.0, 100.0);
 
-    let style = harness1.get_computed_style(child1_id);
+    let style = harness1.computed_style(child1_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::PURPLE),
@@ -389,7 +389,7 @@ fn test_cache_with_class_application() {
 
     let harness2 = HeadlessHarness::new_with_size(root2, parent2, 100.0, 100.0);
 
-    let style = harness2.get_computed_style(child2_id);
+    let style = harness2.computed_style(child2_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
@@ -425,10 +425,10 @@ fn test_cache_with_many_identical_views() {
     let harness = HeadlessHarness::new_with_size(root, container, 1000.0, 1000.0);
 
     // All views should have the same computed style
-    let expected_bg = harness.get_computed_style(ids[0]).get(Background);
+    let expected_bg = harness.computed_style(ids[0]).get(Background);
 
     for id in &ids {
-        let style = harness.get_computed_style(*id);
+        let style = harness.computed_style(*id);
         let bg = style.get(Background);
         assert_eq!(
             bg, expected_bg,
@@ -459,7 +459,7 @@ fn test_cache_with_deep_nesting() {
 
     // Should not panic, style should be computed correctly
     let root_id = harness.root_id();
-    let _style = harness.get_computed_style(root_id);
+    let _style = harness.computed_style(root_id);
 }
 
 // ============================================================================
@@ -489,14 +489,14 @@ fn test_cache_combined_inherited_and_local() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Initial
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     assert!(matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::RED));
 
     // Change inherited color
     inherited_color.set(palette::css::BLUE);
     harness.rebuild();
 
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::BLUE),
         "Should be BLUE after inherited change"
@@ -506,7 +506,7 @@ fn test_cache_combined_inherited_and_local() {
     local_padding.set(10.0);
     harness.rebuild();
 
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::BLUE),
         "Should still be BLUE after local padding change"
@@ -531,7 +531,7 @@ fn test_cache_rapid_updates() {
             color_signal.set(color);
             harness.rebuild();
 
-            let style = harness.get_computed_style(id);
+            let style = harness.computed_style(id);
             let bg = style.get(Background);
             assert!(
                 matches!(bg, Some(Brush::Solid(c)) if c == color),
@@ -569,7 +569,7 @@ fn test_cache_with_structural_selectors() {
     let harness = HeadlessHarness::new_with_size(root, container, 300.0, 300.0);
 
     // First child should be RED
-    let bg_first = harness.get_computed_style(ids[0]).get(Background);
+    let bg_first = harness.computed_style(ids[0]).get(Background);
     assert!(
         matches!(bg_first, Some(Brush::Solid(c)) if c == palette::css::RED),
         "First child should be RED, got {:?}",
@@ -577,7 +577,7 @@ fn test_cache_with_structural_selectors() {
     );
 
     // Last child should be BLUE
-    let bg_last = harness.get_computed_style(ids[4]).get(Background);
+    let bg_last = harness.computed_style(ids[4]).get(Background);
     assert!(
         matches!(bg_last, Some(Brush::Solid(c)) if c == palette::css::BLUE),
         "Last child should be BLUE, got {:?}",
@@ -586,7 +586,7 @@ fn test_cache_with_structural_selectors() {
 
     // Middle children should be GRAY
     for &id in &ids[1..4] {
-        let bg = harness.get_computed_style(id).get(Background);
+        let bg = harness.computed_style(id).get(Background);
         assert!(
             matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
             "Middle child should be GRAY, got {:?}",
@@ -620,7 +620,7 @@ fn test_cache_with_selected_state() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 150.0, 150.0);
 
     // Initial: should be WHITE
-    let style = harness.get_computed_style(view_id);
+    let style = harness.computed_style(view_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::WHITE),
@@ -632,7 +632,7 @@ fn test_cache_with_selected_state() {
     selected_signal.set(true);
     harness.rebuild();
 
-    let style = harness.get_computed_style(view_id);
+    let style = harness.computed_style(view_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GOLD),
@@ -644,7 +644,7 @@ fn test_cache_with_selected_state() {
     selected_signal.set(false);
     harness.rebuild();
 
-    let style = harness.get_computed_style(view_id);
+    let style = harness.computed_style(view_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::WHITE),
@@ -672,7 +672,7 @@ fn test_cache_with_active_state() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial: should be GRAY
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
@@ -682,7 +682,7 @@ fn test_cache_with_active_state() {
     // Pointer down (active)
     harness.pointer_move(50.0, 50.0);
     harness.pointer_down(50.0, 50.0);
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::ORANGE),
@@ -692,45 +692,12 @@ fn test_cache_with_active_state() {
 
     // Pointer up (no longer active)
     harness.pointer_up(50.0, 50.0);
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
         "After pointer up should be GRAY, got {:?}",
         bg
-    );
-}
-
-/// The style a stack combines from `layers`, and whether the stack reports it cacheable.
-fn stack_cacheable(layers: Vec<Style>) -> bool {
-    let mut stack = floem::view::StyleStack::default();
-    for layer in layers {
-        stack.push(layer);
-    }
-    stack.ensure_clean();
-    stack.is_cacheable()
-}
-
-#[test]
-fn style_stack_is_cacheable_only_for_a_plain_non_empty_style() {
-    let plain = || Style::new().background(palette::css::RED);
-    assert!(!stack_cacheable(vec![]), "an empty stack");
-    assert!(!stack_cacheable(vec![Style::new()]), "an empty style");
-    assert!(stack_cacheable(vec![plain()]), "a plain style");
-    assert!(
-        stack_cacheable(vec![Style::new(), plain()]),
-        "a plain style over an empty one"
-    );
-    assert!(
-        !stack_cacheable(vec![plain(), Style::new().first_child(|s| s.padding(1.0))]),
-        "a style with a structural selector"
-    );
-    assert!(
-        !stack_cacheable(vec![
-            plain(),
-            Style::new().with_theme(|s, t| s.color(t.text_muted()))
-        ]),
-        "a style with a context value"
     );
 }
 
@@ -746,7 +713,7 @@ fn backgrounds(one: fn(Style) -> Style, two: fn(Style) -> Style) -> (Option<Brus
     let ids = (one.view_id(), two.view_id());
     let view = Stack::new().children((one, two));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
-    let background = |id| harness.get_computed_style(id).get(Background);
+    let background = |id| harness.computed_style(id).get(Background);
     (background(ids.0), background(ids.1))
 }
 
@@ -843,7 +810,7 @@ fn views_follow_a_class_rule_that_keeps_changing() {
             let new = f64::from(*n);
             padding.set(new);
             harness.settle().unwrap();
-            let found = |id: &ViewId| harness.get_computed_style(*id).get(PaddingLeft);
+            let found = |id: &ViewId| harness.computed_style(*id).get(PaddingLeft);
             ids.iter().any(|id| found(id) != new.into())
         })
         .collect();
@@ -873,7 +840,7 @@ fn check_shared_style_follows(what: &str, on: RwSignal<bool>, shared: Style, on_
         harness.settle().unwrap();
         let widths: Vec<f64> = ids
             .iter()
-            .map(|id| harness.get_layout_rect(*id).width())
+            .map(|id| harness.layout_rect_in_parent(*id).width())
             .collect();
         let expected = if value { on_width } else { 40.0 };
         assert_eq!(widths, [expected; 3], "{what}, the signal is {value}");

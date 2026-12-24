@@ -246,7 +246,7 @@ fn bench_style_clone_and_read(c: &mut Criterion) {
     group.bench_function("clone_and_read_100_views", |b| {
         b.iter(|| {
             for id in &ids {
-                let style = harness.get_computed_style(*id);
+                let style = harness.computed_style(*id);
                 black_box(style.get(Background));
             }
         });

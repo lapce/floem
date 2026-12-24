@@ -27,7 +27,7 @@ fn harness(root: TestRoot, view: impl IntoView + 'static) -> HeadlessHarness {
 
 /// Clicks the middle of `id`, whose ancestors all sit at the window's origin.
 fn click(harness: &mut HeadlessHarness, id: ViewId) {
-    let middle = harness.get_layout_rect(id).center();
+    let middle = harness.layout_rect_in_parent(id).center();
     harness.click(middle.x, middle.y);
 }
 

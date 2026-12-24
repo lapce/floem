@@ -46,7 +46,7 @@ fn a_responsive_display_overrides_a_base_display_none() {
     for (which, id) in ["uncached", "cached"].iter().zip(ids) {
         assert!(!id.is_hidden(), "{which} view is hidden");
         assert_eq!(
-            id.get_size().map(|s| (s.width, s.height)),
+            id.size().map(|s| (s.width, s.height)),
             Some((50.0, 50.0)),
             "{which} view is not laid out"
         );
@@ -95,7 +95,7 @@ fn a_disabled_rule_applies_to_a_view_that_disables_itself() {
     let harness = HeadlessHarness::new_with_size(root, view, 1000.0, 100.0);
 
     for (which, id) in ["uncached", "cached"].iter().zip(ids) {
-        let bg = harness.get_computed_style(id).get(Background);
+        let bg = harness.computed_style(id).get(Background);
         assert!(
             matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
             "{which} view did not apply its disabled rule: {bg:?}"
@@ -125,7 +125,7 @@ fn a_disabled_rule_does_not_apply_once_a_nested_style_enables_the_view() {
         .zip(ids.into_iter().zip([25.0, 75.0]))
     {
         harness.pointer_move(x, 25.0);
-        let bg = harness.get_computed_style(id).get(Background);
+        let bg = harness.computed_style(id).get(Background);
         assert!(
             matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
             "hovered {which} view is not styled by its hover rule alone: {bg:?}"
@@ -159,7 +159,7 @@ fn a_class_disabled_rule_does_not_apply_once_a_nested_style_enables_the_view() {
     let harness = HeadlessHarness::new_with_size(root, view, 1000.0, 100.0);
 
     for (which, id) in ["uncached", "cached"].iter().zip(ids) {
-        let bg = harness.get_computed_style(id).get(Background);
+        let bg = harness.computed_style(id).get(Background);
         assert!(
             matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
             "{which} view is not styled by its class's base rule alone: {bg:?}"
@@ -184,13 +184,13 @@ fn a_class_selected_rule_applies_when_a_nested_style_selects_the_view() {
     });
     let mut harness = HeadlessHarness::new_with_size(root, container, 1000.0, 100.0);
 
-    let bg = harness.get_computed_style(id).get(Background);
+    let bg = harness.computed_style(id).get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
         "view not hovered is styled by its class's selected rule: {bg:?}"
     );
     harness.pointer_move(25.0, 25.0);
-    let bg = harness.get_computed_style(id).get(Background);
+    let bg = harness.computed_style(id).get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GOLD),
         "hovered view that selects itself is not styled by its class's selected rule: {bg:?}"

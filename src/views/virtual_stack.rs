@@ -519,14 +519,14 @@ impl<T> VirtualStack<T> {
         let Some((start, end)) = self.places.borrow_mut().of(index) else {
             return;
         };
-        let content = self.id.get_content_rect_local();
+        let content = self.id.local_content_rect();
         // Across the stack, a place that shows already, for the scroll to stay there. Of a stack
         // out of view nothing shows, but something of a view around it does.
         let shows = std::iter::successors(Some(self.id), ViewId::parent)
-            .map(|view| view.get_visual_rect())
+            .map(|view| view.visual_rect())
             .find(|shown| shown.area() > 0.0)
             .unwrap_or_default();
-        let across = shows.center() - self.id.get_visual_rect_no_clip().origin();
+        let across = shows.center() - self.id.visual_rect_no_clip().origin();
         self.id
             .scroll_to(Some(match self.direction.get_untracked() {
                 FlexDirection::Column => {
@@ -716,9 +716,9 @@ impl<T> View for VirtualStack<T> {
             // Read scroll offset and viewport size from parent scroll view.
             let dir = self.direction.get_untracked();
 
-            let shown = self.id.get_visual_rect();
-            let origin = self.id.get_visual_rect_no_clip().origin().to_vec2();
-            let content = self.id.get_content_rect_local() + origin;
+            let shown = self.id.visual_rect();
+            let origin = self.id.visual_rect_no_clip().origin().to_vec2();
+            let content = self.id.local_content_rect() + origin;
             let (shown, content) = match dir {
                 FlexDirection::Row | FlexDirection::RowReverse => {
                     ((shown.x0, shown.x1), (content.x0, content.x1))
@@ -920,12 +920,12 @@ mod tests {
         /// The mounted rows and where they are.
         fn mounted(&self) -> BTreeMap<usize, Point> {
             let rows = self.rows.borrow();
-            let place = |view: ViewId| (rows[&view], view.get_visual_rect_no_clip().origin());
+            let place = |view: ViewId| (rows[&view], view.visual_rect_no_clip().origin());
             self.id.children().into_iter().map(place).collect()
         }
 
         fn size(&self) -> Size {
-            self.id.get_visual_rect_no_clip().size()
+            self.id.visual_rect_no_clip().size()
         }
     }
 
@@ -1008,10 +1008,7 @@ mod tests {
                 .into_any()
         });
         let rows = list.get().unwrap().children();
-        let rects: Vec<_> = rows
-            .iter()
-            .map(|row| row.get_visual_rect_no_clip())
-            .collect();
+        let rects: Vec<_> = rows.iter().map(|row| row.visual_rect_no_clip()).collect();
         assert!(rects.len() > 1, "{rects:?}");
         for pair in rects.windows(2) {
             assert_eq!(pair[0].x0, pair[1].x0, "{rects:?}");
@@ -1214,12 +1211,11 @@ mod tests {
         /// The rows with a part in view and where they are.
         fn shown(&self) -> BTreeMap<usize, Point> {
             let rows = self.rows.borrow();
-            let shown = |(view, _): &(&ViewId, &usize)| {
-                view.is_valid() && view.get_visual_rect().area() > 0.0
-            };
+            let shown =
+                |(view, _): &(&ViewId, &usize)| view.is_valid() && view.visual_rect().area() > 0.0;
             rows.iter()
                 .filter(shown)
-                .map(|(view, index)| (*index, view.get_visual_rect_no_clip().origin()))
+                .map(|(view, index)| (*index, view.visual_rect_no_clip().origin()))
                 .collect()
         }
 
@@ -1343,7 +1339,7 @@ mod tests {
             });
             scroll(&mut harness, Set::Column, -scrolled);
             let list = made.get().unwrap();
-            let height = || list.get_layout_rect_local().height();
+            let height = || list.local_rect().height();
             let before = height();
             hidden.set(true);
             harness.settle().unwrap();
@@ -1388,7 +1384,7 @@ mod tests {
             let list = made.get().unwrap();
             let length = |harness: &mut HeadlessHarness| {
                 harness.settle().unwrap();
-                list.get_layout_rect_local().height()
+                list.local_rect().height()
             };
             assert_eq!(length(&mut harness), 200.0);
             for _ in 0..2 {
@@ -1516,7 +1512,7 @@ mod tests {
             size.set(30.0);
         });
         harness.settle().unwrap();
-        let height = made.get().unwrap().get_layout_rect_local().height();
+        let height = made.get().unwrap().local_rect().height();
         assert_eq!(height, 40.0 * 30.0);
     }
 
@@ -1542,7 +1538,7 @@ mod tests {
             count.set(2);
         });
         harness.settle().unwrap();
-        assert_eq!(list.get_layout_rect_local().height(), 40.0);
+        assert_eq!(list.local_rect().height(), 40.0);
         assert_eq!(list.children().len(), 2);
     }
 
@@ -1582,7 +1578,7 @@ mod tests {
             files.set(lines);
             harness.settle().unwrap();
             assert_eq!(list.children().len(), shown);
-            assert_eq!(list.get_layout_rect_local().height(), 20.0 * count as f64);
+            assert_eq!(list.local_rect().height(), 20.0 * count as f64);
         }
     }
 
@@ -1630,9 +1626,9 @@ mod tests {
             for to in [50, 30] {
                 count.set(to);
                 scroll(&mut harness, Set::Column, -100.0);
-                assert_eq!(list.get_layout_rect_local().height(), 20.0 * to as f64);
+                assert_eq!(list.local_rect().height(), 20.0 * to as f64);
                 let rows = list.children();
-                let shown = rows.iter().map(|row| row.get_visual_rect().height());
+                let shown = rows.iter().map(|row| row.visual_rect().height());
                 assert_eq!(shown.sum::<f64>(), VIEWPORT.height, "{sizing:?}, {to}");
             }
         }
@@ -1670,11 +1666,11 @@ mod tests {
                     }
                     harness.settle().unwrap();
                     let rows = list.children();
-                    let row = rows[0].get_layout_rect_local().height();
+                    let row = rows[0].local_rect().height();
                     let case = format!("{from} to {to}, now {size}, scrolled {start}");
-                    let long = list.get_layout_rect_local().height();
+                    let long = list.local_rect().height();
                     assert!((long - 1000.0 * row).abs() < 0.5, "{case}: {long} of {row}");
-                    let shown = rows.iter().map(|row| row.get_visual_rect().height());
+                    let shown = rows.iter().map(|row| row.visual_rect().height());
                     let shown = shown.sum::<f64>();
                     assert!(
                         (shown - VIEWPORT.height).abs() < 0.5,
@@ -1709,7 +1705,7 @@ mod tests {
         });
         scroll(&mut harness, Set::Column, -580.0);
         let list = made.get().unwrap();
-        let height = || list.get_layout_rect_local().height();
+        let height = || list.local_rect().height();
         let before = height();
         for unfold in [true, false] {
             unfolded.set(unfold);
@@ -1744,9 +1740,9 @@ mod tests {
         let mounted = rows.len() as f64;
         assert!(mounted > 1.0);
         for row in rows {
-            assert_eq!(row.get_layout_rect_local().height(), 30.0);
+            assert_eq!(row.local_rect().height(), 30.0);
         }
-        let height = list.get_layout_rect_local().height();
+        let height = list.local_rect().height();
         assert_eq!(height, (100.0 - mounted) * 60.0 + mounted * 30.0);
     }
 
@@ -1768,7 +1764,7 @@ mod tests {
                 .chain([("a small step", -3.0); 20]);
             for (step, by) in steps {
                 scroll(&mut harness, Set::Column, by);
-                let top = -list.id.get_visual_rect_no_clip().y0;
+                let top = -list.id.visual_rect_no_clip().y0;
                 // f32 has steps of 2 px at this length.
                 let within = 2.5;
                 let first = ((top + within) / row.height) as usize;
@@ -1906,7 +1902,7 @@ mod tests {
         /// How far the list is scrolled, from the end its first item is at, and across.
         fn scrolled(&mut self) -> (f64, f64) {
             self.harness.settle().unwrap();
-            let list = self.list.id.get_visual_rect_no_clip();
+            let list = self.list.id.visual_rect_no_clip();
             match self.set {
                 Set::Nothing | Set::Column => (-list.y0, -list.x0),
                 Set::ColumnReverse => (list.y1 - ROOM, -list.x0),
@@ -1925,7 +1921,7 @@ mod tests {
         /// Every item with a part in view is mounted, and few more.
         fn assert_mounted(&self) {
             let mounted: Vec<_> = self.list.mounted().into_keys().collect();
-            let shown = |view: &ViewId| view.get_visual_rect().area() > 0.0;
+            let shown = |view: &ViewId| view.visual_rect().area() > 0.0;
             let shown = self
                 .list
                 .id
@@ -1942,7 +1938,7 @@ mod tests {
                 .id
                 .children()
                 .iter()
-                .map(|view| view.get_visual_rect())
+                .map(|view| view.visual_rect())
                 .map(|rect| {
                     if self.set.is_row() {
                         rect.width()
@@ -1951,8 +1947,8 @@ mod tests {
                     }
                 })
                 .sum();
-            let list = self.list.id.get_content_rect_local()
-                + self.list.id.get_visual_rect_no_clip().origin().to_vec2();
+            let list = self.list.id.local_content_rect()
+                + self.list.id.visual_rect_no_clip().origin().to_vec2();
             let in_view = list.intersect(Rect::new(0.0, 0.0, ROOM, ROOM));
             let in_view = if self.set.is_row() {
                 in_view.width()
@@ -2121,7 +2117,7 @@ mod tests {
             });
             let mut top = || {
                 harness.settle().unwrap();
-                -made.get().unwrap().get_visual_rect_no_clip().y0
+                -made.get().unwrap().visual_rect_no_clip().y0
             };
             item.set(Some(100));
             let shown = 101.0 * 20.0 - ROOM;
@@ -2155,9 +2151,9 @@ mod tests {
         });
         harness.scroll(200.0, 200.0, -40.0, -400.0);
         harness.settle().unwrap();
-        let origin = || made.get().unwrap().get_visual_rect_no_clip().origin();
+        let origin = || made.get().unwrap().visual_rect_no_clip().origin();
         assert_eq!(origin(), Point::new(110.0, -250.0));
-        let across = made.get().unwrap().get_layout_rect_local().width();
+        let across = made.get().unwrap().local_rect().width();
         assert_eq!(across, 200.0, "out of view");
         item.set(Some(3));
         harness.settle().unwrap();
@@ -2188,7 +2184,7 @@ mod tests {
                 kept.set(Some(list.id()));
                 Scroll::new(list).style(|s| s.size(ROOM, ROOM)).into_any()
             });
-            let top = || -made.get().unwrap().get_visual_rect_no_clip().y0;
+            let top = || -made.get().unwrap().visual_rect_no_clip().y0;
             for (index, length) in [(30, 35.0), (10, 15.0), (50, 40.0)] {
                 item.set(Some(index));
                 size.set(length);

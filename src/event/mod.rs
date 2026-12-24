@@ -112,7 +112,7 @@ pub trait CustomEventData: CustomEvent {
 ///
 /// let id = button.view_id();
 /// let saved = Saved { path: "notes.txt".into() };
-/// id.route_event(Event::new_custom(saved), RouteKind::target(id.get_element_id()));
+/// id.route_event(Event::new_custom(saved), RouteKind::target(id.element_id()));
 /// ```
 ///
 /// The type has to be `Clone + 'static`. It gets a `listener()`, and an `extract` that gives the
