@@ -382,6 +382,13 @@ impl ApplicationHandler for Application {
             .handle_window_event(window_id, event, event_loop);
     }
 
+    #[cfg(target_os = "macos")]
+    fn new_events(&mut self, event_loop: &dyn ActiveEventLoop, cause: winit::event::StartCause) {
+        if cause != winit::event::StartCause::Init && Waker::was_woken() {
+            self.proxy_wake_up(event_loop);
+        }
+    }
+
     fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
         self.handle.handle_timer(event_loop);
         for event in self.receiver.try_iter() {
@@ -397,10 +404,6 @@ impl ApplicationHandler for Application {
     }
 
     fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
-        #[cfg(target_os = "macos")]
-        if Waker::was_woken() {
-            self.proxy_wake_up(event_loop);
-        }
         self.handle.serve_automation(event_loop);
         self.handle.flush_deferred_context_menus();
         self.handle.handle_timer(event_loop);
