@@ -726,6 +726,21 @@ mod tests {
     }
 
     #[test]
+    fn a_covered_window_has_its_frame_once_it_is_uncovered() {
+        use winit::event::WindowEvent::Occluded;
+
+        let (mut harness, root, seen) = harness();
+        let start = root.now();
+        harness.send(Occluded(true));
+        Timer::next_frame(log(&seen, root, start, "asked while covered"));
+        harness.advance_clock(Duration::from_secs(1));
+        assert_eq!(*seen.borrow(), []);
+        harness.send(Occluded(false));
+        harness.advance_clock(Duration::from_millis(1));
+        assert_eq!(*seen.borrow(), [("asked while covered", 1000.0)]);
+    }
+
+    #[test]
     fn a_transition_moves_once_a_frame_and_an_idle_window_has_none() {
         let blue = RwSignal::new(false);
         let mut harness = HeadlessHarness::open(
@@ -751,6 +766,8 @@ mod tests {
         let moving = paints(&mut harness, second);
         assert!((6..=8).contains(&moving), "{moving} in 100 ms");
         assert_eq!(paints(&mut harness, second), 0);
+        let next = harness.with_window(|window| window.next_tick());
+        assert_eq!(next, None, "it ticks on with nothing to paint");
     }
 
     /// A tick's point can be before an event that came after it.
