@@ -1186,8 +1186,11 @@ impl WindowState {
     /// correctness, or damage-driven cursor/hover updates.
     pub(crate) fn commit_box_tree(&mut self) {
         self.invalidate_focus_nav_cache();
-        let now = self.root_view_id.now();
-        if let Some(dragging) = &mut self.drag_tracker.active_drag
+        // Only for a drag: the time read here is the earliest that the next frame can have.
+        let is_dragging = self.drag_tracker.is_dragging();
+        let now = is_dragging.then(|| self.root_view_id.now());
+        if let Some(now) = now
+            && let Some(dragging) = &mut self.drag_tracker.active_drag
             && let Some(dragging_preview) = dragging.dragging_preview.clone()
         {
             let local_bounds = self
@@ -1229,7 +1232,8 @@ impl WindowState {
         }
 
         // Clean up completed animations
-        if let Some(dragging) = &self.drag_tracker.active_drag
+        if let Some(now) = now
+            && let Some(dragging) = &self.drag_tracker.active_drag
             && dragging.released_at.is_some()
             && dragging.is_animation_complete(now)
         {
@@ -1936,6 +1940,30 @@ mod tests {
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::views::{Decorators, Empty};
     use crate::{HasViewId, IntoView};
+
+    /// A told time that moves takes the next frame off its point.
+    #[test]
+    fn a_commit_with_no_drag_leaves_the_told_time_alone() {
+        use peniko::kurbo::{Rect, Size};
+
+        let root = crate::ViewId::new_root();
+        crate::window::current::set_current_root(root);
+        let view = Empty::new().style(|s| s.size(20.0, 20.0));
+        let node = view.view_id().element_id().0;
+        let size = Size::new(100.0, 100.0);
+        let mut window = crate::window::handle::WindowHandle::new_headless(root, view, size, 1.0);
+        root.keep_told_time();
+        let told = root.now();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+
+        window.window_state.request_paint = false;
+        let wider = Rect::new(0.0, 0.0, 40.0, 20.0);
+        root.box_tree().borrow_mut().set_local_bounds(node, wider);
+        window.window_state.commit_box_tree();
+        assert!(window.window_state.request_paint, "the width changed");
+        assert_eq!(root.told_time(), Some(told));
+        window.close_dropped();
+    }
 
     #[test]
     fn a_frame_that_only_moves_a_zero_size_view_requests_a_paint() {
