@@ -53,12 +53,16 @@ pub(crate) mod context_menu {
         }
     }
 }
+#[cfg(target_os = "windows")]
+pub(crate) mod compositor;
 pub mod file;
 pub mod menu;
 pub(crate) mod menu_types;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub(crate) mod native_menu;
 pub(crate) mod time;
+#[cfg(target_os = "windows")]
+pub(crate) mod wake_timer;
 /// The menu item types on wasm32, by their earlier path.
 #[cfg(target_arch = "wasm32")]
 pub mod wasm_stubs {

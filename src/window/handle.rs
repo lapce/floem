@@ -46,7 +46,7 @@ use winit::{
 
 use super::clock::Clock;
 use super::current::set_current_root;
-use super::frame_clock::{FrameClock, Next, follows_redraw, frame_of};
+use super::frame_clock::{FrameClock, Next, frame_of};
 use super::id::{WindowUpdate, update_window};
 use super::state::{PendingFocus, WindowState};
 use super::tracking::{
@@ -128,9 +128,6 @@ pub(crate) struct WindowHandle {
     pub(crate) headless: bool,
     /// Whether the window was last told to be shown.
     shown: bool,
-    /// Whether the clock has winit ask for a redraw even where a time is what it waits for.
-    /// Windows runs no timer of winit's while the user holds the title bar, only its redraws.
-    asks_winit_too: bool,
     /// Where this turn of the event loop put the window's frame.
     put_at: Option<Point>,
     /// The size the platform last applied at once, until the window is laid out at it.
@@ -387,8 +384,11 @@ impl WindowHandle {
         window_state.app_view_id = Some(app_view_id);
 
         let monitor = window.current_monitor();
-        let frame = frame_of(monitor.as_ref());
-        let frame_clock = FrameClock::new(frame, !headless && follows_redraw(&*window));
+        let frame_clock = if headless {
+            FrameClock::new(frame_of(monitor.as_ref()), false)
+        } else {
+            FrameClock::of(&*window, monitor.as_ref())
+        };
         if !headless {
             id.keep_told_time();
         }
@@ -427,7 +427,6 @@ impl WindowHandle {
             headless,
             recorded_context_menu: None,
             shown: true,
-            asks_winit_too: cfg!(target_os = "windows"),
             put_at: None,
             size_applied: None,
             closing: false,
@@ -594,7 +593,7 @@ impl WindowHandle {
     pub(crate) fn os_scale(&mut self, os_scale: f64) {
         self.window_state.os_scale = os_scale;
         self.monitor = self.window.current_monitor();
-        self.frame_clock.set_frame(frame_of(self.monitor.as_ref()));
+        self.frame_clock.read_frame(self.monitor.as_ref());
         let scale = self.window_state.effective_scale();
         self.paint_state.set_scale(scale);
         self.event(Event::Window(WindowEvent::ScaleChanged(scale)));
@@ -1097,7 +1096,7 @@ impl WindowHandle {
         if !waits || !self.can_tick() || !self.frame_clock.ask(now) || self.headless {
             return;
         }
-        if self.frame_clock.next() == Some(Next::Redraw) || self.asks_winit_too {
+        if self.frame_clock.next() == Some(Next::Redraw) {
             self.window.request_redraw();
         }
     }
@@ -1176,19 +1175,9 @@ impl WindowHandle {
         }
         if self.frame_clock.next() == Some(Next::Redraw) {
             self.tick(now);
-        } else if self.window_state.request_paint || !self.asks_winit_too {
-            // Where winit is asked too it can be the answer to `ask_for_frame`, whose frame has been
-            // painted.
+        } else {
             self.paint_frame();
             self.ask_for_frame(now);
-        }
-        if self.asks_winit_too
-            && let Some(tick) = self.next_tick()
-        {
-            // Without a pause the redraws until the tick take a whole core.
-            let left = tick.saturating_duration_since(Instant::now());
-            std::thread::sleep(left.min(Duration::from_millis(1)));
-            self.window.request_redraw();
         }
 
         if self.live_resize_active() {
@@ -1215,9 +1204,9 @@ impl WindowHandle {
     /// not tell when it does, nor on which one it opens.
     fn follow_monitor(&mut self) {
         let monitor = self.window.current_monitor();
-        if monitor != self.monitor {
+        if monitor != self.monitor || self.frame_clock.is_stale() {
             self.monitor = monitor;
-            self.frame_clock.set_frame(frame_of(self.monitor.as_ref()));
+            self.frame_clock.read_frame(self.monitor.as_ref());
         }
     }
 
@@ -2472,55 +2461,9 @@ mod tests {
     #[test]
     fn a_frame_of_the_systems_own_that_is_lost_is_asked_for_again() {
         let (mut window, _) = window_that_loses_its_frames();
-        window.asks_winit_too = false;
         window.redraw_requested(Instant::now());
         assert!(window.window_state.request_paint, "the frame was lost");
         assert!(window.next_tick().is_some());
-    }
-
-    /// Only winit's redraws come while the user holds a title bar of Windows.
-    #[test]
-    fn redraws_alone_keep_frames_coming_where_winit_is_asked_too() {
-        let (mut window, mock) = window_that_loses_its_frames();
-        window.asks_winit_too = true;
-        let ran = Rc::new(Cell::new(false));
-        let run = ran.clone();
-        let start = Instant::now();
-        asks_in_a_frame(&mut window, || {});
-        window.ask_for_frame(start);
-        assert!(window.tick_if_due(start));
-        window.window_state.request_paint = false;
-        asks_in_a_frame(&mut window, move || run.set(true));
-        window.ask_for_frame(start);
-        let (mut now, mut redraws) = (start, 0);
-        while !ran.get() {
-            assert!(mock.redraws() > redraws, "stopped at {:?}", now - start);
-            redraws = mock.redraws();
-            // What the app does with a redraw.
-            window.tick_if_due(now);
-            window.redraw_requested(now);
-            now += Duration::from_millis(1);
-        }
-        assert!((16..=18).contains(&(now - start).as_millis()));
-    }
-
-    #[test]
-    fn redraws_that_wait_for_a_tick_take_a_pause() {
-        let (mut window, mock) = window_that_loses_its_frames();
-        window.asks_winit_too = true;
-        let start = Instant::now();
-        asks_in_a_frame(&mut window, || {});
-        window.ask_for_frame(start);
-        assert!(window.tick_if_due(start));
-        window.window_state.request_paint = false;
-        asks_in_a_frame(&mut window, || {});
-        window.ask_for_frame(start);
-        let before = mock.redraws();
-        while !window.tick_if_due(Instant::now()) {
-            window.redraw_requested(Instant::now());
-        }
-        let redraws = mock.redraws() - before;
-        assert!((1..=20).contains(&redraws), "{redraws} in a frame");
     }
 
     #[test]

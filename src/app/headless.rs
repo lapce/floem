@@ -520,12 +520,16 @@ pub(crate) mod tests {
 
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
 
-    use super::{HeadlessApp, MockWindow, set_current_root};
+    use super::{HeadlessApp, HeadlessEventLoop, MockWindow, set_current_root};
     use crate::Timer;
+    use crate::app::UserEvent;
+    use crate::platform::Instant;
     use crate::views::{Decorators, Empty};
     use crate::window::WindowConfig;
     use crate::{AppConfig, Application};
+    use winit::application::ApplicationHandler;
     use winit::event::WindowEvent;
+    use winit::event_loop::{ActiveEventLoop, ControlFlow};
     use winit::window::{Theme, WindowId};
 
     fn app() -> Application {
@@ -542,6 +546,29 @@ pub(crate) mod tests {
         Window::open(|_| Empty::new(), None);
         app.settle().unwrap();
         assert_eq!(app.windows().len(), 3, "after Window::open");
+    }
+
+    /// In a loop of Windows' own, as while a title bar is held, no `about_to_wait` comes.
+    #[test]
+    fn a_time_asked_for_in_a_message_is_waited_for_with_no_wait_of_the_loops_own() {
+        let mut app = app();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        app.receiver = receiver;
+        let event_loop = HeadlessEventLoop::default();
+        let ran = Rc::new(Cell::new(false));
+        let run = ran.clone();
+        let asked = Instant::now();
+        Timer::after(Duration::from_millis(5), move || run.set(true));
+        sender.send(UserEvent::AppUpdate).unwrap();
+        app.proxy_wake_up(&event_loop);
+        let ControlFlow::WaitUntil(due) = event_loop.control_flow() else {
+            panic!("{:?}", event_loop.control_flow());
+        };
+        assert!(due >= asked + Duration::from_millis(5));
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        app.proxy_wake_up(&event_loop);
+        assert!(ran.get());
+        assert_eq!(event_loop.control_flow(), ControlFlow::Wait);
     }
 
     #[test]

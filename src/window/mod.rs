@@ -8,6 +8,7 @@ pub(crate) mod frame_clock;
 pub(crate) mod handle;
 pub(crate) mod id;
 pub mod mock;
+pub(crate) mod refresh;
 pub(crate) mod state;
 pub(crate) mod sticky;
 pub(crate) mod tracking;

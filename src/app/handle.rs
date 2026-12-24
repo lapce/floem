@@ -66,6 +66,9 @@ pub(crate) struct ApplicationHandle {
     /// was one to take.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     opened_a_window: bool,
+    /// Wakes the app for what is due while Windows keeps winit from it. None in a headless app.
+    #[cfg(target_os = "windows")]
+    pub(crate) wake_timer: Option<crate::platform::wake_timer::WakeTimer>,
 }
 
 /// An automation settle request waiting for its window to have no work left.
@@ -92,6 +95,8 @@ impl ApplicationHandle {
             new_window_handle: WindowHandle::new,
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             opened_a_window: false,
+            #[cfg(target_os = "windows")]
+            wake_timer: None,
             config,
         }
     }
@@ -751,17 +756,27 @@ impl ApplicationHandle {
     }
 
     /// Waits until the next timer or frame is due.
-    fn update_control_flow(&self, event_loop: &dyn ActiveEventLoop) {
+    pub(crate) fn update_control_flow(&mut self, event_loop: &dyn ActiveEventLoop) {
         let timers = self.timers.values().map(|timer| timer.deadline);
         let handles = self.window_handles.values();
         let frames = handles.filter_map(|handle| handle.next_tick());
-        event_loop.set_control_flow(match timers.chain(frames).min() {
+        let due = timers.chain(frames).min();
+        #[cfg(target_os = "windows")]
+        if let Some(timer) = &mut self.wake_timer {
+            // Later than winit's own wait, which is over before it wherever winit waits.
+            timer.set(due.map(|due| due + Duration::from_millis(1)));
+        }
+        event_loop.set_control_flow(match due {
             Some(at) => ControlFlow::WaitUntil(at),
             None => ControlFlow::Wait,
         });
     }
 
     pub(crate) fn handle_timer(&mut self, event_loop: &dyn ActiveEventLoop) {
+        #[cfg(target_os = "windows")]
+        if let Some(timer) = &mut self.wake_timer {
+            timer.set(None);
+        }
         self.quit_if_asked(event_loop);
         let mut ran = run_due_timers(&mut self.timers, self.clock.now());
         if !self.quitting {

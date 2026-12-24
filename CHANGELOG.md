@@ -21,6 +21,7 @@
 - A click on the current item of an open `Dropdown` takes it: the list closes and `on_accept` runs. It used to do nothing.
 - A `VirtualStack` that runs from right to left or from bottom to top shows its items. It was blank.
 - A window paints at whole frames of its screen. An animation, a transition or a loop of `Timer::next_frame` used to be late by its own work: one that needs 3 ms got 90 frames a second on a screen of 120 Hz, and during a transition a window on X11 painted as fast as it could. On Wayland and the web a frame comes when the system takes one.
+- On Windows the frames have the exact rate of the window's screen, such as 59.94 a second, and come at its refreshes where the system tells of them. Frames and timers go on while a title bar is held, a window is resized or a menu bar is open.
 - All that a window does in one frame reads the same time from `ViewId::now`: transitions, animations, the actions of `Timer::next_frame`.
 - An action of `Timer::next_frame` asked for in a hidden window runs once the window shows. It used to be dropped.
 - `Timer::next_frame` runs in a headless window, when the test moves the clock. `advance_clock` goes through the timers and the frames on the way, in the order of their times, where it used to jump to the end.
