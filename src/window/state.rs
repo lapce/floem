@@ -190,7 +190,8 @@ pub struct WindowState {
     pub(crate) key_trigger_state: bool,
     pub(crate) focus_state: FocusState<ElementId>,
     pub(crate) last_focused_element: Option<ElementId>,
-    pub(crate) file_drag_paths: Option<Rc<[std::path::PathBuf]>>,
+    /// The files dragged over the window from outside the app, and where they are.
+    pub(crate) files_over: Option<(Rc<[std::path::PathBuf]>, Point)>,
     pub(crate) element_id_cursors: FxHashMap<ElementId, CursorStyle>,
     // whether the window is in light or dark mode
     /// Shared with [`Window::theme`](crate::Window::theme).
@@ -323,7 +324,7 @@ impl WindowState {
             key_trigger_state: false,
             click_state: ClickState::new(),
             hover_state: HoverState::new(),
-            file_drag_paths: None,
+            files_over: None,
             element_id_cursors: FxHashMap::default(),
             theme_overriden: false,
             light_dark_theme: Rc::new(Cell::new(os_theme.unwrap_or(Theme::Light))),
@@ -546,12 +547,12 @@ impl WindowState {
 
     pub fn is_hovered(&self, id: impl Into<ElementId>) -> bool {
         let id = id.into();
-        self.file_drag_paths.is_none() && self.hover_state.current_path().contains(&id)
+        self.files_over.is_none() && self.hover_state.current_path().contains(&id)
     }
 
     pub fn is_file_hover(&self, id: impl Into<ElementId>) -> bool {
         let id = id.into();
-        self.file_drag_paths.is_some() && self.hover_state.current_path().contains(&id)
+        self.files_over.is_some() && self.hover_state.current_path().contains(&id)
     }
 
     pub fn is_focused(&self, id: impl Into<ElementId>) -> bool {
@@ -1148,6 +1149,20 @@ impl WindowState {
         }
     }
 
+    /// Ends a drag that has been let go, with the dragged view back at its place in the layout.
+    pub(crate) fn end_drag_in_place(&mut self) {
+        let Some(dragging) = self.drag_tracker.active_drag.take() else {
+            return;
+        };
+        if let Some(preview) = dragging.dragging_preview {
+            self.box_tree
+                .borrow_mut()
+                .set_world_position(preview.element_id.0, None);
+        }
+        self.views_needing_box_tree_update
+            .insert(dragging.element_id.owning_id());
+    }
+
     /// Finalize box-tree state for this frame and produce damage.
     ///
     /// `commit_box_tree` is the world-space resolution boundary of the update pipeline.
@@ -1171,7 +1186,11 @@ impl WindowState {
     /// correctness, or damage-driven cursor/hover updates.
     pub(crate) fn commit_box_tree(&mut self) {
         self.invalidate_focus_nav_cache();
-        if let Some(dragging) = &mut self.drag_tracker.active_drag
+        // Only for a drag: the time read here is the earliest that the next frame can have.
+        let is_dragging = self.drag_tracker.is_dragging();
+        let now = is_dragging.then(|| self.root_view_id.now());
+        if let Some(now) = now
+            && let Some(dragging) = &mut self.drag_tracker.active_drag
             && let Some(dragging_preview) = dragging.dragging_preview.clone()
         {
             let local_bounds = self
@@ -1196,7 +1215,7 @@ impl WindowState {
             );
 
             // Calculate and apply position
-            let new_point = dragging.calculate_position(natural_position, drag_point_offset);
+            let new_point = dragging.calculate_position(natural_position, drag_point_offset, now);
             dragging.record_applied_position(new_point);
 
             self.box_tree
@@ -1204,7 +1223,7 @@ impl WindowState {
                 .set_world_position(dragging_preview.element_id.0, Some(new_point));
 
             // Schedule next animation frame if needed
-            if dragging.should_schedule_animation_frame() {
+            if dragging.should_schedule_animation_frame(now) {
                 let timer = crate::Timer::next_frame(move || {
                     crate::message::add_update_message(UpdateMessage::RequestBoxTreeCommit);
                 });
@@ -1213,18 +1232,12 @@ impl WindowState {
         }
 
         // Clean up completed animations
-        if let Some(dragging) = &self.drag_tracker.active_drag
+        if let Some(now) = now
+            && let Some(dragging) = &self.drag_tracker.active_drag
             && dragging.released_at.is_some()
-            && dragging.is_animation_complete()
+            && dragging.is_animation_complete(now)
         {
-            if let Some(dragging_preview) = &dragging.dragging_preview {
-                self.box_tree
-                    .borrow_mut()
-                    .set_world_position(dragging_preview.element_id.0, None);
-            }
-            self.views_needing_box_tree_update
-                .insert(dragging.element_id.owning_id());
-            self.drag_tracker.active_drag = None;
+            self.end_drag_in_place();
         }
 
         let mut dirty_rects = Vec::new();
@@ -1927,6 +1940,30 @@ mod tests {
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::views::{Decorators, Empty};
     use crate::{HasViewId, IntoView};
+
+    /// A told time that moves takes the next frame off its point.
+    #[test]
+    fn a_commit_with_no_drag_leaves_the_told_time_alone() {
+        use peniko::kurbo::{Rect, Size};
+
+        let root = crate::ViewId::new_root();
+        crate::window::current::set_current_root(root);
+        let view = Empty::new().style(|s| s.size(20.0, 20.0));
+        let node = view.view_id().element_id().0;
+        let size = Size::new(100.0, 100.0);
+        let mut window = crate::window::handle::WindowHandle::new_headless(root, view, size, 1.0);
+        root.keep_told_time();
+        let told = root.now();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+
+        window.window_state.request_paint = false;
+        let wider = Rect::new(0.0, 0.0, 40.0, 20.0);
+        root.box_tree().borrow_mut().set_local_bounds(node, wider);
+        window.window_state.commit_box_tree();
+        assert!(window.window_state.request_paint, "the width changed");
+        assert_eq!(root.told_time(), Some(told));
+        window.close_dropped();
+    }
 
     #[test]
     fn a_frame_that_only_moves_a_zero_size_view_requests_a_paint() {

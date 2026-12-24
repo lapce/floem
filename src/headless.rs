@@ -1693,7 +1693,7 @@ mod tests {
 
     use super::{Duration, HeadlessHarness, TestRoot, harness_alive_here, with_app};
     use crate::app::headless::tests::{Seen, translated};
-    use crate::event::listener;
+    use crate::event::{EventCx, EventPropagation, listener};
     use crate::reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
     use crate::style::Style;
     use crate::style::StyleThemeExt;
@@ -2618,6 +2618,33 @@ mod tests {
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
         harness.double_click(50.0, 50.0);
         assert_eq!(doubles.get(), 1);
+    }
+
+    #[test]
+    fn three_clicks_in_a_row_are_one_double_click_which_comes_after_its_click() {
+        for stop in [false, true] {
+            let heard = Rc::new(RefCell::new(Vec::new()));
+            let then = |name: &'static str| {
+                let heard = heard.clone();
+                move |_: &mut EventCx, _: &()| {
+                    heard.borrow_mut().push(name);
+                    match stop {
+                        true => EventPropagation::Stop,
+                        false => EventPropagation::Continue,
+                    }
+                }
+            };
+            let root = TestRoot::new();
+            let view = Empty::new()
+                .style(|s: Style| s.size(100.0, 100.0))
+                .on_event(listener::DoubleClick, then("double click"))
+                .on_event(listener::Click, then("click"));
+            let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+            for after in [&["click"][..], &["click", "double click"], &["click"]] {
+                harness.click(50.0, 50.0);
+                assert_eq!(heard.take(), after, "each stops the event: {stop}");
+            }
+        }
     }
 
     #[test]
