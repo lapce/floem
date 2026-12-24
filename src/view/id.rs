@@ -191,7 +191,8 @@ impl ViewId {
         let element_id = self.element_id();
         let child_calls = std::mem::take(&mut self.state().borrow_mut().child_calls);
         for call in child_calls {
-            for waiting in call.waiting {
+            // One already removed would be marked as leaving for good.
+            for waiting in call.waiting.into_iter().filter(ViewId::is_valid) {
                 waiting.run_cleanup();
             }
             if let Some(scope) = call.scope {

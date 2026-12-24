@@ -537,6 +537,8 @@ mod tests {
             "views stay stored"
         );
         assert!(there.len() == 1 && there[0].1.is_valid());
+        let leaving = crate::view::VIEW_STORAGE.with_borrow(|s| s.leaving.len());
+        assert_eq!(leaving, 0, "removed views are still leaving");
     }
 
     #[test]
