@@ -249,6 +249,12 @@ pub const ALL: &[Test] = &[
     )
     .ended(told_once_with_its_view_there),
     Test::new(
+        "a_value_sent_as_the_app_ends_is_dropped_and_not_handled",
+        sends_as_it_ends,
+        |app| app.click_that_ends_the_app(Role::Button, "quit"),
+    )
+    .ended(sent_and_dropped),
+    Test::new(
         "quitting_from_a_handler_closes_the_windows_in_order",
         quits_with_two_windows,
         |app| app.click_that_ends_the_app(Role::Button, "quit"),
@@ -1453,6 +1459,35 @@ fn ends_on_a_click(app: Application) -> Application {
 
 fn told_once_with_its_view_there() {
     assert_eq!(*TOLD.lock().unwrap(), [true], "WillTerminate");
+}
+
+/// What became of the value the app of [`sends_as_it_ends`] sent, in order.
+static SENT: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+
+/// Sends a value from the drop of what the app itself holds, after its windows have closed.
+fn sends_as_it_ends(app: Application) -> Application {
+    struct Value;
+    impl Drop for Value {
+        fn drop(&mut self) {
+            SENT.lock().unwrap().push("dropped");
+        }
+    }
+    struct SendOnDrop<F: FnOnce(Value)>(Option<F>);
+    impl<F: FnOnce(Value)> Drop for SendOnDrop<F> {
+        fn drop(&mut self) {
+            SENT.lock().unwrap().push("sent");
+            self.0.take().unwrap()(Value);
+        }
+    }
+    let send = Scope::new().create_sender(|_| SENT.lock().unwrap().push("handled"));
+    let sends = SendOnDrop(Some(send));
+    ends_on_a_click(app).on_event(move |_| {
+        let _ = &sends;
+    })
+}
+
+fn sent_and_dropped() {
+    assert_eq!(*SENT.lock().unwrap(), ["sent", "dropped"]);
 }
 
 /// What the app of [`quits_with_two_windows`] heard and ran, in order.

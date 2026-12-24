@@ -347,6 +347,20 @@ pub struct Application {
     handle: ApplicationHandle,
     event_loop: Option<EventLoop>,
     initial_windows: Vec<WindowCreation>,
+    /// Dropped last, so that what the windows send as they close has somewhere to go.
+    running: Option<Running>,
+}
+
+/// What an app has while its event loop runs. In a browser `run` returns with the app started, so
+/// only the app itself knows when that ends.
+struct Running {
+    _deliveries: floem_reactive::deliveries::Host,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        crate::automation::close_app();
+    }
 }
 
 impl Default for Application {
@@ -449,6 +463,7 @@ impl Application {
             handle,
             event_loop: Some(event_loop),
             initial_windows: Vec::new(),
+            running: None,
         }
     }
 
@@ -461,6 +476,7 @@ impl Application {
             handle: ApplicationHandle::new(config),
             event_loop: None,
             initial_windows: Vec::new(),
+            running: None,
         }
     }
 
@@ -578,10 +594,11 @@ impl Application {
         Runtime::set_sync_effect_waker(move || {
             Application::send_proxy_event_to(app_thread, UserEvent::Idle)
         });
-        let _deliveries = host_deliveries();
+        self.running = Some(Running {
+            _deliveries: host_deliveries(),
+        });
         let event_loop = self.event_loop.take().unwrap();
         let _ = event_loop.run_app(Box::new(self));
-        crate::automation::close_app();
     }
 
     /// Sends `event` to the app running on this thread.
