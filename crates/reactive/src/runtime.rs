@@ -721,6 +721,13 @@ impl Runtime {
         })
     }
 
+    /// Whether this thread's runtime can still be used. It cannot while the thread ends, which
+    /// drops what its signals hold.
+    #[doc(hidden)]
+    pub fn is_alive() -> bool {
+        RUNTIME.try_with(|_| ()).is_ok()
+    }
+
     /// How many effect, memo and signal tracker runs this thread has made since the previous
     /// call, counting first runs. Each call starts the next count at zero.
     #[doc(hidden)]

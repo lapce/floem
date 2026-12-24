@@ -15,7 +15,9 @@ use floem_editor_core::{
     selection::{SelRegion, Selection},
     word::WordCursor,
 };
-use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate, SignalWith};
+use floem_reactive::{
+    Effect, Runtime, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate, SignalWith,
+};
 use lapce_xi_rope::{Rope, RopeDelta, Transformer};
 use smallvec::{SmallVec, smallvec};
 use ui_events::keyboard::Modifiers;
@@ -29,7 +31,8 @@ use super::{
     text::{Document, DocumentPhantom, PreeditData, SystemClipboard},
 };
 
-type PreCommandFn = Box<dyn Fn(PreCommand) -> CommandExecuted>;
+type PreCommandFn = Rc<dyn Fn(PreCommand) -> CommandExecuted>;
+type PreCommands = RefCell<HashMap<EditorId, SmallVec<[PreCommandFn; 1]>>>;
 #[derive(Debug, Clone)]
 pub struct PreCommand<'a> {
     pub editor: &'a Editor,
@@ -67,12 +70,13 @@ pub struct TextDocument {
     /// Whether to automatically indent the new line via heuristics
     pub auto_indent: Cell<bool>,
 
+    /// The placeholder of each editor that has one. It goes with its editor.
     pub placeholders: RwSignal<HashMap<EditorId, String>>,
 
     // (cmd: &Command, count: Option<usize>, modifiers: ModifierState)
     /// Ran before a command is executed. If it says that it executed the command, then handlers
-    /// after it will not be called.
-    pre_command: Rc<RefCell<HashMap<EditorId, SmallVec<[PreCommandFn; 1]>>>>,
+    /// after it will not be called. They go with their editor.
+    pre_command: Rc<PreCommands>,
 
     on_updates: Rc<RefCell<SmallVec<[OnUpdateFn; 1]>>>,
 
@@ -82,11 +86,49 @@ pub struct TextDocument {
 /// The editors whose cursors a [`TextDocument`] moves with its text.
 type Followers = RefCell<Vec<Rc<Follower>>>;
 
+/// What a [`TextDocument`] keeps by the id of an editor.
+struct KeptById {
+    followers: Weak<Followers>,
+    placeholders: RwSignal<HashMap<EditorId, String>>,
+    pre_command: Weak<PreCommands>,
+}
+
+impl KeptById {
+    /// Drops what the document keeps for `id`, unless another editor on it has the same id.
+    fn forget(&self, id: EditorId) {
+        let Some(followers) = self.followers.upgrade() else {
+            return;
+        };
+        if followers.borrow().iter().any(|f| f.id == id) {
+            return;
+        }
+        // Dropped once the map is free again: the closures can hold anything.
+        let _pre_commands = self
+            .pre_command
+            .upgrade()
+            .and_then(|pre_command| pre_command.borrow_mut().remove(&id));
+        // Nothing reads the placeholders any more when the thread ends.
+        if !Runtime::is_alive() {
+            return;
+        }
+        // The other editors lay out again when the placeholders change, so only when they do.
+        let has_placeholder = self
+            .placeholders
+            .try_with_untracked(|p| p.is_some_and(|p| p.contains_key(&id)));
+        if has_placeholder {
+            self.placeholders.try_update(|p| p.remove(&id));
+        }
+    }
+}
+
 /// An editor's side of following the [`TextDocument`] it is on.
 pub(crate) struct Follower {
+    id: EditorId,
     cursor: Cell<RwSignal<Cursor>>,
     doc: RwSignal<Rc<dyn Document>>,
     following: RefCell<Weak<Followers>>,
+    /// Every document the editor has been on. Each can keep a placeholder and pre-commands for it.
+    been_on: RefCell<Vec<KeptById>>,
     /// How many times an edit made elsewhere has moved the cursor, and where the last put it.
     moves: Cell<u64>,
     moved_to: RefCell<Option<Cursor>>,
@@ -96,13 +138,16 @@ impl Follower {
     #[cfg_attr(debug_assertions, track_caller)]
     pub(crate) fn new(
         cx: Scope,
+        id: EditorId,
         cursor: RwSignal<Cursor>,
         doc: RwSignal<Rc<dyn Document>>,
     ) -> Rc<Self> {
         let follower = Rc::new(Follower {
+            id,
             cursor: Cell::new(cursor),
             doc,
             following: RefCell::default(),
+            been_on: RefCell::default(),
             moves: Cell::new(0),
             moved_to: RefCell::new(None),
         });
@@ -116,7 +161,17 @@ impl Follower {
         self.cursor.set(cursor);
         if let Some(doc) = doc {
             doc.followers.borrow_mut().push(self.clone());
-            *self.following.borrow_mut() = Rc::downgrade(&doc.followers);
+            let followers = Rc::downgrade(&doc.followers);
+            let mut been_on = self.been_on.borrow_mut();
+            been_on.retain(|kept| kept.followers.strong_count() > 0);
+            if !been_on.iter().any(|kept| kept.followers.ptr_eq(&followers)) {
+                been_on.push(KeptById {
+                    followers: followers.clone(),
+                    placeholders: doc.placeholders,
+                    pre_command: Rc::downgrade(&doc.pre_command),
+                });
+            }
+            *self.following.borrow_mut() = followers;
         }
     }
 
@@ -149,6 +204,9 @@ struct FollowsUntilDropped(Rc<Follower>);
 impl Drop for FollowsUntilDropped {
     fn drop(&mut self) {
         self.0.unfollow();
+        for kept in self.0.been_on.take() {
+            kept.forget(self.0.id);
+        }
     }
 }
 
@@ -321,12 +379,14 @@ impl TextDocument {
         }
     }
 
+    /// Runs `pre_command` before each command of the editor `id`, in place of the one it had. It
+    /// is dropped with the editor.
     pub fn add_pre_command(
         &self,
         id: EditorId,
         pre_command: impl Fn(PreCommand) -> CommandExecuted + 'static,
     ) {
-        let pre_command: PreCommandFn = Box::new(pre_command);
+        let pre_command: PreCommandFn = Rc::new(pre_command);
         self.pre_command
             .borrow_mut()
             .insert(id, smallvec![pre_command]);
@@ -344,6 +404,8 @@ impl TextDocument {
         self.on_updates.borrow_mut().clear();
     }
 
+    /// Shows `placeholder` in the editor `editor_id` while the document is empty. It is dropped
+    /// with the editor.
     pub fn add_placeholder(&self, editor_id: EditorId, placeholder: String) {
         self.placeholders.update(|placeholders| {
             placeholders.insert(editor_id, placeholder);
@@ -375,9 +437,8 @@ impl Document for TextDocument {
         count: Option<usize>,
         modifiers: Modifiers,
     ) -> CommandExecuted {
-        let pre_commands = self.pre_command.borrow();
-        let pre_commands = pre_commands.get(&ed.id());
-        let pre_commands = pre_commands.iter().flat_map(|c| c.iter());
+        // Cloned, since a pre-command can close its editor, which takes them out.
+        let pre_commands = self.pre_command.borrow().get(&ed.id()).cloned();
         let data = PreCommand {
             editor: ed,
             cmd,
@@ -385,7 +446,7 @@ impl Document for TextDocument {
             mods: modifiers,
         };
 
-        for pre_command in pre_commands {
+        for pre_command in pre_commands.into_iter().flatten() {
             if pre_command(data.clone()) == CommandExecuted::Yes {
                 return CommandExecuted::Yes;
             }
@@ -1084,6 +1145,115 @@ mod tests {
         assert_eq!(doc.followers.borrow().len(), 0);
         assert!(kept.upgrade().is_none());
         replace(&doc, 0, 1, "");
+    }
+
+    /// Gives `ed` a placeholder and a pre-command on `doc`. The pre-command holds the result.
+    fn give_both(doc: &TextDocument, ed: &Editor) -> Rc<()> {
+        let held = Rc::new(());
+        let hold = held.clone();
+        doc.add_placeholder(ed.id(), "type here".into());
+        doc.add_pre_command(ed.id(), move |_| {
+            let _hold = &hold;
+            CommandExecuted::No
+        });
+        held
+    }
+
+    fn kept(doc: &TextDocument) -> (usize, usize) {
+        let placeholders = doc.placeholders.with_untracked(|p| p.len());
+        (placeholders, doc.pre_command.borrow().len())
+    }
+
+    #[test]
+    fn a_placeholder_and_pre_commands_go_with_their_editor() {
+        let _root = TestRoot::new();
+        let doc = TextDocument::new(Scope::new(), "");
+        let stays = editor(Scope::new(), Rc::new(doc.clone()), false);
+        let _held = give_both(&doc, &stays);
+        for wrap in [false, true] {
+            let cx = Scope::new();
+            let on = if wrap {
+                wrapped(&doc)
+            } else {
+                Rc::new(doc.clone())
+            };
+            let goes = editor(cx, on, false);
+            let held = give_both(&doc, &goes);
+            assert_eq!(kept(&doc), (2, 2));
+            cx.dispose();
+            assert_eq!(kept(&doc), (1, 1));
+            assert_eq!(Rc::strong_count(&held), 1, "the closure is dropped");
+        }
+        assert!(doc.placeholder(stays.id()).is_some());
+        assert!(doc.pre_command.borrow().contains_key(&stays.id()));
+    }
+
+    #[test]
+    fn every_document_an_editor_was_on_forgets_it() {
+        let _root = TestRoot::new();
+        let first = TextDocument::new(Scope::new(), "");
+        let second = TextDocument::new(Scope::new(), "");
+        let cx = Scope::new();
+        let ed = editor(cx, Rc::new(first.clone()), false);
+        give_both(&first, &ed);
+        ed.update_doc(Rc::new(second.clone()), None);
+        give_both(&second, &ed);
+        assert_eq!(kept(&first), (1, 1), "the editor can come back to it");
+        cx.dispose();
+        assert_eq!((kept(&first), kept(&second)), ((0, 0), (0, 0)));
+    }
+
+    #[test]
+    fn an_editor_leaves_what_another_with_its_id_has() {
+        let _root = TestRoot::new();
+        let doc = TextDocument::new(Scope::new(), "");
+        let (cx, other_cx) = (Scope::new(), Scope::new());
+        let ed = editor(cx, Rc::new(doc.clone()), false);
+        let _other = Editor::new_id(
+            other_cx,
+            ed.id(),
+            Rc::new(doc.clone()),
+            Rc::new(SimpleStyling::new()),
+            false,
+        );
+        give_both(&doc, &ed);
+        cx.dispose();
+        assert_eq!(kept(&doc), (1, 1));
+        other_cx.dispose();
+        assert_eq!(kept(&doc), (0, 0));
+    }
+
+    #[test]
+    fn a_pre_command_can_close_its_editor() {
+        let _root = TestRoot::new();
+        let doc = TextDocument::new(Scope::new(), "");
+        let cx = Scope::new();
+        let ed = editor(cx, Rc::new(doc.clone()), false);
+        doc.add_pre_command(ed.id(), move |_| {
+            cx.dispose();
+            CommandExecuted::Yes
+        });
+        let on = ed.doc();
+        let executed = on.run_command(
+            &ed,
+            &Command::Move(MoveCommand::Right),
+            None,
+            Modifiers::empty(),
+        );
+        assert_eq!(executed, CommandExecuted::Yes);
+        assert_eq!(kept(&doc), (0, 0));
+    }
+
+    #[test]
+    fn an_editor_can_outlive_the_scope_of_its_document() {
+        let _root = TestRoot::new();
+        let (doc_cx, cx) = (Scope::new(), Scope::new());
+        let doc = TextDocument::new(doc_cx, "");
+        let ed = editor(cx, Rc::new(doc.clone()), false);
+        give_both(&doc, &ed);
+        doc_cx.dispose();
+        cx.dispose();
+        assert_eq!(doc.pre_command.borrow().len(), 0);
     }
 
     #[test]

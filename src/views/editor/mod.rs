@@ -319,7 +319,7 @@ impl Editor {
             owns_preedit: cx.create_rw_signal(false),
             es: editor_style,
             floem_style_id: cx.create_rw_signal(0),
-            follower: Follower::new(cx, cursor, doc),
+            follower: Follower::new(cx, id, cursor, doc),
         };
 
         ed.follow_doc();
