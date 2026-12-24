@@ -3128,6 +3128,48 @@ mod tests {
     }
 
     #[test]
+    fn a_layout_that_a_view_asks_for_as_it_paints_is_done_and_painted() {
+        /// Finds out as it paints that it needs to be wider.
+        struct Grows {
+            id: ViewId,
+            width: f64,
+            drawn: Rc<RefCell<Vec<f64>>>,
+        }
+
+        impl View for Grows {
+            fn id(&self) -> ViewId {
+                self.id
+            }
+
+            fn measure(&mut self, _: &mut crate::view::MeasureCx) -> Option<Size> {
+                Some(Size::new(self.width, 10.0))
+            }
+
+            fn paint(&mut self, _: &mut crate::context::PaintCx) {
+                self.drawn.borrow_mut().push(self.id.local_rect().width());
+                if self.width < 40.0 {
+                    self.width = 40.0;
+                    self.id.request_mark_view_layout_dirty();
+                    self.id.request_layout();
+                }
+            }
+        }
+
+        let root = TestRoot::new();
+        let drawn = Rc::new(RefCell::new(Vec::new()));
+        let grows = Grows {
+            id: ViewId::new(),
+            width: 20.0,
+            drawn: drawn.clone(),
+        };
+        let row = Stack::horizontal().children(grows);
+        let mut harness = HeadlessHarness::new_with_size(root, row, 100.0, 100.0);
+        harness.settle().unwrap();
+        harness.advance_clock(Duration::from_secs(1));
+        assert_eq!(*drawn.borrow(), [20.0, 40.0]);
+    }
+
+    #[test]
     fn a_view_that_requests_a_paint_while_painting_settles_and_paints_again_at_the_next_pass() {
         let mut harness = painted_by(|cx| cx.target_id.owning_id().request_paint());
         let bound = std::time::Duration::from_secs(2);
