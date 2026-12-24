@@ -1177,11 +1177,17 @@ impl WindowHandle {
         if self.frame_clock.next() == Some(Next::Redraw) {
             self.tick(now);
         } else if self.window_state.request_paint || !self.asks_winit_too {
-            // Where winit is asked too it can be the answer to `ask_for_frame`, whose frame has been painted.
+            // Where winit is asked too it can be the answer to `ask_for_frame`, whose frame has been
+            // painted.
             self.paint_frame();
             self.ask_for_frame(now);
         }
-        if self.asks_winit_too && self.next_tick().is_some() {
+        if self.asks_winit_too
+            && let Some(tick) = self.next_tick()
+        {
+            // Without a pause the redraws until the tick take a whole core.
+            let left = tick.saturating_duration_since(Instant::now());
+            std::thread::sleep(left.min(Duration::from_millis(1)));
             self.window.request_redraw();
         }
 
@@ -2496,6 +2502,25 @@ mod tests {
             now += Duration::from_millis(1);
         }
         assert!((16..=18).contains(&(now - start).as_millis()));
+    }
+
+    #[test]
+    fn redraws_that_wait_for_a_tick_take_a_pause() {
+        let (mut window, mock) = window_that_loses_its_frames();
+        window.asks_winit_too = true;
+        let start = Instant::now();
+        asks_in_a_frame(&mut window, || {});
+        window.ask_for_frame(start);
+        assert!(window.tick_if_due(start));
+        window.window_state.request_paint = false;
+        asks_in_a_frame(&mut window, || {});
+        window.ask_for_frame(start);
+        let before = mock.redraws();
+        while !window.tick_if_due(Instant::now()) {
+            window.redraw_requested(Instant::now());
+        }
+        let redraws = mock.redraws() - before;
+        assert!((1..=20).contains(&redraws), "{redraws} in a frame");
     }
 
     #[test]
