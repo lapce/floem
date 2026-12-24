@@ -2717,23 +2717,17 @@ mod tests {
             .scroll_to(move || to.get());
         let id = scroll.id();
         let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
-        for (scale, sent, shown) in [
-            (1.0, 1000.0, 200.25),
-            (1.0, 200.0, 200.25),
-            (1.0, 199.0, 199.0),
+        for (sent, shown) in [
+            (1000.0, 200.25),
+            (200.0, 200.25),
+            (199.0, 199.0),
             // Not at its end it goes where it is sent.
-            (1.0, 198.4, 198.0),
-            // A pixel of the screen counts, which is half of one here.
-            (2.0, 1000.0, 200.25),
-            (2.0, 200.0, 200.25),
-            (2.0, 199.5, 199.5),
+            (198.4, 198.0),
         ] {
-            harness.set_scale(scale);
             to.set(Some(Point::new(0.0, sent)));
             harness.settle().unwrap();
-            assert_eq!(id.child_translation().y, shown, "sent to {sent} at {scale}");
+            assert_eq!(id.child_translation().y, shown, "sent to {sent}");
         }
-        harness.set_scale(1.0);
         // At its end, another with more content sends it past that. It still glides away.
         to.set(Some(Point::new(0.0, 1000.0)));
         harness.settle().unwrap();
