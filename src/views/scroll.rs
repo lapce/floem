@@ -882,9 +882,18 @@ impl Scroll {
         }
     }
 
-    /// Takes a glide on by one frame of a window whose frames are `frame` long.
+    /// Whether the view has a size. A hidden one has none, and no range to scroll in.
+    fn is_laid_out(&self) -> bool {
+        self.id.local_rect().area() > 0.0
+    }
+
+    /// Takes a glide on by one frame of a window whose frames are `frame` long. In a hidden view
+    /// it waits for the layout that shows it.
     fn glide_on(&mut self, frame: Duration) {
         self.gliding = false;
+        if !self.is_laid_out() {
+            return;
+        }
         let now = self.id.now();
         let Some(glide) = &mut self.glide else {
             return;
@@ -1219,9 +1228,13 @@ impl View for Scroll {
         if UpdatePhaseLayout::extract(&cx.event).is_some() {
             // The content can be shorter now, or the view longer, than the offset allows for.
             // A hidden view has no size, and comes back where it was.
-            let laid_out = self.id.local_rect().area() > 0.0;
-            if laid_out && self.stay_in_range() {
-                cx.window_state.request_paint(self.id);
+            if self.is_laid_out() {
+                if self.stay_in_range() {
+                    cx.window_state.request_paint(self.id);
+                }
+                if self.glide.is_some() {
+                    self.ask_for_frame();
+                }
             }
             self.set_positions();
             return EventPropagation::Stop;
@@ -2206,6 +2219,7 @@ mod tests {
         view.harness.advance_clock(Duration::from_secs(1));
         let counts = view.harness.counts();
         assert_eq!((counts.restyles, counts.layouts, counts.paints), (0, 0, 0));
+        assert!(!waits(&view.harness));
         assert_eq!(*view.told.borrow(), []);
         // The next one sets out anew.
         view.turn(100.0);
@@ -2421,6 +2435,81 @@ mod tests {
         assert_eq!(view.offset(), 100.0);
         view.harness.pointer_down(95.0, 50.0);
         assert_eq!(view.offset(), 42.5 / 85.0 * 9900.0, "the track");
+    }
+
+    /// Whether the window asks for another frame.
+    fn waits(harness: &HeadlessHarness) -> bool {
+        harness.with_window(|window| window.next_tick().is_some())
+    }
+
+    #[test]
+    fn a_scroll_view_hidden_in_a_glide_waits_and_is_at_its_end_when_it_shows() {
+        let hidden = RwSignal::new(false);
+        let root = TestRoot::new();
+        let content = Empty::new().style(|s| s.size(100.0, 1000.0).flex_shrink(0.0));
+        let scroll = Scroll::new(content)
+            .style(move |s| s.size(100.0, 100.0).apply_if(hidden.get(), |s| s.hide()));
+        let id = scroll.id();
+        let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+        let (delta, source) = (ScrollDelta::LineDelta(0.0, -5.0), ScrollSource::Wheel);
+        harness.wheel(50.0, 50.0, delta, ScrollPhase::Moved, source);
+        harness.advance_clock(FRAME);
+        let at = id.child_translation().y;
+        assert!((1.0..199.0).contains(&at), "it is on its way: {at}");
+        hidden.set(true);
+        harness.advance_clock(Duration::from_secs(1));
+        assert!(!waits(&harness), "a hidden view asks for frames");
+        hidden.set(false);
+        harness.advance_clock(Duration::from_secs(1));
+        assert_eq!(id.child_translation().y, 200.0);
+        assert!(!waits(&harness));
+    }
+
+    #[test]
+    fn a_glide_ended_and_begun_again_before_its_frame_asks_for_one() {
+        let pixels = ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -1.0));
+        let mut view = Wheeled::new();
+        let asked = |view: &Wheeled| {
+            view.harness
+                .with_window(|window| window.frame_actions.len())
+        };
+        for _ in 0..3 {
+            view.turn(100.0);
+            view.wheel(pixels);
+        }
+        view.turn(100.0);
+        assert_eq!(asked(&view), 1);
+        for _ in 0..3 {
+            view.frame();
+            assert_eq!(asked(&view), 1);
+        }
+        assert_eq!(view.offsets(FRAME).len(), 1, "a frame moves it once");
+        view.harness.advance_clock(Duration::from_secs(1));
+        assert_eq!((view.offset(), asked(&view)), (103.0, 0));
+    }
+
+    #[test]
+    fn a_layout_and_a_paint_leave_a_glide_on_its_way() {
+        let width = RwSignal::new(100.0);
+        let root = TestRoot::new();
+        let content = Empty::new().style(|s| s.size(50.0, 1000.0).flex_shrink(0.0));
+        let scroll = Scroll::new(content).style(move |s| s.size(width.get(), 100.0));
+        let id = scroll.id();
+        let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+        let (delta, source) = (ScrollDelta::LineDelta(0.0, -10.0), ScrollSource::Wheel);
+        harness.wheel(20.0, 50.0, delta, ScrollPhase::Moved, source);
+        for turn in 1..=5 {
+            harness.advance_clock(FRAME);
+            let at = id.child_translation().y;
+            width.set(100.0 - f64::from(turn));
+            harness.settle().unwrap();
+            id.request_paint();
+            harness.rebuild();
+            assert_eq!(id.child_translation().y, at, "the clock stands");
+            assert!(waits(&harness), "after {turn} layouts");
+        }
+        harness.advance_clock(Duration::from_secs(1));
+        assert_eq!(id.child_translation().y, 400.0);
     }
 
     #[test]
