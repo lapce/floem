@@ -713,7 +713,7 @@ impl IntoView for Note {
 - The Tab key passes over the views inside a disabled view.
 - A `popout_menu` opens when the button is let go. It used to open on the press.
 - A notch of the wheel goes another distance: 120 pixels on Linux and 100 on Windows, where the user's setting counts, and a line on macOS 40. It was 60 pixels everywhere. A listener that zooms or steps by the wheel wants another factor.
-- A `Scroll` glides to where the wheel or a press beside the bar's handle takes it, and `on_scroll` hears each frame of that. `ScrollCustomStyle::smooth_wheel(false)` makes it jump, for a whole app in a rule for `ScrollClass`.
+- A `Scroll` glides to where the wheel or a press beside the bar's handle takes it, and `on_scroll` hears each frame of that. It rests there within a fifth of a second. `ScrollCustomStyle::smooth_wheel(false)` makes it jump, for a whole app in a rule for `ScrollClass`.
 - A `Scroll` shows its content on whole pixels of the screen, and `on_scroll` tells the place that shows.
 - At the end of an inner scroll view the wheel no longer moves the outer one in the same gesture. The next one does.
 - With Shift held the wheel goes sideways on every system. It did on macOS only.

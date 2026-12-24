@@ -439,7 +439,7 @@ impl Dashboard {
     /// [`Self::glide_frame`], moves the list about as far as [`Self::scroll`] does.
     pub fn begin_glide(&mut self) {
         let at = self.list.visual_rect().center();
-        let lines = ScrollDelta::LineDelta(0.0, -11.0);
+        let lines = ScrollDelta::LineDelta(0.0, -9.5);
         let (phase, source) = (ScrollPhase::Moved, ScrollSource::Wheel);
         let y = at.y.min(WINDOW.1 / 2.0);
         self.harness.wheel(at.x, y, lines, phase, source);
