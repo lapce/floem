@@ -43,7 +43,8 @@ use super::Decorators;
 /// Several changes in one update of the window are told as one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScrollChanged {
-    /// How far the content is scrolled from its start.
+    /// How far the content is shown scrolled from its start: whole pixels of the screen, but for
+    /// the end of the content.
     pub offset: Vec2,
     /// The part of the content that shows: a rect in the content, `offset` from its corner and of
     /// the size the scroll view has room for.
@@ -609,8 +610,8 @@ style_class!(
 pub struct Scroll {
     id: ViewId,
     child: ViewId,
-    /// How far the content is scrolled. It is placed at this offset rounded to whole pixels of
-    /// the screen, by [`Self::place`].
+    /// How far the content is scrolled, with the part of a pixel that slow scrolling adds up. It
+    /// is shown at whole pixels of the screen, by [`Self::place`], and that is what others learn.
     scroll_offset: Vec2,
     glide: Option<Glide>,
     /// Whether a [`ScrollState::Glide`] is on its way.
@@ -832,13 +833,24 @@ impl Scroll {
             .min_by_component(self.max_scroll())
     }
 
+    /// Where the content is shown, which is all that an app is told.
+    fn shown(&self) -> Vec2 {
+        self.id.child_translation()
+    }
+
     /// Moves the content to `offset`, and returns whether that is another than before.
     fn place(&mut self, offset: Vec2) -> bool {
         let offset = self.in_range(offset);
         let moved = offset != self.scroll_offset;
         self.scroll_offset = offset;
-        let on_pixels = (offset * self.scale).round() / self.scale;
-        let shown = self.id.set_child_translation(on_pixels);
+        let end = self.max_scroll();
+        // On whole pixels of the screen, but for the end, which nothing may cut off.
+        let place = |offset: f64, end: f64| match (offset * self.scale).round() / self.scale {
+            _ if offset >= end => end,
+            on_pixels => on_pixels.min(end),
+        };
+        let place = Vec2::new(place(offset.x, end.x), place(offset.y, end.y));
+        let shown = self.id.set_child_translation(place);
         if moved || shown {
             self.set_positions();
         }
@@ -849,6 +861,20 @@ impl Scroll {
     fn jump_to(&mut self, offset: Vec2) -> bool {
         self.glide = None;
         self.place(offset)
+    }
+
+    /// Moves the content to where an app or an assistive tool wants it. To be sent where it is
+    /// shown changes nothing: two views that follow each other send each other there in a glide.
+    /// Nor does less than a pixel from its end, which another view may round.
+    fn send_to(&mut self, offset: Vec2) -> bool {
+        let (to, shown, end) = (self.in_range(offset), self.shown(), self.max_scroll());
+        let is_there = |to: f64, shown: f64, end: f64| {
+            to == shown || shown == end && (to - shown).abs() * self.scale < 1.0
+        };
+        if is_there(to.x, shown.x, end.x) && is_there(to.y, shown.y, end.y) {
+            return false;
+        }
+        self.jump_to(to)
     }
 
     /// Keeps the offset, and the end of a glide, within the content's range.
@@ -914,7 +940,7 @@ impl Scroll {
     /// The part of the content that shows.
     fn viewport(&self) -> Rect {
         let size = self.id.local_content_rect().size();
-        Rect::from_origin_size(self.scroll_offset.to_point(), size)
+        Rect::from_origin_size(self.shown().to_point(), size)
     }
 
     /// Asks for [`ScrollChanged`] once this update's layout and scrolls are done.
@@ -934,7 +960,7 @@ impl Scroll {
         self.told = viewport;
         self.id.route_event(
             Event::new_custom(ScrollChanged {
-                offset: self.scroll_offset,
+                offset: self.shown(),
                 viewport,
             }),
             RouteKind::Directed {
@@ -978,7 +1004,7 @@ impl Scroll {
             (Action::ScrollLeft, _) => self.jump_to(self.end() - Vec2::new(step.x, 0.0)),
             (Action::ScrollRight, _) => self.jump_to(self.end() + Vec2::new(step.x, 0.0)),
             (Action::SetScrollOffset, Some(ActionData::SetScrollOffset(offset))) => {
-                self.jump_to(Vec2::new(offset.x, offset.y))
+                self.send_to(Vec2::new(offset.x, offset.y))
             }
             _ => return false,
         };
@@ -1077,7 +1103,7 @@ impl Scroll {
 
     fn set_positions(&mut self) {
         self.tell_later();
-        let reported = (self.scroll_offset, self.max_scroll());
+        let reported = (self.shown(), self.max_scroll());
         if reported != self.reported {
             self.reported = reported;
             self.id.request_semantics();
@@ -1137,10 +1163,10 @@ impl View for Scroll {
         use accesskit::Action;
         let max_scroll = self.max_scroll();
         node.set_role(accesskit::Role::ScrollView);
-        node.set_scroll_x(self.scroll_offset.x);
+        node.set_scroll_x(self.shown().x);
         node.set_scroll_x_min(0.0);
         node.set_scroll_x_max(max_scroll.x);
-        node.set_scroll_y(self.scroll_offset.y);
+        node.set_scroll_y(self.shown().y);
         node.set_scroll_y_min(0.0);
         node.set_scroll_y_max(max_scroll.y);
         for action in [
@@ -1174,12 +1200,12 @@ impl View for Scroll {
                     self.jump_to(self.end() + delta);
                 }
                 ScrollState::ScrollTo(origin) => {
-                    self.jump_to(origin.to_vec2());
+                    self.send_to(origin.to_vec2());
                 }
                 ScrollState::ScrollToPercent(percent) => {
                     let target_offset = self.max_scroll() * (percent as f64);
 
-                    self.jump_to(target_offset);
+                    self.send_to(target_offset);
                 }
                 ScrollState::Glide => {
                     self.glide_on(cx.window_state.frame);
@@ -1309,11 +1335,16 @@ impl View for Scroll {
             };
 
             let in_pixels = matches!(wheel.delta, ScrollDelta::PixelDelta(_));
-            let moved = if in_pixels || wheel.source != ScrollSource::Wheel {
+            let by_fingers = matches!(
+                wheel.source,
+                ScrollSource::Touchpad | ScrollSource::Momentum
+            );
+            let moved = if by_fingers {
                 self.glide.is_some() | self.jump_to(self.scroll_offset + delta)
             } else {
                 let end = self.end();
-                if cx.window_state.wheel_jumps {
+                let glides = wheel.source == ScrollSource::Wheel && !in_pixels;
+                if !glides || cx.window_state.wheel_jumps {
                     self.jump_to(end + delta);
                 } else {
                     self.glide_to(end + delta);
@@ -2169,6 +2200,27 @@ mod tests {
             self.outside.get() == before
         }
 
+        /// Moves fingers on a touchpad so that they move the content down by `by`.
+        fn touch(&mut self, by: f64) {
+            let delta = ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -by));
+            let (phase, source) = (ScrollPhase::Moved, ScrollSource::Touchpad);
+            self.harness.wheel(50.0, 50.0, delta, phase, source);
+        }
+
+        /// The offset in each frame of a glide that begins now, from the first, which comes at once.
+        fn frames(&mut self, frame: Duration) -> Vec<f64> {
+            let mut offsets = Vec::new();
+            let mut next = Duration::from_nanos(1);
+            loop {
+                self.harness.advance_clock(next);
+                offsets.push(self.offset());
+                if !waits(&self.harness) {
+                    return offsets;
+                }
+                next = frame;
+            }
+        }
+
         /// Turns the wheel so that it moves the content down by `by`.
         fn turn(&mut self, by: f64) -> bool {
             self.wheel(ScrollDelta::LineDelta(0.0, (-by / 40.0) as f32))
@@ -2205,19 +2257,17 @@ mod tests {
 
     #[test]
     fn a_notch_glides_from_the_frame_it_comes_in_to_its_end() {
-        let mut view = Wheeled::new();
-        view.turn(100.0);
-        assert_eq!(view.offsets(Duration::ZERO), [], "the clock stands");
-        let offsets = view.offsets(Duration::from_secs(1));
+        let mut view = Wheeled::with(|s| s, 20_000.0);
+        view.turn(10_000.0);
+        assert!(view.offsets(Duration::ZERO).is_empty(), "the clock stands");
+        let offsets = view.frames(FRAME);
         // It sets out one frame before the first, which comes at the notch's own time.
         for (turn, offset) in offsets.iter().enumerate() {
-            let right = on_the_way(100.0, (turn + 1) as f64 * 1000.0 / 60.0);
-            let is_last = turn == offsets.len() - 1;
-            let right = if is_last { 100.0 } else { right };
-            assert!((offset - right).abs() < 1e-3, "{turn}: {offset} {right}");
+            let right = on_the_way(10_000.0, (turn + 1) as f64 * 1000.0 / 60.0);
+            assert!((offset - right).abs() < 0.501, "{turn}: {offset} {right}");
         }
-        // Half a pixel of 100 is left after 230.1 ms: the 14th frame is the first after it.
-        assert_eq!(offsets.len(), 14);
+        // Half a pixel of 10,000 is left after 430.1 ms: the 26th frame is the first after it.
+        assert_eq!((offsets.len(), offsets.last()), (26, Some(&10_000.0)));
     }
 
     #[test]
@@ -2236,7 +2286,7 @@ mod tests {
         view.turn(100.0);
         let first = view.offsets(Duration::from_nanos(1));
         assert_eq!(first.len(), 1);
-        assert!((first[0] - 60.0 - on_the_way(100.0, 1000.0 / 60.0)).abs() < 1e-3);
+        assert!((first[0] - 60.0 - on_the_way(100.0, 1000.0 / 60.0)).abs() < 0.501);
     }
 
     #[test]
@@ -2281,51 +2331,71 @@ mod tests {
     fn the_way_is_the_same_at_60_and_at_144_frames_a_second() {
         // The times are counted from a frame before the first, so each starts by its own frame.
         for rate in [60.0, 144.0] {
-            let mut view = Wheeled::new();
+            let mut view = Wheeled::with(|s| s, 20_000.0);
             let frame = Duration::from_secs_f64(1.0 / rate);
             view.harness
                 .with_window(|window| window.frame_clock.set_frame(frame));
-            view.turn(1000.0);
-            let offsets = view.offsets(Duration::from_millis(200));
-            assert!(offsets.len() as f64 >= rate / 5.0);
+            view.turn(10_000.0);
+            let offsets = view.frames(frame);
+            assert!(offsets.len() as f64 >= rate * 0.43);
             for (turn, offset) in offsets.iter().enumerate() {
-                let right = on_the_way(1000.0, (turn + 1) as f64 * 1000.0 / rate);
-                assert!((offset - right).abs() < 0.01, "{rate}: {offset} {right}");
+                let right = on_the_way(10_000.0, (turn + 1) as f64 * 1000.0 / rate);
+                assert!((offset - right).abs() < 0.501, "{rate}: {offset} {right}");
             }
         }
     }
 
     #[test]
-    fn the_content_moves_by_whole_pixels_of_the_screen() {
+    fn the_content_moves_by_whole_pixels_of_the_screen_and_an_app_is_told_those() {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             let mut view = Wheeled::new();
             view.harness.set_scale(scale);
             view.turn(140.0);
-            for _ in 0..30 {
-                let (offset, shown) = (view.frame(), view.shown());
-                let pixels = shown * scale;
-                assert!((pixels - pixels.round()).abs() < 1e-9, "{scale}: {shown}");
-                assert!(
-                    ((offset - shown) * scale).abs() < 0.5 + 1e-9,
-                    "{offset} {shown}"
-                );
+            for offset in view.frames(FRAME) {
+                let pixels = offset * scale;
+                assert!((pixels - pixels.round()).abs() < 1e-9, "{scale}: {offset}");
             }
-            assert_eq!(view.offset(), 140.0);
-            // What is told keeps the fraction.
-            view.harness.scroll_down(50.0, 50.0, 0.3 * scale);
-            assert!((view.offset() - 140.3).abs() < 1e-9);
+            assert_eq!((view.offset(), view.shown()), (140.0, 140.0));
+            // A slow swipe adds up, a tenth of a pixel of the screen at a time.
+            view.told.borrow_mut().clear();
+            for _ in 0..12 {
+                view.touch(0.1);
+            }
+            assert_eq!(*view.told.borrow(), [140.0 + 1.0 / scale], "{scale}");
+            assert_eq!(view.shown(), view.offset());
+        }
+    }
+
+    /// Nothing of the last line is cut, and an app that waits for the end is told of it.
+    #[test]
+    fn the_end_of_the_content_is_shown_to_the_last_part_of_a_pixel() {
+        // 0.15 before its end the content is on the nearest pixel, but not past the end.
+        for (height, before) in [(300.25, 200.0), (300.75, 200.75)] {
+            let told = Rc::new(Cell::new(Rect::ZERO));
+            let tell = told.clone();
+            let root = TestRoot::new();
+            let content = Empty::new().style(move |s| s.size(100.0, height).flex_shrink(0.0));
+            let scroll = Scroll::new(content)
+                .style(|s| s.size(100.0, 100.0))
+                .on_scroll(move |shown| tell.set(shown));
+            let id = scroll.id();
+            let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+            harness.scroll_down(50.0, 50.0, height - 100.0 - 0.15);
+            assert_eq!(id.child_translation().y, before, "{height}");
+            harness.scroll_down(50.0, 50.0, 10.0);
+            assert_eq!(id.child_translation().y, height - 100.0);
+            assert_eq!(told.get().y1, height);
         }
     }
 
     #[test]
     fn what_jumps_ends_a_glide() {
-        let pixels = |by: f64| ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -by));
         let mut view = Wheeled::new();
         view.turn(500.0);
         let at = view.frame();
         assert!((1.0..400.0).contains(&at));
-        assert!(view.wheel(pixels(10.0)));
-        assert!((view.offset() - at - 10.0).abs() < 1e-9, "a touchpad");
+        view.touch(10.0);
+        assert_eq!(view.offset(), at + 10.0, "a touchpad");
         assert_eq!(view.offsets(Duration::from_secs(1)), []);
 
         let to = RwSignal::new(None);
@@ -2455,7 +2525,7 @@ mod tests {
             let mut view = Wheeled::new();
             view.harness.set_scale(scale);
             view.turn(100.0);
-            let offsets = view.offsets(Duration::from_secs(1));
+            let offsets = view.frames(FRAME);
             assert_eq!(offsets.len(), frames, "at {scale}: {offsets:?}");
         }
     }
@@ -2466,7 +2536,7 @@ mod tests {
         view.turn(100.0);
         let first = view.offsets(Duration::from_nanos(1));
         assert_eq!(first.len(), 1);
-        assert!((first[0] - on_the_way(100.0, 1000.0 / 60.0)).abs() < 1e-3);
+        assert!((first[0] - on_the_way(100.0, 1000.0 / 60.0)).abs() < 0.501);
     }
 
     /// In a glide the content ends where it would if the wheel had jumped.
@@ -2511,6 +2581,85 @@ mod tests {
         ends_at(&mut harness, 200.0, "no step");
     }
 
+    #[test]
+    fn parts_of_a_notch_lose_nothing_of_the_notch_before() {
+        let mut view = Wheeled::new();
+        let (wheel, unnamed) = (ScrollSource::Wheel, ScrollSource::Unknown);
+        for (lines, source) in [(3.0, wheel), (1.5, unnamed), (3.0, wheel), (1.5, unnamed)] {
+            let delta = ScrollDelta::LineDelta(0.0, -lines);
+            view.harness
+                .wheel(50.0, 50.0, delta, ScrollPhase::Moved, source);
+            view.harness.advance_clock(Duration::from_millis(8));
+        }
+        view.harness.advance_clock(Duration::from_secs(1));
+        assert_eq!(view.shown(), 360.0);
+    }
+
+    /// Each one's `on_scroll` tells the other's `scroll_to`, which tells the first where it is.
+    #[test]
+    fn two_views_kept_in_step_glide_the_whole_way() {
+        let mut ids = None;
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                let left_to = RwSignal::new(None::<Point>);
+                let right_to = RwSignal::new(None::<Point>);
+                let tall = || Empty::new().style(|s| s.size(100.0, 5000.0).flex_shrink(0.0));
+                let left = Scroll::new(tall())
+                    .scroll_to(move || left_to.get())
+                    .on_scroll(move |shown| right_to.set(Some(shown.origin())))
+                    .style(|s| s.size(100.0, 100.0));
+                let right = Scroll::new(tall())
+                    .scroll_to(move || right_to.get())
+                    .on_scroll(move |shown| left_to.set(Some(shown.origin())))
+                    .style(|s| s.size(100.0, 100.0));
+                ids = Some([left.id(), right.id()]);
+                Stack::horizontal().children((left, right))
+            },
+            (200.0, 100.0),
+        );
+        harness.settle().unwrap();
+        let (delta, source) = (ScrollDelta::LineDelta(0.0, -3.0), ScrollSource::Wheel);
+        harness.wheel(50.0, 50.0, delta, ScrollPhase::Moved, source);
+        for _ in 0..80 {
+            harness.advance_clock(FRAME);
+            harness.settle().unwrap();
+        }
+        let shown = ids.unwrap().map(|id| id.child_translation().y);
+        assert_eq!(shown, [120.0, 120.0]);
+    }
+
+    /// Two views in step whose ends lie at different heights, and not on a pixel.
+    #[test]
+    fn a_view_at_its_end_stays_there_when_another_sends_it_less_than_a_pixel_off() {
+        let to = RwSignal::new(None);
+        let root = TestRoot::new();
+        let content = Empty::new().style(|s| s.size(100.0, 300.25).flex_shrink(0.0));
+        let scroll = Scroll::new(content)
+            .style(|s| s.size(100.0, 100.0))
+            .scroll_to(move || to.get());
+        let id = scroll.id();
+        let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+        for (sent, shown) in [
+            (1000.0, 200.25),
+            (200.0, 200.25),
+            (199.0, 199.0),
+            // Not at its end it goes where it is sent.
+            (198.4, 198.0),
+        ] {
+            to.set(Some(Point::new(0.0, sent)));
+            harness.settle().unwrap();
+            assert_eq!(id.child_translation().y, shown, "sent to {sent}");
+        }
+        // At its end, another with more content sends it past that. It still glides away.
+        to.set(Some(Point::new(0.0, 1000.0)));
+        harness.settle().unwrap();
+        let (delta, source) = (ScrollDelta::LineDelta(0.0, 1.0), ScrollSource::Wheel);
+        harness.wheel(50.0, 50.0, delta, ScrollPhase::Moved, source);
+        to.set(Some(Point::new(0.0, 2000.0)));
+        harness.advance_clock(Duration::from_secs(1));
+        assert_eq!(id.child_translation().y, 160.0);
+    }
+
     /// Whether the window asks for another frame.
     fn waits(harness: &HeadlessHarness) -> bool {
         harness.with_window(|window| window.next_tick().is_some())
@@ -2541,7 +2690,6 @@ mod tests {
 
     #[test]
     fn a_glide_ended_and_begun_again_before_its_frame_asks_for_one() {
-        let pixels = ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -1.0));
         let mut view = Wheeled::new();
         let asked = |view: &Wheeled| {
             view.harness
@@ -2549,7 +2697,7 @@ mod tests {
         };
         for _ in 0..3 {
             view.turn(100.0);
-            view.wheel(pixels);
+            view.touch(1.0);
         }
         view.turn(100.0);
         assert_eq!(asked(&view), 1);

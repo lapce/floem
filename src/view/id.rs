@@ -935,9 +935,9 @@ impl ViewId {
     /// How far this view, such as a scroll view, is scrolled. A child shows that much further up
     /// and to the left than layout placed it.
     ///
-    /// A [`Scroll`](crate::views::Scroll) shows its content on whole pixels of the screen, so this
-    /// is its offset rounded to those. [`ScrollChanged`](crate::views::scroll::ScrollChanged) has the
-    /// offset itself.
+    /// A [`Scroll`](crate::views::Scroll) shows its content on whole pixels of the screen, but for
+    /// the end of the content. [`ScrollChanged`](crate::views::scroll::ScrollChanged) tells the same
+    /// place.
     pub fn child_translation(&self) -> peniko::kurbo::Vec2 {
         self.state().borrow().child_translation
     }
