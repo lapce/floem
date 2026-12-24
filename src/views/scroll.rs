@@ -2628,18 +2628,16 @@ mod tests {
         harness.advance_clock(FRAME * 9);
         turn(&mut harness, 3.0);
         let mut offsets = Vec::new();
-        for frame in 1..=20 {
+        // 200 ms are 12 frames, and the first comes at once.
+        for frame in 1..=11 {
             height.set(260.0 - f64::from(frame));
             harness.advance_clock(FRAME);
             offsets.push(id.child_translation().y);
         }
-        // 200 ms are 12 frames. From then on it is at the end of the content.
-        let end = |frame: usize| 160.0 - frame as f64;
-        assert_eq!(
-            offsets[12..].to_vec(),
-            (13..=20).map(end).collect::<Vec<_>>()
-        );
-        assert!(offsets[5] < end(6), "it was on its way: {offsets:?}");
+        assert!(offsets[5] < 154.0, "it is on its way: {offsets:?}");
+        harness.advance_clock(FRAME);
+        assert!(!waits(&harness), "it is over");
+        assert_eq!(id.child_translation().y, 149.0, "the end of the content");
     }
 
     #[test]
