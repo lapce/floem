@@ -1819,10 +1819,12 @@ mod tests {
             in_a_scroll(view)
         });
         let list = made.take().unwrap();
-        let (delta, source) = (ScrollDelta::LineDelta(0.0, -150.0), ScrollSource::Wheel);
-        harness.wheel(5.0, 5.0, delta, ScrollPhase::Moved, source);
+        let (delta, source) = (ScrollDelta::LineDelta(0.0, -50.0), ScrollSource::Wheel);
         let mut tops = Vec::new();
-        for _ in 0..30 {
+        for frame in 0..30 {
+            if [0, 4, 8].contains(&frame) {
+                harness.wheel(5.0, 5.0, delta, ScrollPhase::Moved, source);
+            }
             harness.advance_clock(Duration::from_nanos(1_000_000_000 / 60));
             let top = -list.id.visual_rect_no_clip().y0;
             let last = ((top + VIEWPORT.height - 0.5) / row.height) as usize;

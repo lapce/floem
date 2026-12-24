@@ -71,20 +71,161 @@ struct ScrollEventResult {
 }
 
 /// A wheel's way to where it scrolls to.
+#[derive(Default)]
 struct Glide {
-    target: Vec2,
+    x: OnAxis,
+    y: OnAxis,
     /// The time of its last frame. None before the first.
     at: Option<Instant>,
 }
 
-impl Glide {
-    /// The share of the way that is left after [`Self::TIME`].
-    const LEFT: f64 = 0.1;
-    const TIME: Duration = Duration::from_millis(100);
+/// The way on one axis from the last notch, or what else began it, to its end. It is a cubic, from
+/// the speed the content had to rest. Times are in seconds.
+#[derive(Clone, Copy, Debug, Default)]
+struct Way {
+    from: f64,
+    to: f64,
+    /// The speed it begins with, which is towards `to`.
+    speed: f64,
+    /// How long it takes.
+    time: f64,
+    /// When it began. None before the first frame.
+    since: Option<Instant>,
+}
 
-    /// What `time` leaves of the way `left`.
-    fn after(left: Vec2, time: Duration) -> Vec2 {
-        left * Self::LEFT.powf(time.as_secs_f64() / Self::TIME.as_secs_f64())
+impl Way {
+    /// The time a notch takes that leaves `left` pixels of the screen to go: Chrome's, which is
+    /// shorter the more is left, so that the content rests soon after a wheel turned fast.
+    fn time_for(left: f64) -> f64 {
+        const LONGEST: (f64, f64) = (120.0, 0.2);
+        const SHORTEST: (f64, f64) = (480.0, 0.1);
+        let part = (left - LONGEST.0) / (SHORTEST.0 - LONGEST.0);
+        LONGEST.1 + (SHORTEST.1 - LONGEST.1) * part.clamp(0.0, 1.0)
+    }
+
+    /// The way from `from`, which the content passes at `speed`, to `to` in at most `time`.
+    fn new(from: f64, to: f64, speed: f64, time: f64) -> Self {
+        let left = (to - from).abs();
+        let towards = speed * (to - from).signum();
+        // Slower than twice the mean speed it would creep off, faster than three times it would
+        // pass its end.
+        let (time, speed) = if left == 0.0 || time <= 0.0 {
+            (0.0, 0.0)
+        } else if towards <= 0.0 {
+            (time, 3.0 * left / time)
+        } else {
+            let time = time.min(3.0 * left / towards);
+            (time, towards.max(2.0 * left / time))
+        };
+        Self {
+            from,
+            to,
+            speed: speed * (to - from).signum(),
+            time,
+            since: None,
+        }
+    }
+
+    /// How long it has gone at `now`.
+    fn gone(&self, now: Instant) -> f64 {
+        let since = self.since.unwrap_or(now);
+        now.saturating_duration_since(since).as_secs_f64()
+    }
+
+    /// Whether it is over after `gone`. Frames of a display are not whole parts of its time.
+    fn is_over(&self, gone: f64) -> bool {
+        gone + 1e-4 >= self.time
+    }
+
+    fn place(&self, gone: f64) -> f64 {
+        if self.is_over(gone) {
+            return self.to;
+        }
+        let part = gone / self.time;
+        let (two, three) = (part * part, part * part * part);
+        self.from
+            + self.speed * self.time * (three - 2.0 * two + part)
+            + (self.to - self.from) * (3.0 * two - 2.0 * three)
+    }
+
+    fn speed_after(&self, gone: f64) -> f64 {
+        if self.is_over(gone) {
+            return 0.0;
+        }
+        let part = gone / self.time;
+        self.speed * (3.0 * part * part - 4.0 * part + 1.0)
+            + (self.to - self.from) / self.time * 6.0 * (part - part * part)
+    }
+}
+
+/// A [`Glide`] on one axis.
+#[derive(Clone, Copy, Default)]
+struct OnAxis {
+    /// The way of the last frame. All that comes before the next one begins from there, so that two
+    /// notches between two frames are one of their sum.
+    shown: Way,
+    way: Way,
+}
+
+impl Glide {
+    /// A glide of no length at `place`.
+    fn at_rest(place: Vec2) -> Self {
+        let rest = |place| {
+            let way = Way::new(place, place, 0.0, 0.0);
+            OnAxis { shown: way, way }
+        };
+        Self {
+            x: rest(place.x),
+            y: rest(place.y),
+            at: None,
+        }
+    }
+
+    fn target(&self) -> Vec2 {
+        Vec2::new(self.x.way.to, self.y.way.to)
+    }
+
+    /// Takes it on to `target` from `place`, where its last frame put the content: by a notch, if
+    /// `scale` tells how many pixels of the screen one has, or with the time that it has left. An
+    /// axis whose end stays goes on as it was.
+    fn turn(&mut self, target: Vec2, place: Vec2, scale: Option<f64>) {
+        for (axis, to, place) in [
+            (&mut self.x, target.x, place.x),
+            (&mut self.y, target.y, place.y),
+        ] {
+            let OnAxis { shown, way } = axis;
+            if to == way.to {
+                continue;
+            }
+            if to == shown.to {
+                *way = *shown;
+                continue;
+            }
+            let speed = self.at.map_or(0.0, |at| shown.speed_after(shown.gone(at)));
+            let time = match scale {
+                Some(scale) => Way::time_for((to - place).abs() * scale),
+                None => way.time - self.at.map_or(0.0, |at| way.gone(at)),
+            };
+            *way = Way {
+                since: self.at,
+                ..Way::new(place, to, speed, time)
+            };
+        }
+    }
+
+    /// The next frame, at `now`, and whether it is the last. The first comes at the time of its
+    /// notch, and moves as if it were `frame` later.
+    fn next(&mut self, now: Instant, frame: Duration) -> (Vec2, bool) {
+        let began = self.at.or(now.checked_sub(frame)).unwrap_or(now);
+        self.at = Some(now);
+        let go = |axis: &mut OnAxis| {
+            axis.way.since.get_or_insert(began);
+            axis.shown = axis.way;
+            let gone = axis.way.gone(now);
+            (axis.way.place(gone), axis.way.is_over(gone))
+        };
+        let ((x, x_over), (y, y_over)) = (go(&mut self.x), go(&mut self.y));
+        (Vec2::new(x, y), x_over && y_over)
     }
 }
 
@@ -572,7 +713,8 @@ prop!(
 );
 
 prop!(
-    /// Whether a mouse wheel moves the content over several frames. When false, it jumps.
+    /// Whether a mouse wheel moves the content over several frames. When false, it jumps. The
+    /// content rests at most 200 ms after the last notch.
     pub SmoothWheel: bool {} = true
 );
 
@@ -823,7 +965,7 @@ impl Scroll {
     /// The offset, or where a glide takes it.
     fn end(&self) -> Vec2 {
         let glide = self.glide.as_ref();
-        glide.map_or(self.scroll_offset, |glide| glide.target)
+        glide.map_or(self.scroll_offset, Glide::target)
     }
 
     /// `offset`, or the nearest to it that the content has.
@@ -880,10 +1022,11 @@ impl Scroll {
     /// Keeps the offset, and the end of a glide, within the content's range.
     fn stay_in_range(&mut self) -> bool {
         let end = self.in_range(self.end());
+        let moved = self.place(self.scroll_offset);
         if let Some(glide) = &mut self.glide {
-            glide.target = end;
+            glide.turn(end, self.scroll_offset, None);
         }
-        self.place(self.scroll_offset)
+        moved
     }
 
     /// Moves the content to `offset` from frame to frame, or at once if the style says so.
@@ -893,10 +1036,9 @@ impl Scroll {
             self.jump_to(target);
             return;
         }
-        match &mut self.glide {
-            Some(glide) => glide.target = target,
-            glide => *glide = Some(Glide { target, at: None }),
-        }
+        let place = self.scroll_offset;
+        let glide = self.glide.get_or_insert_with(|| Glide::at_rest(place));
+        glide.turn(target, place, Some(self.scale));
         self.ask_for_frame();
     }
 
@@ -924,15 +1066,11 @@ impl Scroll {
         let Some(glide) = &mut self.glide else {
             return;
         };
-        let target = glide.target;
-        // The first frame comes at the time of the event, and moves as if it were one later.
-        let time = glide.at.map_or(frame, |at| now - at);
-        glide.at = Some(now);
-        let left = Glide::after(target - self.scroll_offset, time);
-        if left.x.abs().max(left.y.abs()) * self.scale < 0.5 {
-            self.jump_to(target);
+        let (offset, is_last) = glide.next(now, frame);
+        if is_last {
+            self.jump_to(offset);
         } else {
-            self.place(target - left);
+            self.place(offset);
             self.ask_for_frame();
         }
     }
@@ -1570,7 +1708,8 @@ impl ScrollCustomStyle {
     }
 
     /// Sets whether a mouse wheel, or a press beside a bar's handle, moves the content over several
-    /// frames, as it does unless this is `false`. Then the content jumps.
+    /// frames, as it does unless this is `false`. Then the content jumps. Otherwise it rests at most
+    /// 200 ms after the last notch, sooner after a fast turn, as in Chrome.
     ///
     /// For all of an app, set it on [`ScrollClass`] in the app's theme or its root view:
     ///
@@ -2250,24 +2389,212 @@ mod tests {
         }
     }
 
-    /// Where a glide of `way` is `ms` after it set out: 90 % in 100 ms.
+    /// How long a glide of `way` pixels of the screen takes in ms, as in Chrome's
+    /// `EaseInOutSegmentDuration`.
+    fn length(way: f64) -> f64 {
+        match way {
+            ..=120.0 => 200.0,
+            480.0.. => 100.0,
+            _ => 200.0 - (way - 120.0) / 3.6,
+        }
+    }
+
+    /// Where a glide of `way` from rest is `ms` after it set out, at scale 1. The cubic that begins
+    /// with three times its mean speed and ends at rest is `1 - (1 - u)^3`.
     fn on_the_way(way: f64, ms: f64) -> f64 {
-        way - way * 10_f64.powf(-ms / 100.0)
+        way * (1.0 - (1.0 - (ms / length(way)).min(1.0)).powi(3))
     }
 
     #[test]
     fn a_notch_glides_from_the_frame_it_comes_in_to_its_end() {
-        let mut view = Wheeled::with(|s| s, 20_000.0);
-        view.turn(10_000.0);
-        assert!(view.offsets(Duration::ZERO).is_empty(), "the clock stands");
-        let offsets = view.frames(FRAME);
-        // It sets out one frame before the first, which comes at the notch's own time.
-        for (turn, offset) in offsets.iter().enumerate() {
-            let right = on_the_way(10_000.0, (turn + 1) as f64 * 1000.0 / 60.0);
-            assert!((offset - right).abs() < 0.501, "{turn}: {offset} {right}");
+        for (scale, way, length) in [
+            (1.0, 40.0, 200.0),
+            (1.0, 120.0, 200.0),
+            (2.0, 120.0, 166.667),
+            (1.0, 300.0, 150.0),
+            (2.0, 150.0, 150.0),
+            (1.0, 480.0, 100.0),
+            (2.0, 240.0, 100.0),
+            (1.0, 9_000.0, 100.0),
+        ] {
+            let mut view = Wheeled::new();
+            view.harness.set_scale(scale);
+            let tenth = Duration::from_secs_f64(length / 1e4);
+            view.harness
+                .with_window(|window| window.frame_clock.set_frame(tenth));
+            view.turn(way);
+            assert!(view.offsets(Duration::ZERO).is_empty(), "the clock stands");
+            // It sets out one frame before the first, which comes at the notch's own time.
+            let offsets = view.frames(tenth);
+            let case = format!("{way} at {scale}: {offsets:?}");
+            assert_eq!(offsets.len(), 10, "{case}");
+            for (tenth, offset) in (1..).zip(&offsets) {
+                let left = (1.0 - f64::from(tenth) / 10.0).powi(3);
+                let right = way - way * left;
+                assert!((offset - right).abs() < 0.501, "{tenth}, {right}: {case}");
+            }
+            assert_eq!(offsets.last(), Some(&way), "{case}");
         }
-        // Half a pixel of 10,000 is left after 430.1 ms: the 26th frame is the first after it.
-        assert_eq!((offsets.len(), offsets.last()), (26, Some(&10_000.0)));
+    }
+
+    /// The times after the last of `count` notches of `way`, `every` ms, until 10 pixels are left,
+    /// and until the last frame.
+    fn rests(way: f64, count: usize, every: u64) -> [f64; 2] {
+        let mut view = Wheeled::with(|s| s, 100_000.0);
+        view.turn(way);
+        for _ in 1..count {
+            view.harness.advance_clock(Duration::from_millis(every));
+            view.turn(way);
+        }
+        let end = way * count as f64;
+        let mut near = None;
+        for ms in 0..400 {
+            if end - view.offset() <= 10.0 {
+                near.get_or_insert(f64::from(ms));
+            }
+            if ms > 0 && !waits(&view.harness) {
+                assert_eq!(view.offset(), end);
+                return [near.unwrap(), f64::from(ms)];
+            }
+            view.harness.advance_clock(Duration::from_millis(1));
+        }
+        panic!("it goes on and on");
+    }
+
+    #[test]
+    fn the_content_rests_soon_after_the_last_notch_however_many_came_before() {
+        // The notches, and the times until 10 pixels are left and until it rests, worked out by
+        // themselves. A frame can come a little earlier or later against the notch.
+        for (way, count, every, near, rest) in [
+            (80.0, 1, 0, 83.0, 183.0),
+            (80.0, 20, 80, 147.0, 197.0),
+            (80.0, 20, 27, 120.0, 154.0),
+            (240.0, 20, 80, 130.0, 163.0),
+            (480.0, 20, 50, 83.0, 83.0),
+        ] {
+            let [is_near, rests] = rests(way, count, every);
+            let case = format!("{count} of {way} every {every} ms: {is_near}, {rests}");
+            assert!((is_near - near).abs() <= 17.0, "{case}");
+            assert!((rests - rest).abs() <= 17.0, "{case}");
+            assert!(rests <= if way < 480.0 { 217.0 } else { 117.0 }, "{case}");
+        }
+    }
+
+    #[test]
+    fn notches_between_two_frames_are_one_of_their_sum() {
+        for in_a_glide in [false, true] {
+            for notches in [
+                &[40.0, 40.0][..],
+                &[120.0, -40.0],
+                &[-40.0, 120.0],
+                &[40.0, 40.0, 200.0],
+                &[90.0, -90.0],
+            ] {
+                let [apart, at_once] = [false, true].map(|at_once| {
+                    let mut view = Wheeled::new();
+                    if in_a_glide {
+                        view.turn(300.0);
+                        view.frame();
+                    } else {
+                        view.harness.scroll_down(50.0, 50.0, 500.0);
+                    }
+                    let sum = notches.iter().sum::<f64>();
+                    match at_once {
+                        true if sum == 0.0 => {}
+                        true => _ = view.turn(sum),
+                        false => notches.iter().for_each(|notch| _ = view.turn(*notch)),
+                    }
+                    (0..15).map(|_| view.frame()).collect::<Vec<_>>()
+                });
+                assert_eq!(apart, at_once, "{notches:?}, in a glide: {in_a_glide}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_notch_takes_the_content_on_at_the_speed_it_has() {
+        // 3 times the mean speed of a way from rest, or against the one it goes; else its own
+        // speed, but at least twice the mean, and in a shorter time where it is too fast for it.
+        for (speed, to, begins, time) in [
+            (0.0, 100.0, 1500.0, 0.2),
+            (-700.0, 100.0, 1500.0, 0.2),
+            (700.0, -100.0, -1500.0, 0.2),
+            (400.0, 100.0, 1000.0, 0.2),
+            (1200.0, 100.0, 1200.0, 0.2),
+            (-1200.0, -100.0, -1200.0, 0.2),
+            (3000.0, 100.0, 3000.0, 0.1),
+        ] {
+            let way = super::Way::new(0.0, to, speed, 0.2);
+            let case = format!("{speed} to {to}: {way:?}");
+            assert!((way.speed - begins).abs() < 1e-9, "{case}");
+            assert!((way.time - time).abs() < 1e-9, "{case}");
+            assert!((way.speed_after(0.0) - begins).abs() < 1e-9, "{case}");
+            let between = |gone| (way.place(gone + 1e-6) - way.place(gone - 1e-6)) / 2e-6;
+            for part in 1..9 {
+                let gone = time * f64::from(part) / 10.0;
+                assert!(
+                    (way.speed_after(gone) - between(gone)).abs() < 1e-3,
+                    "{case}"
+                );
+            }
+            assert_eq!((way.place(time), way.speed_after(time)), (to, 0.0));
+        }
+    }
+
+    #[test]
+    fn a_glide_on_one_axis_leaves_the_other_as_it_was() {
+        let ways = |across: bool| {
+            let root = TestRoot::new();
+            let content = Empty::new().style(|s| s.size(5000.0, 5000.0).flex_shrink(0.0));
+            let scroll = Scroll::new(content).style(|s| s.size(100.0, 100.0));
+            let id = scroll.id();
+            let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+            let turn = |harness: &mut HeadlessHarness, x: f32, y: f32| {
+                let delta = ScrollDelta::LineDelta(-x, -y);
+                let (phase, source) = (ScrollPhase::Moved, ScrollSource::Wheel);
+                harness.wheel(50.0, 50.0, delta, phase, source);
+            };
+            turn(&mut harness, 0.0, 3.0);
+            let mut offsets = Vec::new();
+            for frame in 0..25 {
+                if across && frame == 8 {
+                    turn(&mut harness, 3.0, 0.0);
+                }
+                harness.advance_clock(FRAME);
+                offsets.push(id.child_translation());
+            }
+            offsets
+        };
+        let (alone, both) = (ways(false), ways(true));
+        let down =
+            |offsets: &[peniko::kurbo::Vec2]| offsets.iter().map(|at| at.y).collect::<Vec<_>>();
+        assert_eq!(down(&alone), down(&both));
+        assert!(alone[7].y < 120.0, "down is on its way still");
+        // From the last frame on it takes the 200 ms of 120 pixels, though little is left down.
+        for (frame, at) in (1..).zip(&both[8..]) {
+            let right = on_the_way(120.0, f64::from(frame) * 1000.0 / 60.0);
+            assert!((at.x - right).abs() < 0.501, "{frame}: {} {right}", at.x);
+        }
+    }
+
+    #[test]
+    fn content_whose_length_goes_on_changing_does_not_keep_a_glide_going() {
+        let height = RwSignal::new(1000.0);
+        let root = TestRoot::new();
+        let content = Empty::new().style(move |s| s.size(100.0, height.get()).flex_shrink(0.0));
+        let scroll = Scroll::new(content).style(|s| s.size(100.0, 100.0));
+        let id = scroll.id();
+        let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+        let delta = ScrollDelta::LineDelta(0.0, -25.0);
+        let (phase, source) = (ScrollPhase::Moved, ScrollSource::Wheel);
+        harness.wheel(50.0, 50.0, delta, phase, source);
+        harness.advance_clock(FRAME);
+        for frame in 2..=6 {
+            height.set(1000.0 - f64::from(frame));
+            harness.advance_clock(FRAME);
+        }
+        let end = 1000.0 - 6.0 - 100.0;
+        assert_eq!(id.child_translation().y, end, "it rests after 100 ms");
     }
 
     #[test]
@@ -2337,7 +2664,7 @@ mod tests {
                 .with_window(|window| window.frame_clock.set_frame(frame));
             view.turn(10_000.0);
             let offsets = view.frames(frame);
-            assert!(offsets.len() as f64 >= rate * 0.43);
+            assert_eq!(offsets.len() as f64, (rate * 0.1).ceil());
             for (turn, offset) in offsets.iter().enumerate() {
                 let right = on_the_way(10_000.0, (turn + 1) as f64 * 1000.0 / rate);
                 assert!((offset - right).abs() < 0.501, "{rate}: {offset} {right}");
@@ -2519,18 +2846,6 @@ mod tests {
     }
 
     #[test]
-    fn a_glide_ends_when_half_a_pixel_of_the_screen_is_left() {
-        // 100 ms take 90 % of 100: 0.5 is left after 230.1 ms, 0.25 after 260.2 ms.
-        for (scale, frames) in [(1.0, 14), (2.0, 16)] {
-            let mut view = Wheeled::new();
-            view.harness.set_scale(scale);
-            view.turn(100.0);
-            let offsets = view.frames(FRAME);
-            assert_eq!(offsets.len(), frames, "at {scale}: {offsets:?}");
-        }
-    }
-
-    #[test]
     fn the_first_frame_of_a_glide_comes_and_moves_as_soon_as_the_clock_does() {
         let mut view = Wheeled::new();
         view.turn(100.0);
@@ -2700,10 +3015,10 @@ mod tests {
         };
         let notch = ScrollDelta::LineDelta(0.0, 1.0);
         harness.wheel(50.0, 20.0, notch, ScrollPhase::Moved, ScrollSource::Wheel);
-        assert_eq!(places(&mut harness, FRAME), [29.0, 30.0]);
+        assert_eq!(places(&mut harness, FRAME), [33.0, 30.0]);
         let by = ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 5.0));
         harness.wheel(50.0, 20.0, by, ScrollPhase::Started, ScrollSource::Touchpad);
-        assert_eq!(places(&mut harness, Duration::from_secs(1)), [24.0, 30.0]);
+        assert_eq!(places(&mut harness, Duration::from_secs(1)), [28.0, 30.0]);
     }
 
     /// Two views in step whose ends lie at different heights, and not on a pixel.
