@@ -27,9 +27,11 @@ const WHEEL_ROOM: f64 = 10.0;
 const AXIS_RATIO: f64 = 2.0;
 const AXIS_ROOM: f64 = 8.0;
 
-/// The end of a swipe whose speed momentum takes on, the least speed in logical pixels a second,
+/// The end of a swipe whose speed momentum takes on, the least time that is counted for a swipe,
+/// since one that waited for a busy app comes all at once and no event has a time, the least speed in logical pixels a second,
 /// and what slows it, in 1 / s: GTK's `DECELERATION_FRICTION`.
 const SPEED_OVER: Duration = Duration::from_millis(100);
+const LEAST_TIME: Duration = Duration::from_millis(40);
 const LEAST_SPEED: f64 = 50.0;
 const FRICTION: f64 = 4.0;
 
@@ -155,10 +157,8 @@ impl Gesture {
 
     /// The speed of its last moves, in logical pixels a second.
     fn speed(&self, now: Instant) -> Vec2 {
-        let over = SPEED_OVER.min(now.saturating_duration_since(self.start));
-        if over.is_zero() {
-            return Vec2::ZERO;
-        }
+        let took = now.saturating_duration_since(self.start);
+        let over = took.clamp(LEAST_TIME, SPEED_OVER);
         let recent = self.moves.iter();
         let recent = recent.filter(|(at, _)| now.saturating_duration_since(*at) < SPEED_OVER);
         let way = recent.fold(Vec2::ZERO, |way, (_, by)| way + *by);
@@ -383,14 +383,16 @@ impl Gestures {
     }
 
     /// Whether momentum has nothing more to move, once its last event has been routed: the scroll
-    /// view that has it is at its end or gone, or the view it goes to is gone.
+    /// view that has it is at its end or gone. Where none has it, the view it goes to is gone.
     pub(crate) fn momentum_is_spent(&self, root: ViewId) -> bool {
         let (Some(momentum), Some(swipe)) = (&self.momentum, &self.touchpad) else {
             return true;
         };
-        let is_at_end = swipe.scroll.is_some() && !self.has_moved && momentum.told != Vec2::ZERO;
+        if swipe.scroll.is_some() {
+            return !self.has_moved && momentum.told != Vec2::ZERO;
+        }
         let target = swipe.path.as_ref().and_then(|path| path.first());
-        is_at_end || target.is_none_or(|target| is_gone(target.owning_id(), root))
+        target.is_none_or(|target| is_gone(target.owning_id(), root))
     }
 
     /// Ends momentum, and returns the event that says so if one said that it began.
@@ -1058,6 +1060,42 @@ mod tests {
         swipe_at(&mut window, 800.0);
         window.pass(Duration::from_secs(3));
         assert!((*went.borrow() - 360.0).abs() < 1e-6, "{}", went.borrow());
+    }
+
+    /// A swipe scrolls the row it began on out of a virtual list, which drops it.
+    #[test]
+    fn momentum_goes_on_when_a_virtual_list_drops_the_row_it_began_on() {
+        let mut id = None;
+        let mut window = Window::open(|| {
+            let row = |row| Label::new(row).style(|s| s.size(100.0, 20.0));
+            let rows = VirtualStack::with_view(|| 0..10_000_usize, row).item_size_fixed(|| 20.0);
+            let scroll = Scroll::new(rows.style(|s| s.flex_col()));
+            let scroll = scroll.style(|s| s.size(100.0, 100.0));
+            id = Some(scroll.view_id());
+            scroll
+        });
+        window.harness.with_window(|w| w.makes_momentum = true);
+        swipe_at(&mut window, 800.0);
+        for _ in 0..180 {
+            window.pass(FRAME);
+            window.update();
+        }
+        assert_eq!(y(id.unwrap()), 360.0);
+    }
+
+    /// An app that was busy gets a whole swipe at once, and the system tells no times.
+    #[test]
+    fn a_swipe_that_comes_all_at_once_does_not_fly() {
+        let (mut window, id, _) = with_momentum(20_000.0);
+        window.touch(ScrollPhase::Started, (0.0, 0.0));
+        for _ in 0..6 {
+            window.touch(ScrollPhase::Moved, (0.0, 12.0));
+        }
+        window.pass(Duration::from_millis(1));
+        window.touch(ScrollPhase::Ended, (0.0, 0.0));
+        window.pass(Duration::from_secs(5));
+        // 72 pixels in the least time, 40 ms, are 1800 a second, and a quarter of that is 450.
+        assert_eq!(y(id), 72.0 + 450.0);
     }
 
     #[test]
