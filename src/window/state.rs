@@ -1148,6 +1148,20 @@ impl WindowState {
         }
     }
 
+    /// Ends a drag that has been let go, with the dragged view back at its place in the layout.
+    pub(crate) fn end_drag_in_place(&mut self) {
+        let Some(dragging) = self.drag_tracker.active_drag.take() else {
+            return;
+        };
+        if let Some(preview) = dragging.dragging_preview {
+            self.box_tree
+                .borrow_mut()
+                .set_world_position(preview.element_id.0, None);
+        }
+        self.views_needing_box_tree_update
+            .insert(dragging.element_id.owning_id());
+    }
+
     /// Finalize box-tree state for this frame and produce damage.
     ///
     /// `commit_box_tree` is the world-space resolution boundary of the update pipeline.
@@ -1217,14 +1231,7 @@ impl WindowState {
             && dragging.released_at.is_some()
             && dragging.is_animation_complete()
         {
-            if let Some(dragging_preview) = &dragging.dragging_preview {
-                self.box_tree
-                    .borrow_mut()
-                    .set_world_position(dragging_preview.element_id.0, None);
-            }
-            self.views_needing_box_tree_update
-                .insert(dragging.element_id.owning_id());
-            self.drag_tracker.active_drag = None;
+            self.end_drag_in_place();
         }
 
         let mut dirty_rects = Vec::new();

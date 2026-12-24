@@ -127,12 +127,12 @@ pub(crate) struct DraggingPreview {
 /// 5. **Drag Movement**: While dragging, `DragSourceEvent::Move` is sent to the dragging
 ///    element, and `DragTargetEvent::Enter`/`Leave` are sent to drop targets.
 ///
-/// 6. **Drag End**: On pointer up over a drop target, the target gets `DragTargetEvent::Drop`,
-///    then the dragged element gets `DragSourceEvent::End`, then the `Leave` events for the
-///    elements the drag was over are sent, as the HTML drag-and-drop model fires `drop` before
-///    `dragend`. With no drop target, or on the dragged element itself, the `Leave` events come
-///    first and then `End`. A `PointerCancel` sends the `Leave` events and then
-///    `DragSourceEvent::Cancel`.
+/// 6. **Drag End**: On pointer up over a view, `DragTargetEvent::Drop` goes from that view outwards
+///    until one stops it, then the dragged element gets `DragSourceEvent::End`, then the `Leave`
+///    events for the elements the drag was over are sent, as the HTML drag-and-drop model fires
+///    `drop` before `dragend`. The dragged element can be a drop target of its own drag. A drop
+///    that a view stops, or whose default it prevents, is taken: the preview does not fly back.
+///    A `PointerCancel` sends the `Leave` events and then `DragSourceEvent::Cancel`.
 ///
 /// # Example
 ///
@@ -156,12 +156,12 @@ pub(crate) struct DraggingPreview {
 ///         Event::Drag(DragEvent::Source(DragSourceEvent::Start(_))) => {
 ///             println!("Drag started!");
 ///         }
-///         Event::Drag(DragEvent::Source(DragSourceEvent::End(_))) => {
-///             println!("Drag ended!");
+///         Event::Drag(DragEvent::Source(DragSourceEvent::End(e))) => {
+///             println!("Drag ended, taken by {:?}", e.other_element);
 ///         }
 ///         Event::Drag(DragEvent::Target(DragTargetEvent::Drop(e))) => {
-///             cx.prevent_default();
-///             println!("Drop accepted from element {:?}", e.other_element);
+///             println!("Took element {:?}", e.other_element);
+///             return EventPropagation::Stop;
 ///         }
 ///         _ => {}
 ///     }
@@ -606,118 +606,52 @@ impl DragTracker {
             None => return Vec::new(),
         };
 
+        // Both are empty for a drag that does not track targets.
+        let drop_target = self.hover_state.current_path().last().copied();
+        let left = self.hover_state.clear();
+
+        let ends_with = |other_element| DragEndEvent {
+            other_element,
+            start_state: state.start_state.clone(),
+            current_state: button_event.state.clone(),
+            button: state.button,
+            pointer: button_event.pointer,
+            custom_data: state.custom_data.clone(),
+        };
+        let leaves_from = |other_element| DragLeaveEvent {
+            other_element,
+            start_state: state.start_state.clone(),
+            current_state: button_event.state.clone(),
+            button: state.button,
+            pointer: button_event.pointer,
+            custom_data: state.custom_data.clone(),
+        };
+
         let mut events = Vec::new();
-        let track_targets = state.track_targets;
-
-        if track_targets {
-            let drop_target = self.hover_state.current_path().last().copied();
-
-            // Clear hover state and generate Leave events
-            let hover_events = self.hover_state.clear();
-            let mut leaves = Vec::new();
-            for hover_event in hover_events {
-                if let understory_event_state::hover::HoverEvent::Leave(target) = hover_event
-                    && target != state.element_id
-                {
-                    // Send Leave to the dragged element
-                    leaves.push(DragEventDispatch::Source(
-                        state.element_id,
-                        DragSourceEvent::Leave(DragLeaveEvent {
-                            other_element: target,
-                            start_state: state.start_state.clone(),
-                            current_state: button_event.state.clone(),
-                            button: state.button,
-                            pointer: button_event.pointer,
-                            custom_data: state.custom_data.clone(),
-                        }),
-                    ));
-
-                    // Send Leave to the drop target
-                    leaves.push(DragEventDispatch::Target(
-                        target,
-                        DragTargetEvent::Leave(DragLeaveEvent {
-                            other_element: state.element_id,
-                            start_state: state.start_state.clone(),
-                            current_state: button_event.state.clone(),
-                            button: state.button,
-                            pointer: button_event.pointer,
-                            custom_data: state.custom_data.clone(),
-                        }),
-                    ));
-                }
-            }
-
-            if let Some(drop_target_id) = drop_target {
-                if drop_target_id != state.element_id {
-                    // Send Drop to the drop target (with the dragged element in other_element)
-                    events.push(DragEventDispatch::Target(
-                        drop_target_id,
-                        DragTargetEvent::Drop(DragEndEvent {
-                            other_element: Some(state.element_id),
-                            start_state: state.start_state.clone(),
-                            current_state: button_event.state.clone(),
-                            button: state.button,
-                            pointer: button_event.pointer,
-                            custom_data: state.custom_data.clone(),
-                        }),
-                    ));
-
-                    // Send End to the dragged element (with the target in other_element)
-                    events.push(DragEventDispatch::Source(
-                        state.element_id,
-                        DragSourceEvent::End(DragEndEvent {
-                            other_element: Some(drop_target_id),
-                            start_state: state.start_state.clone(),
-                            current_state: button_event.state.clone(),
-                            button: state.button,
-                            pointer: button_event.pointer,
-                            custom_data: state.custom_data.clone(),
-                        }),
-                    ));
-                    events.extend(leaves);
-                } else {
-                    // Dropped on self - just send End to source with no target
-                    events.extend(leaves);
-                    events.push(DragEventDispatch::Source(
-                        state.element_id,
-                        DragSourceEvent::End(DragEndEvent {
-                            other_element: None,
-                            start_state: state.start_state.clone(),
-                            current_state: button_event.state.clone(),
-                            button: state.button,
-                            pointer: button_event.pointer,
-                            custom_data: state.custom_data.clone(),
-                        }),
-                    ));
-                }
-            } else {
-                // No drop target - send End (no target) to the dragged element
-                events.extend(leaves);
+        if let Some(target) = drop_target {
+            events.push(DragEventDispatch::Target(
+                target,
+                DragTargetEvent::Drop(ends_with(Some(state.element_id))),
+            ));
+        }
+        // The router fills in who took the drop.
+        events.push(DragEventDispatch::Source(
+            state.element_id,
+            DragSourceEvent::End(ends_with(None)),
+        ));
+        for hover_event in left {
+            if let understory_event_state::hover::HoverEvent::Leave(target) = hover_event
+                && target != state.element_id
+            {
                 events.push(DragEventDispatch::Source(
                     state.element_id,
-                    DragSourceEvent::End(DragEndEvent {
-                        other_element: None,
-                        start_state: state.start_state.clone(),
-                        current_state: button_event.state.clone(),
-                        button: state.button,
-                        pointer: button_event.pointer,
-                        custom_data: state.custom_data.clone(),
-                    }),
+                    DragSourceEvent::Leave(leaves_from(target)),
+                ));
+                events.push(DragEventDispatch::Target(
+                    target,
+                    DragTargetEvent::Leave(leaves_from(state.element_id)),
                 ));
             }
-        } else {
-            // track_targets is false - just send End to source
-            events.push(DragEventDispatch::Source(
-                state.element_id,
-                DragSourceEvent::End(DragEndEvent {
-                    other_element: None,
-                    start_state: state.start_state.clone(),
-                    current_state: button_event.state.clone(),
-                    button: state.button,
-                    pointer: button_event.pointer,
-                    custom_data: state.custom_data.clone(),
-                }),
-            ));
         }
 
         // If there's a dragging preview, keep the drag state alive for animation
@@ -816,11 +750,12 @@ mod tests {
     use crate::view::ParentView;
     use std::{cell::RefCell, rc::Rc};
 
+    use peniko::kurbo::Point;
     use ui_events::pointer::{PointerEvent, PointerId, PointerInfo, PointerType};
 
     use crate::{
         HasViewId,
-        event::{DragConfig, Event, listener},
+        event::{DragConfig, DragEndEvent, Event, EventCx, EventPropagation, listener},
         headless::{HeadlessHarness, TestRoot},
         views::{Decorators, Empty, Stack},
     };
@@ -1049,7 +984,7 @@ mod tests {
         let source_id = source.view_id();
         let target = Empty::new()
             .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(50., 50.))
-            .on_event_cont(listener::DragTargetDrop, {
+            .on_event_stop(listener::DragTargetDrop, {
                 let dropped_from = dropped_from.clone();
                 move |_, e| *dropped_from.borrow_mut() = Some(e.other_element)
             });
@@ -1073,6 +1008,182 @@ mod tests {
             Some(Some(target_id.element_id())),
             "the end's other element is the target"
         );
+    }
+
+    #[test]
+    fn a_drop_goes_outwards_from_the_view_under_the_pointer_until_one_takes_it() {
+        let log = Log::default();
+        let heard = |name: &'static str, then: EventPropagation| {
+            let log = log.clone();
+            move |_: &mut EventCx, _: &DragEndEvent| {
+                log.borrow_mut().push(name);
+                then
+            }
+        };
+        let root = TestRoot::new();
+        let source = Empty::new()
+            .style(|s| s.absolute().size(20., 20.))
+            .draggable();
+        let inner = Empty::new().style(|s| s.size(50., 50.)).on_event(
+            listener::DragTargetDrop,
+            heard("inner", EventPropagation::Continue),
+        );
+        let target = Stack::new()
+            .children(inner)
+            .on_event(
+                listener::DragTargetDrop,
+                heard("target", EventPropagation::Stop),
+            )
+            .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(50., 50.));
+        let view = Stack::new()
+            .children((source, target))
+            .on_event(
+                listener::DragTargetDrop,
+                heard("around", EventPropagation::Stop),
+            )
+            .style(|s| s.size(200., 200.));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+        harness.rebuild();
+        drag_to(&mut harness, &log, 120., 120.);
+        assert_eq!(
+            released(&mut harness, &log, 120., 120.),
+            ["inner", "target"]
+        );
+    }
+
+    #[test]
+    fn a_taken_drop_ends_the_drag_there_and_names_who_took_it() {
+        use EventPropagation::{Continue, Stop};
+
+        // What the inner and the outer view do with the drop: prevent its default, and stop it.
+        // Then which of them the source's end names.
+        for (inner_does, outer_does, taker) in [
+            ((false, Continue), (false, Continue), None),
+            ((false, Stop), (false, Continue), Some("inner")),
+            ((true, Continue), (false, Continue), Some("inner")),
+            ((true, Continue), (true, Stop), Some("inner")),
+            ((false, Continue), (false, Stop), Some("outer")),
+            ((false, Continue), (true, Continue), Some("outer")),
+        ] {
+            let case = format!("the inner {inner_does:?}, the outer {outer_does:?}");
+            let does = |(prevents, then): (bool, EventPropagation)| {
+                move |cx: &mut EventCx, _: &DragEndEvent| {
+                    if prevents {
+                        cx.prevent_default();
+                    }
+                    then
+                }
+            };
+            let ended_on = Rc::new(RefCell::new(None));
+            let root = TestRoot::new();
+            let source = Empty::new()
+                .style(|s| s.absolute().size(20., 20.))
+                .draggable()
+                .on_event_cont(listener::DragEnd, {
+                    let ended_on = ended_on.clone();
+                    move |_, e| *ended_on.borrow_mut() = Some(e.other_element)
+                });
+            let source_id = source.view_id();
+            let inner = Empty::new()
+                .style(|s| s.size(50., 50.))
+                .on_event(listener::DragTargetDrop, does(inner_does));
+            let inner_id = inner.view_id();
+            let outer = Stack::new()
+                .children(inner)
+                .on_event(listener::DragTargetDrop, does(outer_does))
+                .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(50., 50.));
+            let outer_id = outer.view_id();
+            let view = Stack::new()
+                .children((source, outer))
+                .style(|s| s.size(200., 200.));
+            let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+            harness.rebuild();
+            let log = Log::default();
+            drag_to(&mut harness, &log, 120., 120.);
+            assert!(source_id.visual_rect().x0 > 100., "under the pointer");
+            released(&mut harness, &log, 120., 120.);
+
+            let named = ended_on.borrow().expect("the source hears the end");
+            let taken_by = taker.map(|name| match name {
+                "inner" => inner_id.element_id(),
+                _ => outer_id.element_id(),
+            });
+            assert_eq!(named, taken_by, "{case}");
+            let still_away = source_id.visual_rect().x0 > 50.;
+            assert_eq!(still_away, taker.is_none(), "{case}: flies back");
+            if taker.is_some() {
+                assert_eq!(source_id.visual_rect().origin(), Point::ZERO, "{case}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_row_let_go_on_itself_hears_itself_whatever_is_in_it() {
+        for with_a_child in [false, true] {
+            let heard = Rc::new(RefCell::new(Vec::new()));
+            let root = TestRoot::new();
+            let rows: Vec<_> = (0..2)
+                .map(|_| {
+                    let children = (0..with_a_child as usize)
+                        .map(|_| Empty::new().style(|s| s.size(50., 20.)))
+                        .collect::<Vec<_>>();
+                    let row = Stack::new().children(children);
+                    let id = row.view_id().element_id();
+                    let (dropped, ended) = (heard.clone(), heard.clone());
+                    row.on_event_stop(listener::DragTargetDrop, move |_, e| {
+                        dropped.borrow_mut().push(("drop", id, e.other_element))
+                    })
+                    .on_event_stop(listener::DragEnd, move |_, e| {
+                        ended.borrow_mut().push(("end", id, e.other_element))
+                    })
+                    .style(|s| s.size(50., 20.))
+                    .draggable()
+                })
+                .collect();
+            let first = rows[0].view_id();
+            let view = Stack::vertical().children(rows);
+            let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+            harness.rebuild();
+            harness.pointer_down(10., 10.);
+            for at in [14., 18.] {
+                harness.pointer_move(at, at);
+                harness.rebuild();
+            }
+            harness.pointer_up(18., 18.);
+            harness.rebuild();
+
+            let row = first.element_id();
+            assert_eq!(
+                *heard.borrow(),
+                [("drop", row, Some(row)), ("end", row, Some(row))],
+                "with a child: {with_a_child}"
+            );
+            assert_eq!(first.visual_rect().origin(), Point::ZERO, "no flight back");
+        }
+    }
+
+    #[test]
+    fn a_view_whose_drop_was_taken_can_be_dragged_again() {
+        let log = Log::default();
+        let root = TestRoot::new();
+        let source = logged(Empty::new(), "source", &log)
+            .style(|s| s.absolute().size(20., 20.))
+            .draggable();
+        let source_id = source.view_id();
+        let target = Empty::new()
+            .style(|s| s.absolute().inset_left(100.).inset_top(100.).size(50., 50.))
+            .on_event_stop(listener::DragTargetDrop, |_, _| ());
+        let view = Stack::new()
+            .children((source, target))
+            .style(|s| s.size(200., 200.));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+        harness.rebuild();
+        for turn in 0..2 {
+            let during = drag_to(&mut harness, &log, 120., 120.);
+            assert_eq!(during.first(), Some(&"source start"), "turn {turn}");
+            assert!(source_id.visual_rect().x0 > 100., "turn {turn}");
+            released(&mut harness, &log, 120., 120.);
+        }
     }
 
     #[test]
@@ -1128,7 +1239,7 @@ mod tests {
     }
 
     #[test]
-    fn a_release_on_the_dragged_view_itself_sends_the_leaves_then_end_as_before() {
+    fn a_release_on_the_dragged_view_itself_is_a_drop_on_it() {
         let log = Log::default();
         let mut harness = scene(&log, true);
         harness.pointer_down(10., 10.);
@@ -1139,7 +1250,7 @@ mod tests {
 
         assert_eq!(
             released(&mut harness, &log, 18., 18.),
-            ["source leave", "source leave", "source end"]
+            ["source drop", "source end", "source leave", "source leave"]
         );
     }
 

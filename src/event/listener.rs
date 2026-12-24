@@ -445,8 +445,7 @@ mod inner {
 
     event_listener!(
         /// Receives [`DragSourceEvent::End`] — sent to the element being dragged when the pointer
-        /// is released. `other_element` is `Some(target_id)` if released over a drop target,
-        /// or `None` if released without a target under the pointer.
+        /// is released. `other_element` is the view that took the drop, or `None` if nobody did.
         ///
         /// # Routing
         /// Dispatched to **Target phase only** on the dragged element.
@@ -510,8 +509,7 @@ mod inner {
         /// a dragged element is over it. `other_element` identifies the element being dragged.
         ///
         /// # Routing
-        /// Dispatched via Capture → Target → Bubble on the drop target element (the only drag
-        /// target event that uses standard phases).
+        /// Dispatched via Capture → Target → Bubble on the drop target element.
         ///
         /// # Default Actions
         /// No preventable default action.
@@ -543,19 +541,19 @@ mod inner {
     );
 
     event_listener!(
-        /// Receives [`DragTargetEvent::Drop`] — sent to a drop target when a dragged element is
-        /// released over it. `other_element` identifies the element being dragged.
+        /// Receives [`DragTargetEvent::Drop`] — sent when a dragged element is released over a view.
+        /// `other_element` identifies the element being dragged, which can be the view itself.
         ///
         /// # Routing
-        /// Dispatched to **Target phase only** on the drop target element.
+        /// Dispatched via Capture → Target → Bubble to the view under the pointer: it goes from
+        /// there outwards until a view stops it.
         ///
-        /// The drag source receives [`DragSourceEvent::End`] right after this event, with
-        /// `other_element` set to this target's ID. The source only receives [`DragSourceEvent::Cancel`] if the
-        /// drag was aborted by a `PointerCancel` event (e.g., touch interrupted), not based on
-        /// whether this event is handled.
+        /// A view takes the drop by stopping it or by `cx.prevent_default()`. The drag source
+        /// receives [`DragSourceEvent::End`] right after, whose `other_element` is the first view
+        /// that took it.
         ///
-        /// # Default Actions
-        /// No preventable default action.
+        /// # Default Actions (preventable with `cx.prevent_default()`)
+        /// The dragged view flies back to its place, unless a view took the drop.
         pub DragTargetDrop: DragEndEvent,
         |event| {
             if let Event::Drag(DragEvent::Target(DragTargetEvent::Drop(dde))) = event {
@@ -1297,7 +1295,8 @@ mod inner {
         /// Receives [`FileDragEvent::Drop`] — fired when files are dropped onto a view.
         ///
         /// # Routing
-        /// Spatially hit-tested at the drop location. Dispatched to **Target phase only**.
+        /// Spatially hit-tested at the drop location, then dispatched via Capture → Target →
+        /// Bubble: it goes from the view under the pointer outwards until a view stops it.
         ///
         /// # Default Actions
         /// No preventable default action. The application must handle the dropped files. Note:

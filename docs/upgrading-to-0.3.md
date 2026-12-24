@@ -136,7 +136,7 @@ What the handler of each is given:
 | `KeyDown`, `KeyUp` | `e.key.logical_key`, `e.modifiers` | `e.key`, `e.modifiers` |
 | | `e.key.physical_key` | `e.code` |
 | `DroppedFile`, now `FileDragDrop` | `e.path`, `e.pos` | `e.paths`, all the files dropped, and `e.position` |
-| `DragStart`, `DragEnd` and the others of a drag | the pointer event | `e.current_state.logical_point()`, `e.other_element`, the other view of the two |
+| `DragStart`, `DragEnd` and the others of a drag | the pointer event | `e.current_state.logical_point()`, `e.other_element`, the other view of the two: at `DragEnd` the one that took the drop, if any |
 | `WindowResized`, `WindowMoved` | `Size`, `Point` | the same |
 | `Click`, `DoubleClick`, `SecondaryClick` | the pointer event | nothing. `cx.triggered_by` is the event that made the click, as an `Option<&Event>`: see [Clicks](#clicks). |
 

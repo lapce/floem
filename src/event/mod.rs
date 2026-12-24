@@ -926,17 +926,20 @@ pub struct DragLeaveEvent {
 ///
 /// This struct is shared between:
 /// - [`DragSourceEvent::End`] - sent to the element being dragged
-/// - [`DragTargetEvent::Drop`] - sent to the drop target (which can call `prevent_default()` to accept)
+/// - [`DragTargetEvent::Drop`] - sent from the view under the pointer outwards until one stops it.
+///   A view takes the drop by stopping it or by `cx.prevent_default()`
 #[derive(Clone, Debug)]
 pub struct DragEndEvent {
     /// The "other" element involved in this drop event.
     ///
     /// When sent to the dragged element (via [`DragSourceEvent::End`]):
-    /// This is the drop target element where the drop occurred, or `None` if dropped
-    /// outside any valid drop target.
+    /// This is the view that took the drop, or `None` if nobody did. If several took it, as one
+    /// can call `prevent_default()` and let it go on, this is the first, the innermost of them
+    /// unless one took it on its way in.
     ///
     /// When sent to a drop target (via [`DragTargetEvent::Drop`]):
-    /// This is always `Some` containing the dragged element that was dropped.
+    /// This is always `Some` containing the dragged element that was dropped, which can be the
+    /// drop target itself.
     pub other_element: Option<ElementId>,
     /// The pointer state from when the drag started
     pub start_state: PointerState,
@@ -1000,10 +1003,8 @@ pub enum DragSourceEvent {
 
     /// Drag ended — sent when the pointer is released.
     ///
-    /// `other_element` is `Some(target_id)` if the pointer was released over a drop target,
-    /// or `None` if released without a drop target under the pointer.
-    ///
-    /// When `other_element` is `Some`, that target has already received `DragTargetEvent::Drop`.
+    /// `other_element` is the view that took the drop, or `None` if nobody did.
+    /// [`DragTargetEvent::Drop`] has been sent by then.
     End(DragEndEvent),
 
     /// Drag was cancelled — sent when the drag is aborted by a `PointerCancel` event
@@ -1034,15 +1035,14 @@ pub enum DragTargetEvent {
     /// `other_element` is the element being dragged.
     Leave(DragLeaveEvent),
 
-    /// A dragged element was dropped on this target — sent when the pointer is released
-    /// while over this target. `other_element` is the element being dragged.
+    /// A dragged element was let go here. `other_element` is the element being dragged.
     ///
-    /// The drag source receives [`DragSourceEvent::End`] right after this event (with
-    /// `other_element` set to this target's ID). The source only receives
-    /// [`DragSourceEvent::Cancel`] if the drag was aborted by a `PointerCancel` event,
-    /// not based on whether a drop target handles this event.
+    /// It goes from the view under the pointer outwards until a view stops it. A view takes the
+    /// drop by stopping it or by `cx.prevent_default()`, and the dragged view then does not fly
+    /// back to its place.
     ///
-    /// No preventable default action.
+    /// The drag source receives [`DragSourceEvent::End`] right after this event, whether anybody
+    /// took it or not, with the view that did in `other_element`.
     Drop(DragEndEvent),
 }
 
@@ -1305,8 +1305,8 @@ pub enum Event {
     /// - [`PointerEvent::Move`]: If the pointer has moved beyond the drag threshold while a button
     ///   is held, begins a drag operation (`DragSourceEvent::Start` fires). While a drag is active,
     ///   fires drag source/target move and enter/leave events as the pointer moves.
-    /// - [`PointerEvent::Up`]: Ends any active drag (fires `DragSourceEvent::End`). Releases pointer capture
-    ///   unconditionally. On non-macOS platforms, shows the context menu on secondary button release.
+    /// - [`PointerEvent::Up`]: Ends any active drag (fires `DragTargetEvent::Drop` if a view is under the
+    ///   pointer, then `DragSourceEvent::End`). Releases pointer capture unconditionally. On non-macOS platforms, shows the context menu on secondary button release.
     /// - [`PointerEvent::Leave`]: Clears all hover state, firing synthetic `PointerLeave` events
     ///   for all currently-hovered elements.
     /// - [`PointerEvent::Cancel`]: Aborts any active drag (`DragSourceEvent::Cancel` fires).
@@ -1408,7 +1408,7 @@ pub enum Event {
     ///
     /// # Routing
     /// - **Spatial routing**: Hit-tested at the drag location
-    /// - **Phases**: Target phase only (no capture/bubble)
+    /// - **Phases**: `Drop` in Capture, Target, Bubble, the others in the Target phase only
     ///
     /// # Hover State
     /// FileDrag events maintain separate hover state from pointer events. When a file
@@ -1643,7 +1643,7 @@ pub enum Event {
     ///
     /// # Routing
     /// - **Source events**: Directed to the view being dragged (Target phase only)
-    /// - **Target events**: Spatial routing via hit-testing (Target phase only, except Move which uses STANDARD phases)
+    /// - **Target events**: Spatial routing via hit-testing (`Enter` and `Leave` in the Target phase only, `Move` and `Drop` in the STANDARD phases)
     ///
     /// # Drag Lifecycle
     ///
@@ -1664,9 +1664,10 @@ pub enum Event {
     ///
     /// ## Ending Drag
     /// The drag ends with one of:
-    /// - **Released over a target**: Target receives `Drop`, then source receives `End` with
-    ///   `other_element: Some(target_id)`, then the `Leave` events are sent.
-    /// - **Released without a target**: Source receives `End` with `other_element: None`.
+    /// - **Released over a view**: `Drop` goes from that view outwards until one stops it, then the
+    ///   source receives `End` with the view that took the drop, or `None`, as `other_element`,
+    ///   then the `Leave` events are sent.
+    /// - **Released over no view**: Source receives `End` with `other_element: None`.
     /// - **System cancel**: Source receives `Cancel` when the drag is aborted by a
     ///   `PointerCancel` event (e.g., touch interrupted).
     ///

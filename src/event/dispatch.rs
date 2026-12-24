@@ -23,8 +23,9 @@ use crate::{
     BoxTree, ElementId, ElementMeta, ViewId,
     context::MenuCallback,
     event::{
-        DragEvent, DragToken, Event, EventPropagation, FileDragEvent, FocusEvent, InteractionEvent,
-        Phase, Phases, PointerCaptureEvent, ScrollSource, WindowEvent,
+        DragEndEvent, DragEvent, DragSourceEvent, DragTargetEvent, DragToken, Event,
+        EventPropagation, FileDragEvent, FocusEvent, InteractionEvent, Phase, Phases,
+        PointerCaptureEvent, ScrollSource, WindowEvent,
         drag_state::DragEventDispatch,
         listener::{self, EventListenerTrait},
         path::{hit_test, hit_test_unplaced},
@@ -517,10 +518,13 @@ impl<'a> GlobalEventCx<'a> {
                     });
                 }
                 Event::FileDrag(fde) => {
-                    let point = fde.logical_point();
+                    let phases = match fde {
+                        FileDragEvent::Drop(_) => Phases::STANDARD,
+                        _ => Phases::TARGET,
+                    };
                     rcx.dispatch(RouteKind::Spatial {
-                        point: Some(point),
-                        phases: Phases::TARGET,
+                        point: Some(fde.logical_point()),
+                        phases,
                     });
                 }
                 Event::Window(we) => {
@@ -1387,8 +1391,24 @@ impl RouteCx<'_, '_> {
         };
         if let Some(pe) = pe {
             let drag_events = self.gcx.window_state.drag_tracker.on_pointer_up(&pe);
+            let mut taken_by = None;
             for drag_event in drag_events {
-                self.dispatch_drag_event(drag_event);
+                match drag_event {
+                    DragEventDispatch::Target(target, DragTargetEvent::Drop(dropped)) => {
+                        taken_by = self.dispatch_drop(target, dropped);
+                        if taken_by.is_some() {
+                            self.gcx.window_state.end_drag_in_place();
+                        }
+                    }
+                    DragEventDispatch::Source(source, DragSourceEvent::End(mut end)) => {
+                        end.other_element = taken_by;
+                        self.dispatch_drag_event(DragEventDispatch::Source(
+                            source,
+                            DragSourceEvent::End(end),
+                        ));
+                    }
+                    other => self.dispatch_drag_event(other),
+                }
             }
             if let Some(pointer_id) = pe.pointer.pointer_id {
                 self.gcx
@@ -1499,6 +1519,34 @@ impl RouteCx<'_, '_> {
                 );
             }
         }
+    }
+
+    /// Sends a drop from `target` outwards until a view stops it, and returns the first view that
+    /// took it: that stopped it or prevented its default.
+    fn dispatch_drop(&mut self, target: ElementId, dropped: DragEndEvent) -> Option<ElementId> {
+        let kind = RouteKind::Directed {
+            target,
+            phases: Phases::STANDARD,
+        };
+        let event = Event::Drag(DragEvent::Target(DragTargetEvent::Drop(dropped)));
+        let mut rcx = RouteCx::new(
+            self.gcx,
+            &kind,
+            OverrideKind::Synthetic {
+                event,
+                triggered_by: Some(&self.event),
+            },
+        );
+        let steps = rcx.dispatch.clone()?;
+        let mut taken_by = None;
+        run_dispatch(steps.iter().copied(), |step| {
+            let outcome = rcx.dispatch_event_cx(&step);
+            if outcome.is_stop() || rcx.prevent_default {
+                taken_by.get_or_insert(step.target_element_id);
+            }
+            outcome
+        });
+        taken_by
     }
 
     fn handle_menu_events(&mut self, pbe: &PointerButtonEvent) {
@@ -2908,6 +2956,40 @@ mod tests {
                 EventPropagation::Continue
             },
         )
+    }
+
+    #[test]
+    fn a_file_dropped_goes_outwards_from_the_view_under_it_until_one_stops_it() {
+        use crate::event::{EventCx, FileDragDropEvent, FileDragEvent};
+
+        let root = TestRoot::new();
+        let log = Log::default();
+        let heard = |name: &str, then: EventPropagation| {
+            let (log, name) = (log.clone(), name.to_string());
+            move |_: &mut EventCx, _: &FileDragDropEvent| {
+                log.borrow_mut().push(name.clone());
+                then
+            }
+        };
+        let inner = Empty::new().style(|s| s.size(50., 50.)).on_event(
+            listener::FileDragDrop,
+            heard("inner", EventPropagation::Continue),
+        );
+        let target = Stack::new().children(inner).on_event(
+            listener::FileDragDrop,
+            heard("target", EventPropagation::Stop),
+        );
+        let view = Stack::new().children(target).on_event(
+            listener::FileDragDrop,
+            heard("around", EventPropagation::Stop),
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+        harness.rebuild();
+        harness.dispatch_event(Event::FileDrag(FileDragEvent::Drop(FileDragDropEvent {
+            paths: vec!["a.txt".into()].into(),
+            position: peniko::kurbo::Point::new(10., 10.),
+        })));
+        assert_eq!(*log.borrow(), ["inner", "target"]);
     }
 
     fn press_tab(harness: &mut HeadlessHarness) {
