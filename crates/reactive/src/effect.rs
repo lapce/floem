@@ -142,6 +142,9 @@ impl UpdaterEffect<(), (), (), ()> {
     /// Create an effect updater that runs `on_change` when any signals that subscribe during the
     /// run of `compute` are updated. `compute` is immediately run only once, and its value is returned
     /// from the call to `create_updater`.
+    ///
+    /// What `on_change` reads is not tracked. What it makes, such as an effect or a signal, lasts
+    /// until the next run.
     #[allow(clippy::new_ret_no_self)]
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<R>(compute: impl Fn() -> R + 'static, on_change: impl Fn(R) + 'static) -> R
@@ -172,6 +175,9 @@ impl UpdaterEffect<(), (), (), ()> {
 
     /// Create an effect updater that runs `on_change` when any signals within `compute` subscribe to
     /// changes. `compute` is immediately run and its return value is returned.
+    ///
+    /// What `on_change` reads is not tracked. What it makes, such as an effect or a signal, lasts
+    /// until the next run.
     #[allow(clippy::new_ret_no_self)]
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new_stateful<T, R>(
@@ -391,7 +397,7 @@ where
 
         // run the effect
         let (i, t) = (self.compute)(curr_value);
-        let new_value = (self.on_change)(i, t);
+        let new_value = Runtime::with_effect(None, || (self.on_change)(i, t));
 
         *self.value.borrow_mut() = Some(new_value);
         true

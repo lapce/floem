@@ -531,3 +531,63 @@ fn cleanups_run_from_the_inside_out_while_the_signals_of_their_items_are_there()
         }
     }
 }
+
+/// Makes a view of `(booked, way)` by `build`, which reads another signal too.
+type FromValue = fn(RwSignal<bool>, RwSignal<u32>, Rc<dyn Fn((bool, u32)) -> AnyView>) -> AnyView;
+
+const FROM_VALUE: [(&str, FromValue); 2] = [
+    ("children_from", |booked, way, build| {
+        Stack::new()
+            .children_from(move || (booked.get(), way.get()), move |value| build(value))
+            .into_any()
+    }),
+    ("dyn_container", |booked, way, build| {
+        dyn_container(move || (booked.get(), way.get()), move |value| build(value)).into_any()
+    }),
+];
+
+#[test]
+#[serial]
+fn a_view_made_from_a_value_is_built_again_for_that_value_only() {
+    for (name, make) in FROM_VALUE {
+        let root = TestRoot::new();
+        let (booked, way) = (RwSignal::new(false), RwSignal::new(1));
+        let date = RwSignal::new("Monday".to_string());
+        let built: Rc<RefCell<Vec<String>>> = Rc::default();
+        let build: Rc<dyn Fn((bool, u32)) -> AnyView> = {
+            let built = built.clone();
+            Rc::new(move |(booked, way)| {
+                let message = format!("{booked} {way} {}", date.get());
+                built.borrow_mut().push(message.clone());
+                Label::new(message).into_any()
+            })
+        };
+        let view = Stack::new().children(make(booked, way, build));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 100.0);
+        let mut builds_after = |write: &dyn Fn()| {
+            write();
+            harness.settle().unwrap();
+            std::mem::take(&mut *built.borrow_mut())
+        };
+        assert_eq!(builds_after(&|| {}), ["false 1 Monday"], "{name}: first");
+        let none: [&str; 0] = [];
+        assert_eq!(builds_after(&|| date.set("Tuesday".into())), none, "{name}");
+        // From the second build on, too.
+        assert_eq!(
+            builds_after(&|| booked.set(true)),
+            ["true 1 Tuesday"],
+            "{name}: booked"
+        );
+        assert_eq!(
+            builds_after(&|| date.set("Friday".into())),
+            none,
+            "{name}: the message keeps the date it was booked for"
+        );
+        assert_eq!(
+            builds_after(&|| way.set(2)),
+            ["true 2 Friday"],
+            "{name}: another way"
+        );
+        assert_eq!(builds_after(&|| date.set("Sunday".into())), none, "{name}");
+    }
+}

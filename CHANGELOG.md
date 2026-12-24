@@ -117,6 +117,7 @@
 - A checkbox shows a change of its signal [#770](https://github.com/lapce/floem/pull/770), and a click on the current item of an open dropdown takes it [#1330](https://github.com/lapce/floem/pull/1330).
 - `5.minutes()` is 5 minutes, and was 5 seconds [#993](https://github.com/lapce/floem/pull/993).
 - An effect goes on hearing its signals after another effect ran inside it [#1202](https://github.com/lapce/floem/pull/1202).
+- `dyn_container` builds its view again when its value changes, and not for what the view read while it was built. The same holds for what the second closure of an `UpdaterEffect` reads [#1377](https://github.com/lapce/floem/pull/1377).
 - Styles are applied in the right order [#795](https://github.com/lapce/floem/pull/795), and a tab does not take the style of the tab before it [#706](https://github.com/lapce/floem/pull/706).
 - A virtual stack with a padding shows every item there is room for [#1329](https://github.com/lapce/floem/pull/1329).
 - The wheel works in a window that opened under a resting pointer. It did nothing there until the pointer moved [#1360](https://github.com/lapce/floem/pull/1360).
