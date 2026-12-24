@@ -364,6 +364,13 @@ impl DragTracker {
         self.active_drag.is_some()
     }
 
+    /// Whether a view that was let go is on its way back to its place.
+    pub fn is_flying_back(&self) -> bool {
+        self.active_drag
+            .as_ref()
+            .is_some_and(|drag| drag.released_at.is_some())
+    }
+
     /// Request a drag for an element that has pointer capture.
     pub fn request_drag(
         &mut self,
@@ -786,6 +793,11 @@ mod tests {
 
     type Log = Rc<RefCell<Vec<&'static str>>>;
 
+    /// A flight back takes the machine's time, so one of a minute is still on its way.
+    fn slow_flight() -> DragConfig {
+        DragConfig::default().animation_duration(std::time::Duration::from_secs(60))
+    }
+
     /// Records each drag event the view gets, prefixed with `who`.
     fn logged(view: Empty, who: &'static str, log: &Log) -> Empty {
         macro_rules! record {
@@ -1078,7 +1090,7 @@ mod tests {
             let root = TestRoot::new();
             let source = Empty::new()
                 .style(|s| s.absolute().size(20., 20.))
-                .draggable()
+                .draggable_with_config(slow_flight)
                 .on_event_cont(listener::DragEnd, {
                     let ended_on = ended_on.clone();
                     move |_, e| *ended_on.borrow_mut() = Some(e.other_element)
@@ -1159,6 +1171,48 @@ mod tests {
                 "with a child: {with_a_child}"
             );
             assert_eq!(first.visual_rect().origin(), Point::ZERO, "no flight back");
+        }
+    }
+
+    #[test]
+    fn a_press_while_a_view_flies_back_ends_its_flight_and_can_begin_a_drag() {
+        for again_the_same in [true, false] {
+            let log = Log::default();
+            let root = TestRoot::new();
+            let first = logged(Empty::new(), "source", &log)
+                .style(|s| s.absolute().size(20., 20.))
+                .draggable_with_config(slow_flight);
+            let second = logged(Empty::new(), "source", &log)
+                .style(|s| s.absolute().inset_top(40.).size(20., 20.))
+                .draggable_with_config(slow_flight);
+            let ids = [first.view_id(), second.view_id()];
+            let view = Stack::new()
+                .children((first, second))
+                .style(|s| s.size(200., 200.));
+            let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+            harness.rebuild();
+            drag_to(&mut harness, &log, 120., 120.);
+            released(&mut harness, &log, 120., 120.);
+            assert!(ids[0].visual_rect().x0 > 50., "nobody took it: it flies");
+
+            let (y, dragged) = match again_the_same {
+                true => (10., ids[0]),
+                false => (50., ids[1]),
+            };
+            let place = dragged.visual_rect();
+            harness.pointer_down(10., y);
+            harness.rebuild();
+            let case = format!("the same again: {again_the_same}");
+            assert_eq!(ids[0].visual_rect().origin(), Point::ZERO, "{case}");
+            harness.pointer_move(60., y);
+            harness.rebuild();
+            let heard = std::mem::take(&mut *log.borrow_mut());
+            assert_eq!(heard.first(), Some(&"source start"), "{case}");
+            assert_eq!(dragged.visual_rect().origin(), Point::new(50., y - 10.));
+            if !again_the_same {
+                assert_eq!(place.origin(), Point::new(0., 40.));
+                assert_eq!(ids[0].visual_rect().origin(), Point::ZERO, "it stays there");
+            }
         }
     }
 

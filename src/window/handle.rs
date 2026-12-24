@@ -586,6 +586,12 @@ impl WindowHandle {
 
     pub fn event(&mut self, event: Event) {
         set_current_root(self.id.root());
+        if event.is_pointer_down() && self.window_state.drag_tracker.is_flying_back() {
+            // Before the press looks for the view it hits.
+            self.window_state.end_drag_in_place();
+            self.window_state.process_pending_box_tree_updates();
+            self.window_state.commit_box_tree();
+        }
 
         let root_element_id = self.window_state.root_view_id.element_id();
         let window_state = &mut self.window_state;
