@@ -1809,6 +1809,17 @@ impl From<ViewId> for ElementId {
     }
 }
 
+/// Has the scope of a view end with `around`, the nearest scope of the views around it.
+///
+/// A scope already within `around` stays where it was made: under an item of a list, which has a
+/// scope that no view tells of. One that `around` is within stays too, or the two would form a
+/// cycle.
+fn put_scope_under(scope: Scope, around: Scope) {
+    if !scope.is_within(around) && !around.is_within(scope) {
+        scope.set_parent(around);
+    }
+}
+
 /// Re-parent a child view's scope under the nearest ancestor's scope.
 ///
 /// This ensures that the Scope hierarchy matches the View hierarchy, which is
@@ -1828,11 +1839,7 @@ fn reparent_scope_if_needed(child_id: ViewId, parent_id: ViewId) {
     if let Some(child_scope) = child_scope {
         // Find the nearest ancestor with a scope
         if let Some(parent_scope) = parent_id.find_scope() {
-            // Guard: Don't create a cycle if same scope is on both views
-            if child_scope != parent_scope {
-                // Re-parent child's scope under parent's scope
-                child_scope.set_parent(parent_scope);
-            }
+            put_scope_under(child_scope, parent_scope);
         } else {
             // Parent scope not found yet - the view tree might not be fully assembled.
             // Add to pending list for later processing.
@@ -1870,10 +1877,7 @@ pub(crate) fn process_pending_scope_reparents() {
                 if let Some(parent_id) = child_id.parent()
                     && let Some(parent_scope) = parent_id.find_scope()
                 {
-                    // Guard: Don't create a cycle if same scope is on both views
-                    if child_scope != parent_scope {
-                        child_scope.set_parent(parent_scope);
-                    }
+                    put_scope_under(child_scope, parent_scope);
                     return false; // Successfully handled, remove from pending
                 }
                 true // Still pending, keep in the set

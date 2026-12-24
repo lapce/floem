@@ -591,3 +591,59 @@ fn a_view_made_from_a_value_is_built_again_for_that_value_only() {
         assert_eq!(builds_after(&|| date.set("Sunday".into())), none, "{name}");
     }
 }
+
+#[test]
+#[serial]
+fn a_provider_in_an_item_stays_with_it_where_the_list_is_in_another_provider() {
+    for (outer_name, build_outer) in OUTER {
+        for (nested_name, nest) in calls() {
+            for later in [false, true] {
+                let what = format!(
+                    "{nested_name} in an overlay in an item of {outer_name}, later run: {later}"
+                );
+                let root = TestRoot::new();
+                let shown = RwSignal::new((!later).then_some(1));
+                let (outer, runs) = (RwSignal::new(0), Count::default());
+                let found = Found::default();
+                let item: Rc<dyn Fn(u32) -> AnyView> = {
+                    let (runs, found) = (runs.clone(), found.clone());
+                    Rc::new(move |n| {
+                        Scope::current().provide_context(Provided("item"));
+                        let own = RwSignal::new(n);
+                        let (runs, found) = (runs.clone(), found.clone());
+                        let overlay = Overlay::new().children(move || {
+                            let _ = outer.get();
+                            found.borrow_mut().push(Context::get::<Provided>());
+                            nest(runs.clone(), outer, own)
+                        });
+                        Stack::new().children(overlay).into_any()
+                    })
+                };
+                let view = Overlay::new().children(move || build_outer(shown, item.clone()));
+                let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                harness.settle().unwrap();
+                shown.set(Some(1));
+                harness.settle().unwrap();
+                for n in 1..3 {
+                    outer.set(n);
+                    harness.settle().unwrap_or_else(|e| panic!("{what}: {e}"));
+                }
+                assert!(found.borrow().len() >= 3, "{what}: {found:?}");
+                assert!(
+                    found.borrow().iter().all(|f| *f == Some(Provided("item"))),
+                    "{what}: {found:?}"
+                );
+                let before = (runs.get(), found.borrow().len());
+                shown.set(None);
+                harness.settle().unwrap_or_else(|e| panic!("{what}: {e}"));
+                outer.set(9);
+                harness.settle().unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert_eq!(
+                    (runs.get(), found.borrow().len()),
+                    before,
+                    "{what}: after its item is gone"
+                );
+            }
+        }
+    }
+}
