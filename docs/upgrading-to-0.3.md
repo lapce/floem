@@ -628,6 +628,8 @@ A signal and an effect belong to the UI thread: they are not `Send`. Send a valu
 | `create_signal_from_stream(initial, stream)` | `StreamSignal::with_initial(stream, initial)` |
 | `create_get_update(signal, get, update)` | `DerivedRwSignal::new(signal, get, update)`, with the same closures |
 
+Once a signal's scope is disposed, as when its window closes, nothing receives from its channel any more, and `send` returns an error. In 0.2 it went on succeeding. A worker that unwraps its `send` panics then, so let the error end its loop.
+
 ### Views of your own
 
 The passes a view had to write itself are gone, and what is left has fewer arguments. The docs of `floem::view` build a small view from start to end.
