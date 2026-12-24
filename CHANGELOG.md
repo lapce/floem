@@ -1,6 +1,8 @@
 # Changelog
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2026-12-24
+
+[What changed](https://github.com/lapce/floem/compare/v0.2.0...v0.3.0)
 
 [Upgrading an app from Floem 0.2 to 0.3](docs/upgrading-to-0.3.md) goes through what an app has to change, and lists every name that is gone or deprecated.
 
