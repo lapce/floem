@@ -2523,7 +2523,6 @@ mod tests {
         harness.advance_clock(Duration::from_secs(1));
         assert!(!waits(&harness), "a hidden view asks for frames");
         hidden.set(false);
-        harness.settle().unwrap();
         harness.advance_clock(Duration::from_secs(1));
         assert_eq!(id.child_translation().y, 200.0);
         assert!(!waits(&harness));
