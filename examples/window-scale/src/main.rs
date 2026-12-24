@@ -13,12 +13,12 @@ fn app_view() -> impl IntoView {
     let value_label =
         Label::new(move || format!("Value: {}", counter.get())).style(|s| s.padding(10.0));
 
-    let increment_button = "Increment".class(Button).action(move || {
+    let increment_button = "Increment".class(Button).on_click(move |_| {
         counter.update(|value| *value += 1);
     });
     let decrement_button = "Decrement"
         .class(Button)
-        .action(move || {
+        .on_click(move |_| {
             counter.update(|value| *value -= 1);
         })
         .style(|s| {
@@ -28,7 +28,7 @@ fn app_view() -> impl IntoView {
         });
     let reset_to_zero_button = "Reset to 0"
         .class(Button)
-        .action(move || {
+        .on_click(move |_| {
             println!("Reset counter pressed"); // will not fire if button is disabled
             counter.update(|value| *value = 0);
         })
@@ -45,19 +45,19 @@ fn app_view() -> impl IntoView {
 
     let zoom_in_button = "Zoom In"
         .class(Button)
-        .action(move || {
+        .on_click(move |_| {
             window_scale.update(|scale| *scale *= 1.2);
         })
         .style(|s| s.margin_top(10.0).margin_right(10.0));
     let zoom_out_button = "Zoom Out"
         .class(Button)
-        .action(move || {
+        .on_click(move |_| {
             window_scale.update(|scale| *scale /= 1.2);
         })
         .style(|s| s.margin_top(10.0).margin_right(10.0));
     let zoom_reset_button = "Zoom Reset"
         .class(Button)
-        .action(move || {
+        .on_click(move |_| {
             window_scale.set(1.0);
         })
         .style(move |s| {

@@ -23,11 +23,11 @@ use std::panic::Location;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::{self, ThreadId};
-use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 
 use crate::automation::AutomationError;
+use crate::platform::{Duration, Instant};
 
 /// How long a settle waits when the call names no bound.
 pub const DEFAULT_SETTLE_BOUND: Duration = Duration::from_secs(10);
@@ -238,7 +238,8 @@ fn wakes() -> u64 {
 fn wait_for_wake(seen: u64, deadline: Instant) {
     let mut wakes = WAKES.lock();
     while *wakes == seen {
-        if WOKEN.wait_until(&mut wakes, deadline).timed_out() {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if WOKEN.wait_for(&mut wakes, left).timed_out() {
             return;
         }
     }
@@ -389,7 +390,7 @@ mod tests {
         let id = crate::view::View::id(&view);
         let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 100.0);
         let result = harness.settle_within(Duration::from_secs(2));
-        let laid_out = id.get_layout().map(|layout| layout.size.width);
+        let laid_out = id.layout().map(|layout| layout.size.width);
         assert_eq!((result, laid_out), (Ok(()), Some(200.0)));
     }
 

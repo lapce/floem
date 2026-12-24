@@ -158,11 +158,11 @@ pub(crate) mod tests {
     #[allow(deprecated)]
     use crate::ext_event::update_signal_from_channel;
     use crate::headless::{HeadlessHarness, TestRoot};
-    use crate::platform::{Duration, Instant};
+    use crate::platform::Duration;
     use crate::prelude::*;
-    use crate::timer::{PendingTimer, Timer};
+    use crate::timer::Timer;
+    use crate::views::TextEditor;
     use crate::views::dropdown::Dropdown;
-    use crate::views::{List, TextEditor, VirtualList};
     use crate::window::MockWindow;
     use crate::window::Window;
     use crate::window::handle::{HeadlessConfig, WindowHandle};
@@ -513,20 +513,22 @@ pub(crate) mod tests {
     fn what_waits_for_a_closed_windows_frame_is_dropped() {
         let mut two = Two::open(|_, _, _| {});
         let (a, b) = (two.a, two.b);
-        // Asking for a frame leaves nothing here, since a headless window draws none.
-        for window in [a, b] {
-            let timer = PendingTimer {
-                timer: Timer::new(),
-                action: Box::new(|| panic!("a headless window has no frame")),
-                deadline: Instant::now(),
-                is_animation: true,
-                window_id: Some(window),
-            };
-            two.app.timers().insert(timer.timer, timer);
-        }
-        two.in_window(a, move || Window::from(b).close());
-        let waiting: Vec<_> = two.app.timers().values().map(|t| t.window_id).collect();
-        assert_eq!(waiting, [Some(a)]);
+        let ran = Rc::new(RefCell::new(Vec::new()));
+        let ask = |window| {
+            let ran = ran.clone();
+            move || {
+                Timer::next_frame(move || ran.borrow_mut().push(window));
+            }
+        };
+        let (ask_a, ask_b) = (ask(a), ask(b));
+        let b_root = two.app.window_mut(b).unwrap().id;
+        two.in_window(a, move || {
+            ask_a();
+            with_root(b_root, ask_b);
+            Window::from(b).close();
+        });
+        two.app.advance_clock(Duration::from_secs(1));
+        assert_eq!(*ran.borrow(), [a]);
     }
 
     /// Builds most kinds of view, with what an app does to them as it builds them.
@@ -538,19 +540,19 @@ pub(crate) mod tests {
             Tooltip::new(Label::new(move || text.get()), || Label::new("tip")),
             Button::new()
                 .children("press")
-                .action(move || shown.set(false))
+                .on_click(move |_| shown.set(false))
                 .style(|s| s.hover(|s| s.color(palette::css::RED)))
                 .animation(|a| a.duration(Duration::from_millis(5))),
             TextInput::new(text).placeholder("name"),
             TextEditor::new("fn main() {}\n"),
             Checkbox::new(move || shown.get()),
             Dropdown::new(|| 1, 0..3),
-            List::new((0..3).map(|i| Label::new(i.to_string()))),
-            VirtualList::full(
+            VirtualStack::full(
                 move || rows.get(),
                 |row| *row,
-                |_, row| Label::new(row.to_string()),
-            ),
+                |row| Label::new(row.to_string()),
+            )
+            .scroll_to_item(|| Some(1)),
             Scroll::new(Empty::new().style(|s| s.size(500.0, 500.0))).scroll_to(|| None),
             Stack::new().stateful_children(
                 move || shown.get(),

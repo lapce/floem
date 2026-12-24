@@ -16,7 +16,7 @@ use floem::headless::TestRoot;
 use floem::kurbo::{Point, Vec2};
 use floem::prelude::*;
 use floem::reactive::{Context, Effect, Scope};
-use floem::views::{DynamicContainer, Empty, Scroll, Stack, Svg};
+use floem::views::{Empty, Scroll, Stack, Svg};
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -26,19 +26,13 @@ const DURATION: Duration = Duration::from_millis(100);
 #[derive(Clone, Copy, Debug)]
 enum Call {
     ChildrenClosure,
-    DerivedChildren,
     StatefulChildren,
-    StatefulChild,
-    DerivedChild,
     DynamicContainer,
 }
 
-const EVERY_CALL: [Call; 6] = [
+const EVERY_CALL: [Call; 3] = [
     Call::ChildrenClosure,
-    Call::DerivedChildren,
     Call::StatefulChildren,
-    Call::StatefulChild,
-    Call::DerivedChild,
     Call::DynamicContainer,
 ];
 
@@ -82,24 +76,14 @@ fn parent(
         Call::ChildrenClosure => Stack::new()
             .children(move || recorded(&built, value.get(), &*make))
             .into_any(),
-        Call::DerivedChildren => Stack::new()
-            .derived_children(move || vec![recorded(&built, value.get(), &*make)])
-            .into_any(),
         Call::StatefulChildren => Stack::new()
             .stateful_children(
                 move || value.get(),
                 move |v| vec![recorded(&built, v, &*make)],
             )
             .into_any(),
-        Call::StatefulChild => Stack::new()
-            .stateful_child(move || value.get(), move |v| recorded(&built, v, &*make))
-            .into_any(),
-        Call::DerivedChild => Stack::new()
-            .derived_child(move || recorded(&built, value.get(), &*make))
-            .into_any(),
         Call::DynamicContainer => {
-            DynamicContainer::new(move || value.get(), move |v| recorded(&built, v, &*make))
-                .into_any()
+            dyn_container(move || value.get(), move |v| recorded(&built, v, &*make)).into_any()
         }
     };
     let id = view.id();
@@ -180,7 +164,7 @@ fn a_replaced_view_with_a_remove_animation_stays_until_the_animation_ends() {
             "{call:?}: the replaced view is still in the tree"
         );
         assert!(
-            leaving.get_layout_rect().height() > 0.0,
+            leaving.layout_rect_in_parent().height() > 0.0,
             "{call:?}: the replaced view is still laid out"
         );
         if built.was_built(1) {
@@ -236,7 +220,7 @@ fn a_new_view_plays_its_create_animation_when_a_rerun_attaches_it() {
         harness.advance_clock(DURATION / 2);
         harness.rebuild();
         assert_eq!(
-            built.id(0).get_layout_rect().width(),
+            built.id(0).layout_rect_in_parent().width(),
             100.0,
             "{call:?}: the first build plays no create animation"
         );
@@ -245,7 +229,7 @@ fn a_new_view_plays_its_create_animation_when_a_rerun_attaches_it() {
         harness.rebuild();
         harness.advance_clock(DURATION / 2);
         harness.rebuild();
-        let width = built.id(1).get_layout_rect().width();
+        let width = built.id(1).layout_rect_in_parent().width();
         assert!(
             (width - 50.0).abs() < 1.0,
             "{call:?}: the new view's create animation is half way, width {width}"
@@ -498,7 +482,7 @@ fn shape(parent_id: ViewId) -> Vec<(f64, f64, f64, f64)> {
         .children()
         .into_iter()
         .map(|c| {
-            let r = c.get_layout_rect();
+            let r = c.layout_rect_in_parent();
             (r.x0, r.y0, r.width(), r.height())
         })
         .collect()
@@ -583,7 +567,7 @@ fn a_view_that_waited_keeps_its_own_view_style() {
         let ys: Vec<f64> = column
             .children()
             .iter()
-            .map(|c| c.get_layout_rect().y0)
+            .map(|c| c.layout_rect_in_parent().y0)
             .collect();
         assert_eq!(ys, vec![0.0, 10.0], "{call:?}: the stack is still a column");
     }
@@ -619,11 +603,12 @@ fn a_descendant_of_a_new_view_plays_its_create_animation() {
             value.set(1);
             harness.rebuild();
             if old_leaves_slowly {
-                past_the_animations(&mut harness);
+                // One frame finds the old view's animation over, the next has the new view.
+                harness.advance_clock(DURATION + Duration::from_secs(1) / 30);
             }
             harness.advance_clock(DURATION / 2);
             harness.rebuild();
-            let width = inner.borrow()[&1].get_layout_rect().width();
+            let width = inner.borrow()[&1].layout_rect_in_parent().width();
             assert!(
                 (width - 50.0).abs() < 1.0,
                 "{call:?}, old view waited for: {old_leaves_slowly}: the descendant's create \
@@ -692,7 +677,7 @@ fn a_create_animation_that_loops_forever_is_not_started() {
         harness.rebuild();
         harness.advance_clock(DURATION / 2);
         harness.rebuild();
-        let width = built.id(1).get_layout_rect().width();
+        let width = built.id(1).layout_rect_in_parent().width();
         assert_eq!(
             width, 100.0,
             "{call:?}: the looping create animation is not started"
@@ -757,7 +742,7 @@ fn nested_views() -> (
             .add_cleanup_listener(Rc::new(move || cleaned.set(cleaned.get() + 1)));
         inner_in.borrow_mut().insert(v, child.view_id());
         Stack::new()
-            .child(child)
+            .children(child)
             .style(|s| s.size(100.0, 20.0))
             .into_any()
     };
@@ -1367,7 +1352,7 @@ fn other_requests_on_a_waiting_views_id_wait_with_it_and_act_once_it_goes_in() {
                 Request::RouteEvent => target.route_event(
                     Event::Window(WindowEvent::MaximizeChanged(true)),
                     RouteKind::Directed {
-                        target: target.get_element_id(),
+                        target: target.element_id(),
                         phases: Phases::TARGET,
                     },
                 ),

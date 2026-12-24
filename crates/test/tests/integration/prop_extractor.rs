@@ -79,7 +79,7 @@ impl View for ReadingView {
     }
 
     fn style_pass(&mut self, cx: &mut StyleCx<'_>) {
-        let target = self.id.get_element_id();
+        let target = self.id.element_id();
         let changed = match self.with {
             ReadWith::Read => self.style.read(cx),
             ReadWith::ReadFor => self.style.read_for(cx, target),

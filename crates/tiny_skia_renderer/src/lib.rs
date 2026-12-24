@@ -1,7 +1,6 @@
 mod recording;
 
 use anyhow::{Result, anyhow};
-use floem_renderer::Img;
 use floem_renderer::Renderer;
 use floem_renderer::text::{Glyph as ParleyGlyph, GlyphRunProps};
 use floem_renderer::tiny_skia::{
@@ -9,6 +8,7 @@ use floem_renderer::tiny_skia::{
     Path, PathBuilder, Pixmap, PixmapPaint, PremultipliedColorU8, RadialGradient, Shader,
     SpreadMode, Stroke, Transform,
 };
+use floem_renderer::{FinishedFrame, Img};
 use peniko::color::{self, ColorSpaceTag, DynamicColor, HueDirection, Srgb};
 use peniko::kurbo::{PathEl, Size};
 use peniko::{
@@ -1595,7 +1595,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
         self.recording.pop_clip();
     }
 
-    fn finish(&mut self) -> Option<peniko::ImageBrush> {
+    fn finish(&mut self, pre_present: impl FnOnce()) -> FinishedFrame {
         // Remove cache entries which were not accessed.
         sweep_image_caches(self.cache_color);
         sweep_glyph_cache(self.cache_color, Instant::now());
@@ -1608,7 +1608,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
         let Some((_, surface)) = self.surface.as_mut().filter(|_| !self.capture) else {
             let pixmap = &self.layers[0].pixmap;
             let data = pixmap.data().to_vec();
-            return Some(peniko::ImageBrush::new(ImageData {
+            return FinishedFrame::Captured(peniko::ImageBrush::new(ImageData {
                 data: Blob::new(Arc::new(data)),
                 format: peniko::ImageFormat::Rgba8,
                 alpha_type: ImageAlphaType::AlphaPremultiplied,
@@ -1639,6 +1639,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
             }
         };
 
+        pre_present();
         if let Some(copy_bounds) = copy_bounds.and_then(rect_to_int_rect) {
             let x0 = copy_bounds.x().max(0) as u32;
             let y0 = copy_bounds.y().max(0) as u32;
@@ -1683,7 +1684,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
 
         self.last_presented_bounds = current_bounds;
 
-        None
+        FinishedFrame::Presented
     }
 
     fn push_layer(

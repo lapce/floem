@@ -43,7 +43,7 @@ fn app_view() -> impl IntoView {
         .children((
             Button::new()
                 .children("Switch views")
-                .action(move || state.update(ViewSwitcher::toggle)),
+                .on_click(move |_| state.update(ViewSwitcher::toggle)),
             Stack::horizontal()
                 .children((
                     Stack::new()
@@ -80,7 +80,7 @@ fn view_two(view: RwSignal<ViewSwitcher>) -> impl IntoView {
             "Another view",
             Button::new()
                 .children("Switch back")
-                .action(move || view.set(ViewSwitcher::One)),
+                .on_click(move |_| view.set(ViewSwitcher::One)),
         ))
         .style(|s| {
             s.row_gap(10.0)

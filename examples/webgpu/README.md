@@ -45,7 +45,9 @@ Then, the canvas will have a fixed size and will not resize automatically based 
 
 ## Fonts
 
-This example comes with a selection of fonts in the `fonts` directory.
-For simplicity, these are embedded in the binary in this example.
-Without manually configuring fonts, cosmic-text won't find any fonts and will panic.
-At the time of this writing, the default fonts (precisely those in the `fonts` directory) are hardcoded in cosmic-text.
+A browser gives an app no access to the fonts of the system, so an app brings its own. Without one
+no text shows.
+
+This example embeds the fonts in the `fonts` directory. It registers each with
+`floem::text::FONT_CONTEXT`, and adds it to a generic family: text without a font family of its own
+is in the sans-serif one.

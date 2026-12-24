@@ -9,9 +9,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::rc::Rc;
+use std::time::Duration;
 
 use floem::ViewId;
-use floem::event::Event;
+use floem::event::{Event, ScrollDelta, ScrollPhase, ScrollSource};
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::kurbo::{Point, Rect};
 use floem::peniko::Color;
@@ -24,6 +25,9 @@ use floem::ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, M
 pub const WINDOW: (f64, f64) = (1200.0, 800.0);
 
 const ROW_HEIGHT: f64 = 32.0;
+
+/// A frame of a headless window.
+const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
@@ -146,7 +150,7 @@ impl Dashboard {
 
         let nav_button = |name: &'static str, to: Page| {
             Label::new(name)
-                .action(move || page.set(to))
+                .on_click(move |_| page.set(to))
                 .style(move |s| {
                     s.padding(8.0)
                         .width_full()
@@ -179,12 +183,12 @@ impl Dashboard {
                 "Amount down"
             }
         })
-        .action(move || ascending.update(|a| *a = !*a))
+        .on_click(move |_| ascending.update(|a| *a = !*a))
         .style(|s| s.padding(6.0).hover(|s| s.background(css::LIGHT_GRAY)));
         let sort_button_id = sort_button.view_id();
         let filter_button = |name: &'static str, to: Filter| {
             Label::new(name)
-                .action(move || filter.set(to))
+                .on_click(move |_| filter.set(to))
                 .style(move |s| {
                     s.padding(6.0)
                         .apply_if(filter.get() == to, |s| s.background(css::LIGHT_BLUE))
@@ -202,7 +206,7 @@ impl Dashboard {
         ];
         let [all, open, done] = filters;
         let menu_button = Label::new("Menu")
-            .action(move || menu_open.update(|o| *o = !*o))
+            .on_click(move |_| menu_open.update(|o| *o = !*o))
             .style(|s| s.padding(6.0));
         let menu_button_id = menu_button.view_id();
         let menu = Stack::new()
@@ -292,7 +296,7 @@ impl Dashboard {
             .style(|s| s.flex_col().width_full());
         let list_id = list.view_id();
         let orders_page = Scroll::new(list).style(move |s| {
-            s.flex_grow(1.0_f32)
+            s.flex_grow(1.0)
                 .width_full()
                 .apply_if(page.get() != Page::Orders, |s| s.hide())
         });
@@ -306,14 +310,14 @@ impl Dashboard {
                 .style(|s| s.flex_col().width(600.0)),
         )
         .style(move |s| {
-            s.flex_grow(1.0_f32)
+            s.flex_grow(1.0)
                 .apply_if(page.get() != Page::Messages, |s| s.hide())
         });
         let messages_id = messages.view_id();
 
         let main = Stack::new()
             .children((topbar, overview, orders_page, messages))
-            .style(|s| s.flex_col().flex_grow(1.0_f32).height_full());
+            .style(|s| s.flex_col().flex_grow(1.0).height_full());
         let view = Stack::new()
             .children((sidebar, main))
             .style(|s| s.size_full());
@@ -360,20 +364,20 @@ impl Dashboard {
     }
 
     fn click_view(&mut self, id: ViewId) {
-        let at = id.get_visual_rect().center();
+        let at = id.visual_rect().center();
         self.harness.click(at.x, at.y);
         self.harness.rebuild();
     }
 
     pub fn hover_row(&mut self) {
         let first = self.shown_order_ids()[2];
-        let at = self.row(first).row.get_visual_rect().center();
+        let at = self.row(first).row.visual_rect().center();
         self.harness.pointer_move(at.x, at.y);
         self.harness.rebuild();
     }
 
     pub fn hover_nav(&mut self) {
-        let at = self.nav[2].get_visual_rect().center();
+        let at = self.nav[2].visual_rect().center();
         self.harness.pointer_move(at.x, at.y);
         self.harness.rebuild();
     }
@@ -431,8 +435,23 @@ impl Dashboard {
         self.harness.rebuild();
     }
 
+    /// Turns the wheel and lets the first frame of its glide pass, so that the next one,
+    /// [`Self::glide_frame`], moves the list about as far as [`Self::scroll`] does.
+    pub fn begin_glide(&mut self) {
+        let at = self.list.visual_rect().center();
+        let lines = ScrollDelta::LineDelta(0.0, -9.5);
+        let (phase, source) = (ScrollPhase::Moved, ScrollSource::Wheel);
+        let y = at.y.min(WINDOW.1 / 2.0);
+        self.harness.wheel(at.x, y, lines, phase, source);
+        self.harness.advance_clock(Duration::from_nanos(1));
+    }
+
+    pub fn glide_frame(&mut self) {
+        self.harness.advance_clock(FRAME);
+    }
+
     pub fn scroll(&mut self) {
-        let at = self.list.get_visual_rect().center();
+        let at = self.list.visual_rect().center();
         self.harness
             .scroll_down(at.x, at.y.min(WINDOW.1 / 2.0), ROW_HEIGHT * 3.0);
         self.harness.rebuild();
@@ -560,7 +579,7 @@ impl Positioning {
                     .height(24.0)
                     .width_full()
                     .background(css::LIGHT_STEEL_BLUE)
-                    .flex_shrink(0.0_f32)
+                    .flex_shrink(0.0)
             });
             headers.push(header.view_id());
             let mut items: Vec<Box<dyn View>> = vec![header.into_any()];
@@ -588,7 +607,7 @@ impl Positioning {
                 let row = Stack::new().children((wrapper,)).style(|s| {
                     s.height(ROW_HEIGHT)
                         .width_full()
-                        .flex_shrink(0.0_f32)
+                        .flex_shrink(0.0)
                         .items_center()
                 });
                 rows_ids.push(row.view_id());
@@ -597,7 +616,7 @@ impl Positioning {
             sections.push(
                 Stack::new()
                     .children(items)
-                    .style(|s| s.flex_col().width_full().flex_shrink(0.0_f32))
+                    .style(|s| s.flex_col().width_full().flex_shrink(0.0))
                     .into_any(),
             );
         }
@@ -636,7 +655,7 @@ impl Positioning {
     }
 
     pub fn scroll(&mut self) {
-        let at = self.scroll.get_visual_rect().center();
+        let at = self.scroll.visual_rect().center();
         self.harness.scroll_down(at.x, at.y, ROW_HEIGHT * 3.0);
         self.harness.rebuild();
     }
@@ -660,7 +679,7 @@ pub fn describe_views(root: ViewId, harness: &HeadlessHarness, out: &mut String)
     }
     let mut stack = vec![(root, 0usize)];
     while let Some((id, depth)) = stack.pop() {
-        let style = harness.get_computed_style(id);
+        let style = harness.computed_style(id);
         let colour =
             |c: Option<Color>| c.map(|c| format!("{:?}", c.to_rgba8())).unwrap_or_default();
         let background = match style.get(Background) {
@@ -672,8 +691,8 @@ pub fn describe_views(root: ViewId, harness: &HeadlessHarness, out: &mut String)
             out,
             "{:depth$}{} {} | {} | {} | {}",
             "",
-            rect(id.get_layout_rect()),
-            rect(id.get_visual_rect_no_clip()),
+            rect(id.layout_rect_in_parent()),
+            rect(id.visual_rect_no_clip()),
             background,
             colour(style.get(TextColor)),
             style.get(FontSize),
@@ -743,5 +762,5 @@ pub fn fingerprint(rows: usize) -> (u64, usize) {
 
 /// The window position of a view's top-left corner.
 pub fn origin(id: ViewId) -> Point {
-    id.get_visual_rect_no_clip().origin()
+    id.visual_rect_no_clip().origin()
 }

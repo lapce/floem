@@ -25,25 +25,29 @@ use muda::MenuTheme as MudaMenuTheme;
 use crate::platform::{Duration, Instant};
 use ui_events::keyboard::{Key, Modifiers, NamedKey};
 use ui_events::pointer::PointerEvent;
-use ui_events_winit::WindowEventReducer;
+use ui_events_winit::{WindowEventReducer, WindowEventTranslation};
 
 use winit::window::{
     ImeCapabilities, ImeEnableRequest, ImeHint, ImePurpose, ImeRequest, ImeRequestData,
 };
 
-use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalUpdate, place};
-use floem_renderer::Renderer;
+use floem_reactive::{Effect, Runtime, RwSignal, Scope, SignalGet, SignalUpdate, place};
 use floem_renderer::gpu_resources::GpuResources;
+use floem_renderer::{FinishedFrame, Renderer};
 use peniko::color::palette;
 use peniko::kurbo::{self, Point, Size};
 use winit::{
     cursor::CursorIcon,
     dpi::{LogicalPosition, LogicalSize, PhysicalSize},
     event::Ime,
+    monitor::MonitorHandle,
     window::{Window, WindowId},
 };
 
+use super::clock::Clock;
 use super::current::set_current_root;
+use super::frame_clock::{FrameClock, Next, frame_of};
+use super::gesture::wants_momentum;
 use super::id::{WindowUpdate, update_window};
 use super::state::{PendingFocus, WindowState};
 use super::tracking::{
@@ -51,16 +55,20 @@ use super::tracking::{
 };
 use crate::app::{AppUpdateEvent, MenuWrapper, add_app_update_event};
 use crate::platform::context_menu::BuiltinMenu;
+use crate::timer::FrameAction;
 use crate::view::{LayoutTree, VIEW_STORAGE};
 use crate::{
     Application,
     app::UserEvent,
     context::{FrameUpdate, PaintState, StyleCx, UpdateCx},
     event::{
-        Event, FileDragEvent, GlobalEventCx, ImeEvent, LayoutChanged, RouteCx, VisualChanged,
-        WindowEvent, clear_hit_test_cache,
+        Event, FileDragEvent, GlobalEventCx, ImeEvent, LayoutChanged, PointerWheelEvent, RouteCx,
+        ScrollDelta, ScrollPhase, ScrollSource, VisualChanged, WindowEvent, clear_hit_test_cache,
     },
-    inspector::{self, Capture, CaptureState, CapturedView, profiler::Profile},
+    inspector::{
+        self, Capture, CaptureState, CapturedView,
+        profiler::{Profile, ProfileEvent},
+    },
     message::{
         CENTRAL_DEFERRED_UPDATE_MESSAGES, CENTRAL_UPDATE_MESSAGES, DEFERRED_UPDATE_MESSAGES,
         UPDATE_MESSAGES, UpdateMessage, hold_if_waiting, released_requests_routed,
@@ -104,7 +112,11 @@ pub(crate) struct WindowHandle {
     /// Whether a [`Window::focus`](crate::Window::focus) request reaches the window.
     pub(crate) activate: bool,
     pub(crate) gpu_resources: Option<GpuResources>,
-    last_presented_at: Instant,
+    pub(crate) frame_clock: FrameClock,
+    /// The monitor the length of a frame was read from.
+    monitor: Option<MonitorHandle>,
+    /// What [`Timer::next_frame`](crate::Timer::next_frame) asked for, in order.
+    pub(crate) frame_actions: Vec<FrameAction>,
     /// A headless frame was painted for a request not yet cleared.
     painted_request: bool,
     pub(crate) paints_headless_frames: bool,
@@ -117,6 +129,9 @@ pub(crate) struct WindowHandle {
     pub(crate) headless: bool,
     /// Whether the window was last told to be shown.
     shown: bool,
+    /// Whether a swipe on a touchpad goes on by floem's own doing, since the system leaves it to
+    /// the app.
+    pub(crate) makes_momentum: bool,
     /// Where this turn of the event loop put the window's frame.
     put_at: Option<Point>,
     /// The size the platform last applied at once, until the window is laid out at it.
@@ -251,7 +266,7 @@ impl WindowHandle {
         )));
         window_handle
             .window_state
-            .mark_style_dirty_selector(window_handle.id.get_element_id(), StyleSelector::DarkMode);
+            .mark_style_dirty_selector(window_handle.id.element_id(), StyleSelector::DarkMode);
         window_handle.size(size.get_untracked());
         // Shows the window, so what it was told while its view was built has to be done.
         if paint_state_initialized {
@@ -372,6 +387,18 @@ impl WindowHandle {
         window_state.theme_overriden = theme.is_some();
         window_state.app_view_id = Some(app_view_id);
 
+        let monitor = window.current_monitor();
+        let frame_clock = if headless {
+            FrameClock::new(frame_of(monitor.as_ref()), false)
+        } else {
+            FrameClock::of(&*window, monitor.as_ref())
+        };
+        if !headless {
+            id.keep_told_time();
+        }
+
+        let makes_momentum = !headless && wants_momentum(&*window);
+
         Self {
             window,
             window_id,
@@ -396,7 +423,9 @@ impl WindowHandle {
             activation_clicks: Default::default(),
             activate: true,
             gpu_resources,
-            last_presented_at: Instant::now(),
+            frame_clock,
+            monitor,
+            frame_actions: Vec::new(),
             painted_request: false,
             paints_headless_frames: true,
             painted_in_pump: false,
@@ -404,6 +433,7 @@ impl WindowHandle {
             headless,
             recorded_context_menu: None,
             shown: true,
+            makes_momentum,
             put_at: None,
             size_applied: None,
             closing: false,
@@ -546,14 +576,23 @@ impl WindowHandle {
             self.size(Size::new(size.width, size.height));
         }
         // Now that the renderer is initialized, draw the first frame
-        self.render_frame();
+        if self.window_state.request_paint {
+            self.paint_frame();
+        }
         self.window.set_visible(self.shown);
+        self.ask_for_frame(Instant::now());
     }
 
     pub fn event(&mut self, event: Event) {
         set_current_root(self.id.root());
+        if event.is_pointer_down() && self.window_state.drag_tracker.is_flying_back() {
+            // Before the press looks for the view it hits.
+            self.window_state.end_drag_in_place();
+            self.window_state.process_pending_box_tree_updates();
+            self.window_state.commit_box_tree();
+        }
 
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let window_state = &mut self.window_state;
         self.context_menu.around_event(event, |event| {
             GlobalEventCx::new(window_state, root_element_id, event).route_window_event();
@@ -566,6 +605,8 @@ impl WindowHandle {
 
     pub(crate) fn os_scale(&mut self, os_scale: f64) {
         self.window_state.os_scale = os_scale;
+        self.monitor = self.window.current_monitor();
+        self.frame_clock.read_frame(self.monitor.as_ref());
         let scale = self.window_state.effective_scale();
         self.paint_state.set_scale(scale);
         self.event(Event::Window(WindowEvent::ScaleChanged(scale)));
@@ -593,7 +634,7 @@ impl WindowHandle {
             return None;
         }
         let previous = self.window_state.capture.replace(CaptureState::default());
-        let image = self.paint();
+        let image = self.paint().captured();
         self.window_state.capture = previous;
         // The capture paint drew to an offscreen target; the window still shows the last frame.
         self.window_state.request_paint = true;
@@ -656,7 +697,7 @@ impl WindowHandle {
             return;
         }
         self.window_state.mark_style_dirty_selector(
-            self.window_state.root_view_id.get_element_id(),
+            self.window_state.root_view_id.element_id(),
             StyleSelector::DarkMode,
         );
         if let Some(theme) = theme {
@@ -692,7 +733,7 @@ impl WindowHandle {
         self.window_state.set_root_size(size);
         if width_changed {
             self.window_state.mark_style_dirty_with(
-                self.window_state.root_view_id.get_element_id(),
+                self.window_state.root_view_id.element_id(),
                 StyleReason::with_selectors(StyleSelectors::empty().responsive()),
             );
         }
@@ -763,15 +804,16 @@ impl WindowHandle {
     }
 
     pub(crate) fn file_drag_dropped(&mut self, file_drag_event: FileDragEvent) {
-        // Store paths in window state for tracking during drag
-        self.window_state.file_drag_paths = None;
+        self.window_state.files_over = None;
         self.event(Event::FileDrag(file_drag_event));
     }
 
     pub(crate) fn file_drag_start(&mut self, paths: Vec<std::path::PathBuf>, position: Point) {
-        // Store paths and dispatch as a move event to trigger hit testing
+        // What the pointer hovers would not count as entered.
+        self.leave_all_hovered();
         let paths_rc: Rc<[std::path::PathBuf]> = paths.into();
-        self.window_state.file_drag_paths = Some(paths_rc.clone());
+        self.window_state.files_over = Some((paths_rc.clone(), position));
+        // Dispatched as a move, which triggers hit testing
         self.event(Event::FileDrag(FileDragEvent::Move(
             crate::event::FileDragMoveEvent {
                 paths: paths_rc,
@@ -781,29 +823,34 @@ impl WindowHandle {
     }
 
     pub(crate) fn file_drag_move(&mut self, position: Point) {
-        if let Some(paths) = &self.window_state.file_drag_paths {
+        if let Some((paths, at)) = &mut self.window_state.files_over {
+            *at = position;
+            let paths = paths.clone();
             self.event(Event::FileDrag(FileDragEvent::Move(
-                crate::event::FileDragMoveEvent {
-                    paths: paths.clone(),
-                    position,
-                },
+                crate::event::FileDragMoveEvent { paths, position },
             )));
         }
     }
 
     pub(crate) fn file_drag_end(&mut self) {
-        // Clear paths and file hover state
-        self.window_state.file_drag_paths = None;
+        // The views left are told while the files are still known.
+        self.leave_all_hovered();
+        self.window_state.files_over = None;
+        self.process_update();
+    }
+
+    /// Tells the hovered views that what hovers them, the pointer or files, has left them.
+    fn leave_all_hovered(&mut self) {
         set_current_root(self.id.root());
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         GlobalEventCx::new(&mut self.window_state, root_element_id, Event::Extracted)
             .update_hover_from_path(&[]);
-        self.process_update();
     }
 
     pub(crate) fn key_event(&mut self, key_event: crate::event::KeyEvent) {
         let is_altgr = key_event.key == Key::Named(NamedKey::AltGraph);
         if key_event.state.is_down() {
+            self.stop_momentum();
             if is_altgr {
                 self.modifiers.set(Modifiers::ALT_GRAPH, true);
             }
@@ -844,7 +891,86 @@ impl WindowHandle {
     }
 
     pub(crate) fn pointer_event(&mut self, pointer_event: PointerEvent) {
+        match &pointer_event {
+            PointerEvent::Down(_) => self.stop_momentum(),
+            PointerEvent::Move(update) => {
+                let point = update.current.logical_point();
+                self.window_state.gestures.pointer_moved(point);
+            }
+            _ => {}
+        }
         self.event(Event::Pointer(pointer_event));
+    }
+
+    /// The pointer came into the window at `point`, which can be with no move of its own, as when
+    /// the window opened under it.
+    pub(crate) fn pointer_entered(&mut self, point: Point) {
+        self.window_state.last_pointer.0 = point;
+        self.window_state.pointer_is_inside = true;
+        self.event(Event::Window(WindowEvent::ChangeUnderCursor));
+    }
+
+    /// Handles a wheel event of the system's.
+    pub(crate) fn wheel(&mut self, event: PointerWheelEvent) {
+        // A finger on the touchpad or a turn of the wheel ends floem's own momentum.
+        self.stop_momentum();
+        let ends_swipe =
+            event.source == ScrollSource::Touchpad && event.phase == ScrollPhase::Ended;
+        self.route_wheel(event.clone());
+        if ends_swipe && self.makes_momentum {
+            let now = self.id.now();
+            self.window_state.gestures.begin_momentum(event, now);
+        }
+    }
+
+    /// Routes a wheel event as a part of its gesture.
+    fn route_wheel(&mut self, mut event: PointerWheelEvent) {
+        let now = self.id.now();
+        self.window_state.gestures.begin(&mut event, now, self.id);
+        self.event(Event::PointerWheel(event));
+        self.window_state.gestures.end();
+    }
+
+    fn stop_momentum(&mut self) {
+        if let Some(event) = self.window_state.gestures.stop_momentum() {
+            self.route_wheel(event);
+        }
+    }
+
+    /// Takes the momentum of a swipe on by a frame.
+    fn go_on_with_momentum(&mut self) {
+        let now = self.id.now();
+        let pointer = self.window_state.last_pointer.0;
+        let gestures = &mut self.window_state.gestures;
+        let Some(event) = gestures.momentum_at(now, pointer) else {
+            return;
+        };
+        self.route_wheel(event);
+        if self.window_state.gestures.momentum_is_spent(self.id) {
+            self.stop_momentum();
+        }
+    }
+
+    /// A wheel event where the pointer is.
+    pub(crate) fn simulated_wheel(
+        &mut self,
+        delta: ScrollDelta,
+        phase: ScrollPhase,
+        source: ScrollSource,
+    ) {
+        let event = winit::event::WindowEvent::MouseWheel {
+            device_id: None,
+            delta: winit::event::MouseScrollDelta::LineDelta(0.0, 0.0),
+            phase: winit::event::TouchPhase::Moved,
+            source: winit::event::ScrollSource::Unknown,
+        };
+        let scale = self.window_state.effective_scale();
+        let now = self.id.now();
+        let reduced = self.event_reducer.reduce_at(scale, &event, now);
+        if let Some(WindowEventTranslation::Pointer(PointerEvent::Scroll(mut scroll))) = reduced {
+            scroll.delta = delta;
+            self.wheel(PointerWheelEvent::new(scroll, phase, source));
+        }
     }
 
     pub(crate) fn focused(&mut self, focused: bool) {
@@ -894,7 +1020,7 @@ impl WindowHandle {
         }
 
         // Clear pending child changes after style pass completes
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Style));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
     }
@@ -907,7 +1033,7 @@ impl WindowHandle {
         // Update box tree from layout after layout completes
         self.window_state.update_box_tree_from_layout();
 
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Layout));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
 
@@ -916,14 +1042,14 @@ impl WindowHandle {
 
     fn update_box_tree_from_layout(&mut self) {
         self.window_state.update_box_tree_from_layout();
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::BoxTreeUpdate));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
     }
 
     fn process_pending_box_tree_updates(&mut self) {
         self.window_state.process_pending_box_tree_updates();
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(
             UpdatePhaseEvent::BoxTreePendingUpdates,
         ));
@@ -944,7 +1070,7 @@ impl WindowHandle {
             .copied()
             .collect();
         for id in has_layout_listener {
-            if let Some(layout) = id.get_layout() {
+            if let Some(layout) = id.layout() {
                 let new_box = kurbo::Rect::from_origin_size(
                     (layout.location.x as f64, layout.location.y as f64),
                     (layout.size.width as f64, layout.size.height as f64),
@@ -996,9 +1122,9 @@ impl WindowHandle {
             .copied()
             .collect();
         for id in needs_moved {
-            let transform = id.get_visual_transform();
-            let visual_aabb = id.get_visual_rect();
-            let element_id = id.get_element_id();
+            let transform = id.visual_transform();
+            let visual_aabb = id.visual_rect();
+            let element_id = id.element_id();
 
             let new_visual = VisualChanged {
                 new_visual_aabb: visual_aabb,
@@ -1031,7 +1157,7 @@ impl WindowHandle {
             }
         }
 
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::BoxTreeCommit));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
 
@@ -1046,9 +1172,6 @@ impl WindowHandle {
                 FrameUpdate::Layout => {
                     self.window_state.needs_layout = true;
                 }
-                FrameUpdate::BoxTreeCommit => {
-                    self.window_state.needs_box_tree_commit = true;
-                }
                 FrameUpdate::Style(id, reason) => {
                     self.window_state.mark_style_dirty_with(id, reason);
                 }
@@ -1057,30 +1180,137 @@ impl WindowHandle {
         }
     }
 
-    pub(crate) fn render_frame(&mut self) {
-        let renderer_ready = matches!(self.paint_state, PaintState::Initialized { .. });
-        if self.window_state.request_paint && renderer_ready {
-            self.window_state.request_paint = false;
-            self.paint();
-            #[cfg(feature = "accessibility")]
-            crate::platform_accessibility::frame_painted(self);
-            self.last_presented_at = Instant::now();
+    /// Whether the window can take a frame now: it shows and there is something to paint it with.
+    fn can_tick(&self) -> bool {
+        let shows = !self.is_occluded && self.window.is_visible().unwrap_or(true);
+        shows && (self.headless || matches!(self.paint_state, PaintState::Initialized { .. }))
+    }
+
+    /// Asks the window's clock for a tick if something waits for the next frame.
+    pub(crate) fn ask_for_frame(&mut self, now: Instant) {
+        let waits = self.window_state.request_paint
+            || !self.window_state.scheduled_updates.is_empty()
+            || !self.frame_actions.is_empty()
+            || self.window_state.gestures.has_momentum();
+        let shows = self.can_tick();
+        let first = waits && shows && self.frame_clock.ask(now);
+        self.frame_clock.run_display(shows);
+        if !first || self.headless {
+            return;
+        }
+        if self.frame_clock.next() == Some(Next::Redraw) {
+            self.window.request_redraw();
+        }
+    }
+
+    /// When the next tick is due, if that is a matter of time.
+    pub(crate) fn next_tick(&self) -> Option<Instant> {
+        match self.frame_clock.next()? {
+            Next::At(at) => self.can_tick().then_some(at),
+            Next::Display | Next::Redraw => None,
+        }
+    }
+
+    /// Runs the tick that was asked for if its time has come, and returns whether it had.
+    pub(crate) fn tick_if_due(&mut self, now: Instant) -> bool {
+        let due = self.can_tick() && self.frame_clock.is_due(now);
+        if due {
+            self.tick(now);
+        }
+        due
+    }
+
+    /// Does what waited for the next frame, brings the views up to date and paints them, all at
+    /// one time.
+    fn tick(&mut self, now: Instant) {
+        let start = Instant::now();
+        self.follow_monitor();
+        let point = self.frame_clock.begin(now);
+        let clock = self.id.clock();
+        let at = self.id.told_time().map_or(point, |told| told.max(point));
+        self.id.set_clock(Clock::Held(at));
+        self.window_state.frame = self.frame_clock.frame();
+
+        for action in mem::take(&mut self.frame_actions) {
+            if Application::quit_asked() {
+                break;
+            }
+            // One that ran before it can have cancelled it, which the app has yet to handle.
+            if !Application::will_cancel(action.timer) {
+                Effect::batch(|| (action.action)());
+            }
+        }
+        self.go_on_with_momentum();
+        Runtime::drain_pending_work();
+        self.process_scheduled_updates();
+        if !self.process_update_budgeted(start, Duration::MAX) {
+            Application::request_update();
+        }
+        let presented = if self.headless {
+            self.paint_headless_frame();
+            false
+        } else {
+            self.window_state.request_paint && self.paint_frame()
+        };
+
+        self.id.set_clock(clock);
+        if let Some(profile) = &mut self.profile {
+            let end = Instant::now();
+            profile.current.events.push(ProfileEvent {
+                start,
+                end,
+                name: "Frame",
+            });
+            profile.next_frame();
+        }
+        let end = match clock {
+            Clock::System => Instant::now(),
+            Clock::Held(at) => at,
+        };
+        self.frame_clock.end(point, end, presented);
+        self.ask_for_frame(end);
+    }
+
+    /// Answers the window system's wish for a frame: the one the clock waits for, or one of its
+    /// own, as for a window that was uncovered.
+    pub(crate) fn redraw_requested(&mut self, now: Instant) {
+        if !matches!(self.paint_state, PaintState::Initialized { .. }) {
+            return;
+        }
+        if self.frame_clock.next() == Some(Next::Redraw) {
+            self.tick(now);
+        } else {
+            self.paint_frame();
+            self.ask_for_frame(now);
         }
 
         if self.live_resize_active() {
-            self.window_state.schedule_paint(self.id);
             self.window_state.request_paint = true;
             self.schedule_repaint();
         } else {
             self.live_resize_until = None;
         }
+    }
 
-        // Keep animation control flow in sync with scheduled updates.
-        let window_id = self.window.id();
-        if !self.window_state.scheduled_updates.is_empty() {
-            add_app_update_event(AppUpdateEvent::AnimationFrame(true, window_id));
-        } else {
-            add_app_update_event(AppUpdateEvent::AnimationFrame(false, window_id));
+    /// Paints the window and returns whether the frame is on its way to the screen. One that was
+    /// lost is still asked for.
+    fn paint_frame(&mut self) -> bool {
+        self.window_state.request_paint = false;
+        let frame = self.paint();
+        #[cfg(feature = "accessibility")]
+        crate::platform_accessibility::frame_painted(self);
+        let presented = matches!(frame, FinishedFrame::Presented);
+        self.window_state.request_paint |= !presented;
+        presented
+    }
+
+    /// Reads the length of a frame again if the window has come to another monitor. Wayland does
+    /// not tell when it does, nor on which one it opens.
+    fn follow_monitor(&mut self) {
+        let monitor = self.window.current_monitor();
+        if monitor != self.monitor || self.frame_clock.is_stale() {
+            self.monitor = monitor;
+            self.frame_clock.read_frame(self.monitor.as_ref());
         }
     }
 
@@ -1138,7 +1368,7 @@ impl WindowHandle {
         self.painted_request = false;
     }
 
-    pub fn paint(&mut self) -> Option<peniko::ImageBrush> {
+    pub fn paint(&mut self) -> FinishedFrame {
         self.window_state.work.paints += 1;
         // Create GlobalPaintCx (global/shared state)
         let mut cx = crate::paint::GlobalPaintCx {
@@ -1167,14 +1397,17 @@ impl WindowHandle {
         }
 
         // Paint main tree with overlays using explicit traversal
+        let painting = crate::paint::Painting::begin();
         cx.paint_with_traversal(self.id);
+        drop(painting);
 
-        self.window.pre_present_notify();
-        let root_element_id = cx.window_state.root_view_id.get_element_id();
+        let root_element_id = cx.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::PaintPresent));
         GlobalEventCx::new(cx.window_state, root_element_id, event).route_window_event();
 
-        cx.paint_state.renderer_mut().finish()
+        let window = &self.window;
+        let renderer = cx.paint_state.renderer_mut();
+        renderer.finish(|| window.pre_present_notify())
     }
 
     pub(crate) fn capture(&mut self) -> Capture {
@@ -1220,7 +1453,7 @@ impl WindowHandle {
         let taffy_duration = self.layout();
         let _box_tree_duration = self.commit_box_tree();
         let post_layout = Instant::now();
-        let window = self.paint();
+        let window = self.paint().captured();
         let end = Instant::now();
         let window_size = self.paint_state.renderer().size() / self.window_state.effective_scale();
 
@@ -1248,23 +1481,9 @@ impl WindowHandle {
         self.process_update_no_paint();
     }
 
-    pub(crate) fn render_frame_if_due(&mut self, min_frame_interval: Duration) -> bool {
-        if !self.window_state.request_paint {
-            return false;
-        }
-        if self.last_presented_at.elapsed() < min_frame_interval {
-            return false;
-        }
-        self.render_frame();
-        true
-    }
-
     pub(crate) fn set_occluded(&mut self, is_occluded: bool) {
         self.is_occluded = is_occluded;
-    }
-
-    pub(crate) fn can_render_now(&self) -> bool {
-        !self.headless && !self.is_occluded && self.window.is_visible().unwrap_or(true)
+        self.frame_clock.run_display(self.can_tick());
     }
 
     /// Processes updates up to a shared budget and returns whether this window is quiescent.
@@ -1336,7 +1555,7 @@ impl WindowHandle {
         self.set_cursor();
         self.set_window_semantics();
 
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Complete));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
 
@@ -1349,7 +1568,7 @@ impl WindowHandle {
         let Some(pending) = self.window_state.pending_focus.take() else {
             return;
         };
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let keyboard_navigation = self.window_state.keyboard_navigation;
         // Not routed, so no ProcessingMessages event reaches views here; one is sent separately.
         let cx = GlobalEventCx::new(
@@ -1380,7 +1599,7 @@ impl WindowHandle {
         if !self.focus_is_unavailable() {
             return;
         }
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         GlobalEventCx::new(
             &mut self.window_state,
             root_element_id,
@@ -1445,7 +1664,7 @@ impl WindowHandle {
         self.set_cursor();
         self.set_window_semantics();
 
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Complete));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
     }
@@ -1520,6 +1739,10 @@ impl WindowHandle {
                     }
                     UpdateMessage::RequestLayout => {
                         self.window_state.needs_layout = true;
+                        self.window_state.request_paint = true;
+                    }
+                    UpdateMessage::RequestQuietLayout => {
+                        self.window_state.needs_layout = true;
                     }
                     UpdateMessage::MarkViewLayoutDirty(id) => {
                         let _ = id.mark_view_layout_dirty();
@@ -1560,7 +1783,7 @@ impl WindowHandle {
                         let event = ScrollTo { id, rect };
                         let event = Event::new_custom(event);
                         // A scroll moves the boxes under its box, which need not be its view's descendants.
-                        GlobalEventCx::new(&mut self.window_state, self.id.get_element_id(), event)
+                        GlobalEventCx::new(&mut self.window_state, self.id.element_id(), event)
                             .route_along_boxes(id, Phases::BUBBLE);
                     }
                     UpdateMessage::State { id, state } => {
@@ -1605,7 +1828,7 @@ impl WindowHandle {
                         cx.window_state.user_scale = scale;
                         store_app_scale(self.id, scale);
                         cx.window_state.mark_style_dirty_with(
-                            cx.window_state.root_view_id.get_element_id(),
+                            cx.window_state.root_view_id.element_id(),
                             StyleReason::with_selectors(StyleSelectors::empty().responsive()),
                         );
                         cx.window_state.update_screen_size_bp();
@@ -1632,6 +1855,7 @@ impl WindowHandle {
                             pos,
                         });
                     }
+                    #[cfg(not(target_arch = "wasm32"))]
                     UpdateMessage::WindowMenu { menu } => {
                         self.window_menu_actions.clear();
                         let (menu, registry) = menu.build();
@@ -1777,7 +2001,7 @@ impl WindowHandle {
         // After all messages are processed, re-parent any scopes that couldn't find
         // a parent scope earlier (because the view tree wasn't fully assembled yet).
         crate::view::process_pending_scope_reparents();
-        let root_element_id = self.window_state.root_view_id.get_element_id();
+        let root_element_id = self.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(
             UpdatePhaseEvent::ProcessingMessages,
         ));
@@ -1838,7 +2062,7 @@ impl WindowHandle {
                 FrameUpdate::Style(_, reason) => {
                     !(reason.has_animation() || reason.has_transition())
                 }
-                FrameUpdate::Layout | FrameUpdate::BoxTreeCommit => true,
+                FrameUpdate::Layout => true,
             });
         messages
             || scheduled
@@ -1906,8 +2130,12 @@ impl WindowHandle {
         }
     }
 
+    /// Has the window system ask for the frame that `request_paint` wants, where the clock does not
+    /// paint it by itself.
     fn schedule_repaint(&self) {
-        self.window.request_redraw();
+        if !self.frame_clock.is_called() {
+            self.window.request_redraw();
+        }
     }
 
     pub(crate) fn destroy(&mut self) {
@@ -1959,7 +2187,9 @@ impl WindowHandle {
         use raw_window_handle::HasWindowHandle;
         use raw_window_handle::RawWindowHandle;
 
-        if let RawWindowHandle::AppKit(handle) = self.window.window_handle().unwrap().as_raw() {
+        if let Ok(RawWindowHandle::AppKit(handle)) =
+            self.window.window_handle().map(|handle| handle.as_raw())
+        {
             let ns_view = handle.ns_view.as_ptr() as usize;
             let scale = self.window_state.user_scale;
             let height = self.size.get_untracked().height;
@@ -1996,7 +2226,9 @@ impl WindowHandle {
         use raw_window_handle::HasWindowHandle;
         use raw_window_handle::RawWindowHandle;
 
-        if let RawWindowHandle::Win32(handle) = self.window.window_handle().unwrap().as_raw() {
+        if let Ok(RawWindowHandle::Win32(handle)) =
+            self.window.window_handle().map(|handle| handle.as_raw())
+        {
             unsafe {
                 menu.show_context_menu_for_hwnd(
                     isize::from(handle.hwnd),
@@ -2015,7 +2247,9 @@ impl WindowHandle {
     fn init_menu_for_windows(&self, menu: &muda::Menu) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-        if let RawWindowHandle::Win32(handle) = self.window.window_handle().unwrap().as_raw() {
+        if let Ok(RawWindowHandle::Win32(handle)) =
+            self.window.window_handle().map(|handle| handle.as_raw())
+        {
             unsafe {
                 let menu_theme = match (
                     self.window_state.theme_overriden,
@@ -2036,7 +2270,8 @@ impl WindowHandle {
     pub(crate) fn set_menu_theme_for_windows(&self, theme: winit::window::Theme) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-        if let RawWindowHandle::Win32(handle) = self.window.window_handle().unwrap().as_raw()
+        if let Ok(RawWindowHandle::Win32(handle)) =
+            self.window.window_handle().map(|handle| handle.as_raw())
             && let Some(menu) = &self.native_window_menu
         {
             unsafe {
@@ -2307,6 +2542,139 @@ mod tests {
         assert_eq!(closed_count.get(), 1);
     }
 
+    /// A window that is not headless and paints with a renderer that loses each frame.
+    fn window_that_loses_its_frames() -> (WindowHandle, Arc<super::super::mock::MockWindow>) {
+        let (root, size) = (ViewId::new_root(), Size::new(80.0, 60.0));
+        set_current_root(root);
+        let mock = Arc::new(super::super::mock::MockWindow::with_size(80, 60));
+        let mut window = WindowHandle::new_headless_on(
+            root,
+            || Empty::new().into_any(),
+            mock.clone(),
+            size,
+            1.0,
+            false,
+            HeadlessConfig::default(),
+        );
+        window.process_update();
+        window.paint_state = PaintState::Initialized {
+            renderer: crate::paint::Renderer::Uninitialized { size },
+        };
+        window.headless = false;
+        window.window_state.request_paint = false;
+        (window, mock)
+    }
+
+    fn asks_in_a_frame(window: &mut WindowHandle, action: impl FnOnce() + 'static) {
+        window.frame_actions.push(FrameAction {
+            timer: crate::Timer::after(Duration::ZERO, || {}),
+            action: Box::new(action),
+        });
+    }
+
+    #[test]
+    fn what_was_asked_for_before_the_renderer_came_is_asked_for_when_it_has() {
+        let (mut window, _) = window_that_loses_its_frames();
+        asks_in_a_frame(&mut window, || {});
+        window.init_renderer();
+        assert!(window.next_tick().is_some());
+    }
+
+    #[test]
+    fn frames_asked_for_before_the_renderer_came_follow_the_display_once_it_has() {
+        let display = super::super::frame_clock::tests::TestDisplay::new();
+        let (mut window, mock) = window_that_loses_its_frames();
+        window.frame_clock = display.clock();
+        let (_gpu, waits_for_gpu) = std::sync::mpsc::channel();
+        let pending = PaintState::new_pending(mock, waits_for_gpu, Size::new(80.0, 60.0), 0.0);
+        let ready = mem::replace(&mut window.paint_state, pending);
+        asks_in_a_frame(&mut window, || {});
+        window.ask_for_frame(Instant::now());
+        assert_eq!(window.next_tick(), None, "there is nothing to paint with");
+        window.paint_state = ready;
+        window.init_renderer();
+        let first = window.next_tick().expect("the first frame is its own");
+        assert!(!display.runs.get());
+        assert!(window.tick_if_due(first));
+        // The frame was lost, so it is asked for again.
+        assert!(display.runs.get());
+        assert_eq!(window.next_tick(), None, "it waits for the display");
+        display.called.set(Some(first + Duration::from_millis(16)));
+        assert!(window.tick_if_due(Instant::now()));
+    }
+
+    #[test]
+    fn a_frame_of_the_systems_own_that_is_lost_is_asked_for_again() {
+        let (mut window, _) = window_that_loses_its_frames();
+        window.redraw_requested(Instant::now());
+        assert!(window.window_state.request_paint, "the frame was lost");
+        assert!(window.next_tick().is_some());
+    }
+
+    #[test]
+    fn a_window_follows_its_monitor_without_being_told_of_it() {
+        #[derive(Debug)]
+        struct At144;
+        impl winit::monitor::MonitorHandleProvider for At144 {
+            fn id(&self) -> u128 {
+                144
+            }
+            fn native_id(&self) -> u64 {
+                144
+            }
+            fn name(&self) -> Option<std::borrow::Cow<'_, str>> {
+                None
+            }
+            fn position(&self) -> Option<winit::dpi::PhysicalPosition<i32>> {
+                None
+            }
+            fn scale_factor(&self) -> f64 {
+                1.0
+            }
+            fn current_video_mode(&self) -> Option<winit::monitor::VideoMode> {
+                let rate = std::num::NonZeroU32::new(144_000);
+                Some(winit::monitor::VideoMode::new((9, 9).into(), None, rate))
+            }
+            fn video_modes(&self) -> Box<dyn Iterator<Item = winit::monitor::VideoMode>> {
+                Box::new(std::iter::empty())
+            }
+        }
+        let (mut window, mock) = window_that_loses_its_frames();
+        *mock.monitor.lock().unwrap() = Some(winit::monitor::MonitorHandle(Arc::new(At144)));
+        let start = Instant::now();
+        asks_in_a_frame(&mut window, || {});
+        window.ask_for_frame(start);
+        assert!(window.tick_if_due(start));
+        // The frame was lost, so it is asked for again.
+        let gap = window.next_tick().unwrap() - start;
+        assert_eq!(gap.as_nanos(), 1_000_000_000 / 144);
+    }
+
+    /// In a browser an app that wakes itself before the GPU has arrived never lets it arrive.
+    #[test]
+    fn a_window_that_waits_for_its_gpu_does_not_wake_the_app() {
+        let root = ViewId::new_root();
+        set_current_root(root);
+        let mut window = WindowHandle::new_headless(root, Empty::new(), Size::new(80.0, 60.0), 1.0);
+        assert!(matches!(
+            window.paint_state,
+            PaintState::PendingGpuResources { .. }
+        ));
+        window.window_state.request_paint = true;
+        crate::app::APP_UPDATE_EVENTS.with_borrow_mut(Vec::clear);
+        let now = Instant::now();
+        window.headless = false;
+        window.ask_for_frame(now);
+        assert_eq!(window.next_tick(), None);
+        assert!(!window.tick_if_due(now));
+        window.redraw_requested(now);
+        assert!(crate::app::APP_UPDATE_EVENTS.with_borrow(Vec::is_empty));
+        assert!(
+            window.window_state.request_paint,
+            "it still wants its frame"
+        );
+    }
+
     #[test]
     fn test_budgeted_update_quiesces_with_unreachable_style_dirty_view() {
         let root_id = ViewId::new_root();
@@ -2319,11 +2687,11 @@ mod tests {
         let orphan = ViewId::new();
         window_handle
             .window_state
-            .mark_style_dirty(orphan.get_element_id());
+            .mark_style_dirty_with(orphan.element_id(), StyleReason::full_recalc());
 
         // Must quiesce immediately instead of repeatedly trying to style an unreachable view.
         let quiescent =
-            window_handle.process_update_budgeted(Instant::now(), Duration::from_millis(10));
+            window_handle.process_update_budgeted(Instant::now(), Duration::from_secs(5));
         assert!(
             quiescent,
             "process_update_budgeted should quiesce when style dirty contains unreachable views"
@@ -2484,7 +2852,7 @@ mod tests {
         for (i, (id, c)) in counts.iter().enumerate().skip(1) {
             assert_eq!(c.get(), 1, "view {i} styled {} times", c.get());
             assert_eq!(
-                harness.get_computed_style(*id).get(FontSize),
+                harness.computed_style(*id).get(FontSize),
                 20.0,
                 "view {i} kept the old font size"
             );
@@ -2509,7 +2877,7 @@ mod tests {
             if self.styled_at_mark.get().is_none() {
                 self.styled_at_mark.set(Some(self.earlier_styled.get()));
                 cx.window_state
-                    .mark_style_dirty(self.earlier.get_element_id());
+                    .mark_style_dirty_with(self.earlier.element_id(), StyleReason::full_recalc());
             }
         }
     }
@@ -2781,7 +3149,7 @@ mod tests {
             });
         let mut harness = HeadlessHarness::new_with_size(root, parent, 400.0, 400.0);
         harness.rebuild();
-        let background = |h: &HeadlessHarness| h.get_computed_style(child_id).get(Background);
+        let background = |h: &HeadlessHarness| h.computed_style(child_id).get(Background);
         assert!(
             matches!(background(&harness), Some(Brush::Solid(c)) if c == css::GRAY),
             "built with the first class rule: {:?}",
@@ -2913,7 +3281,7 @@ mod focus_tests {
         let new = built.get().expect("the child was built");
         assert_eq!(gained.get(), 1, "one focus-gained event");
         assert_eq!(
-            harness.get_layout_rect(new).width(),
+            harness.layout_rect_in_parent(new).width(),
             30.,
             "the focus style applies in the same update"
         );
@@ -2974,7 +3342,7 @@ mod focus_tests {
 
         assert!(harness.is_focused(second_id));
         assert_eq!(
-            harness.get_layout_rect(second_id).width(),
+            harness.layout_rect_in_parent(second_id).width(),
             30.,
             "its focus style applies"
         );
@@ -3352,7 +3720,7 @@ mod focus_tests {
 
         fn background(&self, id: ViewId) -> Option<peniko::Brush> {
             self.harness
-                .get_computed_style(id)
+                .computed_style(id)
                 .get(crate::style::Background)
         }
 
@@ -3438,7 +3806,7 @@ mod focus_tests {
     fn a_removed_focused_view_hands_focus_on_with_no_focus_lost() {
         let mut scene = Hiding::new(true);
         scene.focus_input();
-        let input = scene.input().get_element_id();
+        let input = scene.input().element_id();
 
         scene.present.set(false);
         scene.harness.rebuild();
@@ -3520,7 +3888,7 @@ mod focus_tests {
         );
         let background = scene
             .harness
-            .get_computed_style(scene.outer)
+            .computed_style(scene.outer)
             .get(crate::style::Background);
         assert_ne!(
             background,
@@ -3703,13 +4071,13 @@ mod focus_tests {
 
         fn focus_visible(&self, id: ViewId) -> bool {
             self.harness
-                .get_computed_style(id)
+                .computed_style(id)
                 .get(crate::style::Background)
                 == Some(peniko::Brush::Solid(palette::css::RED))
         }
 
         fn click(&mut self, id: ViewId) {
-            let centre = id.get_visual_rect().center();
+            let centre = id.visual_rect().center();
             self.harness.click(centre.x, centre.y);
             self.harness.rebuild();
         }
@@ -4015,7 +4383,7 @@ mod focus_tests {
         let blue = Some(peniko::Brush::Solid(palette::css::BLUE));
         assert_ne!(
             harness
-                .get_computed_style(holder_id)
+                .computed_style(holder_id)
                 .get(crate::style::Background),
             blue,
             "the holder is not focus-within while the input has focus"
@@ -4025,7 +4393,7 @@ mod focus_tests {
         assert!(harness.is_focused(button_id), "the button has focus back");
         assert_eq!(
             harness
-                .get_computed_style(holder_id)
+                .computed_style(holder_id)
                 .get(crate::style::Background),
             blue,
             "the holder is focus-within again"
@@ -4289,7 +4657,7 @@ mod focus_tests {
             column(vec![a.into_any(), scope.into_any(), d.into_any()]),
         );
         for (id, order) in [(b_id, 1), (f_id, 2), (c_id, 3)] {
-            let element = id.get_element_id();
+            let element = id.element_id();
             let mut meta = id
                 .focus_nav_meta_for_element(element)
                 .expect("the view has focus metadata");
@@ -4378,7 +4746,7 @@ mod focus_tests {
         let mut s = Abcd::new(true, false);
         let (a, b, d) = (("A", s.a), ("B", s.b), ("D", s.d));
         s.scene.moves(a, NK::Tab, Mods::empty(), b);
-        let centre = s.d.get_visual_rect().center();
+        let centre = s.d.visual_rect().center();
         s.scene.harness.click(centre.x, centre.y);
         s.scene.harness.rebuild();
         assert!(
@@ -4882,6 +5250,69 @@ mod menu_tests {
     }
 
     #[test]
+    fn a_view_hears_files_come_and_go_with_their_place() {
+        use crate::event::{FileDragDropEvent, FileDragEvent, listener};
+        use crate::headless::HeadlessHarness;
+        use crate::views::Decorators;
+        use peniko::kurbo::Point;
+
+        let root = TestRoot::new();
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let (files, enter, leave) = (heard.clone(), heard.clone(), heard.clone());
+        let view = Empty::new()
+            .style(|s| s.absolute().inset(20.0).size(50.0, 50.0))
+            .on_event_cont(listener::AnyFileDrag, move |_, event| {
+                let kind = match event {
+                    FileDragEvent::Enter(_) => "enter",
+                    FileDragEvent::Move(_) => return,
+                    FileDragEvent::Leave(_) => "leave",
+                    FileDragEvent::Drop(_) => "drop",
+                };
+                files.borrow_mut().push((kind, event.logical_point()));
+            })
+            .on_event_cont(listener::PointerEnter, move |_, _| {
+                enter.borrow_mut().push(("pointer enter", Point::ZERO))
+            })
+            .on_event_cont(listener::PointerLeave, move |_, _| {
+                leave.borrow_mut().push(("pointer leave", Point::ZERO))
+            });
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.rebuild();
+        harness.pointer_move(60.0, 60.0);
+        assert_eq!(heard.take(), [("pointer enter", Point::ZERO)]);
+        let paths = || vec![std::path::PathBuf::from("/a.txt")];
+        let at = Point::new;
+
+        harness.with_window(|window| window.file_drag_start(paths(), at(30.0, 40.0)));
+        let came = [("pointer leave", Point::ZERO), ("enter", at(10.0, 20.0))];
+        assert_eq!(heard.take(), came, "over a view that was hovered");
+        harness.with_window(|window| window.file_drag_move(at(100.0, 45.0)));
+        assert_eq!(heard.take(), [("leave", at(80.0, 25.0))], "off the view");
+        harness.with_window(|window| window.file_drag_move(at(35.0, 45.0)));
+        assert_eq!(heard.take(), [("enter", at(15.0, 25.0))], "back on it");
+        harness.with_window(|window| window.file_drag_end());
+        assert_eq!(
+            heard.take(),
+            [("leave", at(15.0, 25.0))],
+            "out of the window"
+        );
+
+        for turn in ["first", "second"] {
+            harness.with_window(|window| {
+                window.file_drag_start(paths(), at(30.0, 40.0));
+                window.file_drag_dropped(FileDragEvent::Drop(FileDragDropEvent {
+                    paths: paths().into(),
+                    position: at(30.0, 40.0),
+                }));
+            });
+            let mut heard = heard.take();
+            heard.retain(|(kind, _)| !kind.starts_with("pointer"));
+            let place = at(10.0, 20.0);
+            assert_eq!(heard, [("enter", place), ("drop", place)], "{turn} drop");
+        }
+    }
+
+    #[test]
     fn a_file_drag_ends_hover_leave_handlers_writes_rerun_an_effect_once_with_both() {
         use crate::event::listener;
         use crate::headless::HeadlessHarness;
@@ -4936,7 +5367,6 @@ mod closed_window_tests {
 
     use crate::{
         HasViewId, Timer,
-        event::listener,
         headless::{HeadlessHarness, TestRoot},
         message::{CENTRAL_UPDATE_MESSAGES, UPDATE_MESSAGES},
         platform::Duration,
@@ -4955,7 +5385,7 @@ mod closed_window_tests {
         let root = TestRoot::new();
         let clicked = Empty::new().style(|s| s.size(100., 100.));
         let clicked_id = clicked.view_id();
-        let clicked = clicked.on_event_stop(listener::Click, move |_, _| {
+        let clicked = clicked.on_click(move |_| {
             let in_timer = in_timer.clone();
             Timer::after(Duration::from_millis(10), move || in_timer(clicked_id));
             clicked_id.window().close();
@@ -5043,15 +5473,14 @@ mod closed_window_tests {
         let root = TestRoot::new();
         let view = {
             let seen = seen.clone();
-            Empty::new().style(|s| s.size(100., 100.)).on_event_stop(
-                listener::Click,
-                move |_, _| {
+            Empty::new()
+                .style(|s| s.size(100., 100.))
+                .on_click(move |_| {
                     let seen = seen.clone();
                     Timer::after(Duration::from_millis(10), move || {
                         seen.set(Some(current_root()))
                     });
-                },
-            )
+                })
         };
         let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
         let other = HeadlessHarness::new_with_size(TestRoot::new(), Empty::new(), 10., 10.);

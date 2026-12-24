@@ -36,7 +36,7 @@ fn test_focus_style_applied_when_focused() {
     assert!(harness.is_focused(id), "Should be focused after click");
 
     // Check focus style is applied
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::YELLOW),
@@ -95,7 +95,7 @@ fn test_container_child_click_interaction() {
     );
 
     // Container should have active style
-    let style = harness.get_computed_style(container_id);
+    let style = harness.computed_style(container_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::DARK_BLUE),
@@ -127,13 +127,13 @@ fn test_active_style_removed_after_pointer_up() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial: BLUE
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE));
 
     // Pointer down: should be RED (active)
     harness.pointer_down(50.0, 50.0);
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::RED),
@@ -142,7 +142,7 @@ fn test_active_style_removed_after_pointer_up() {
 
     // Pointer up: should be BLUE again
     harness.pointer_up(50.0, 50.0);
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),

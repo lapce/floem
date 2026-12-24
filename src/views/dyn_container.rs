@@ -11,6 +11,7 @@ use crate::{
 
 /// A [`DynamicContainer`] for one signal: use [`ParentView::stateful_children`](crate::ParentView::stateful_children)
 /// or [`ParentView::children`](crate::ParentView::children) with a closure.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
     note = "use `Stack::new().stateful_children(..)`, or `children` with a closure"
@@ -38,10 +39,11 @@ macro_rules! dyn_view {
     };
 }
 
-/// A container for a dynamically updating View. See [`DynamicContainer::new`].
+/// A container for a dynamically updating View. See [`dyn_container`].
 ///
 /// `Stack::new().stateful_children(update_view, child_fn)` builds the same tree and behaves the
 /// same way; see [`ParentView::stateful_children`](crate::ParentView::stateful_children).
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
     note = "use `Stack::new().stateful_children(..)`, or `children` with a closure"
@@ -53,61 +55,8 @@ pub struct DynamicContainer<T: 'static> {
 
 #[allow(deprecated)]
 impl<T: 'static> DynamicContainer<T> {
-    /// A container for a dynamically updating View. When `update_view`'s value changes,
-    /// `child_fn` builds the new child at once; the old child plays its remove animations and
-    /// stays until they end, then the newest child goes in and plays its create animations (see
-    /// [`ParentView::children`](crate::ParentView::children)).
-    ///
-    /// ## Example
-    /// ```
-    /// # #![allow(deprecated)]
-    /// use floem::{
-    ///     reactive::{RwSignal, SignalGet, SignalUpdate},
-    ///     views::{Decorators, DynamicContainer, Label, Stack, ToggleButton, ToggleChanged},
-    ///     IntoView, ParentView, View,
-    /// };
-    ///
-    /// #[derive(Clone)]
-    /// enum ViewSwitcher {
-    ///     One,
-    ///     Two,
-    /// }
-    ///
-    /// fn app_view() -> impl View {
-    ///     let view = RwSignal::new(ViewSwitcher::One);
-    ///     Stack::vertical().children((
-    ///         ToggleButton::new(true)
-    ///             .on_event_stop(ToggleChanged::listener(), move |_cx, is_on| {
-    ///                 if *is_on {
-    ///                     view.update(|val| *val = ViewSwitcher::One);
-    ///                 } else {
-    ///                     view.update(|val| *val = ViewSwitcher::Two);
-    ///                 }
-    ///             })
-    ///             .style(|s| s.margin_bottom(20)),
-    ///         DynamicContainer::new(
-    ///             move || view.get(),
-    ///             move |value| match value {
-    ///                 ViewSwitcher::One => Label::new("One").into_any(),
-    ///                 ViewSwitcher::Two => Stack::vertical().children((Label::new("Stacked"), Label::new("Two"))).into_any(),
-    ///             },
-    ///         ),
-    ///     ))
-    ///     .style(|s| {
-    ///         s.width_full()
-    ///             .height_full()
-    ///             .items_center()
-    ///             .justify_center()
-    ///             .row_gap(10)
-    ///     })
-    /// }
-    /// ```
-    #[deprecated(
-        since = "0.3.0",
-        note = "use `Stack::new().stateful_children(..)`, or `children` with a closure"
-    )]
     #[cfg_attr(debug_assertions, track_caller)]
-    pub fn new<CF: Fn(T) -> IV + 'static, IV: IntoView>(
+    fn new<CF: Fn(T) -> IV + 'static, IV: IntoView>(
         update_view: impl Fn() -> T + 'static,
         child_fn: CF,
     ) -> Self {
@@ -134,7 +83,56 @@ impl<T: 'static> DynamicContainer<T> {
     }
 }
 
-/// Use [`ParentView::stateful_children`](crate::ParentView::stateful_children).
+/// A container for a dynamically updating View. When `update_view`'s value changes,
+/// `child_fn` builds the new child at once; the old child plays its remove animations and
+/// stays until they end, then the newest child goes in and plays its create animations (see
+/// [`ParentView::children`](crate::ParentView::children)).
+///
+/// ## Example
+/// ```
+/// # #![allow(deprecated)]
+/// use floem::{
+///     reactive::{RwSignal, SignalGet, SignalUpdate},
+///     views::{Decorators, dyn_container, Label, Stack, ToggleButton, ToggleButtonChanged},
+///     IntoView, ParentView, View,
+/// };
+///
+/// #[derive(Clone)]
+/// enum ViewSwitcher {
+///     One,
+///     Two,
+/// }
+///
+/// fn app_view() -> impl View {
+///     let view = RwSignal::new(ViewSwitcher::One);
+///     Stack::vertical().children((
+///         ToggleButton::new(true)
+///             .on_event_stop(ToggleButtonChanged::listener(), move |_cx, is_on| {
+///                 if *is_on {
+///                     view.update(|val| *val = ViewSwitcher::One);
+///                 } else {
+///                     view.update(|val| *val = ViewSwitcher::Two);
+///                 }
+///             })
+///             .style(|s| s.margin_bottom(20)),
+///         dyn_container(
+///             move || view.get(),
+///             move |value| match value {
+///                 ViewSwitcher::One => Label::new("One").into_any(),
+///                 ViewSwitcher::Two => Stack::vertical().children((Label::new("Stacked"), Label::new("Two"))).into_any(),
+///             },
+///         ),
+///     ))
+///     .style(|s| {
+///         s.width_full()
+///             .height_full()
+///             .items_center()
+///             .justify_center()
+///             .row_gap(10)
+///     })
+/// }
+/// ```
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
     note = "use `Stack::new().stateful_children(..)`, or `children` with a closure"

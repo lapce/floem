@@ -12,7 +12,7 @@ use floem::animate::{AnimStateCommand, Linear};
 use floem::headless::TestRoot;
 use floem::prelude::*;
 use floem::reactive::Effect;
-use floem::views::{DynamicContainer, Empty, Stack};
+use floem::views::{Empty, Stack};
 use floem_test::prelude::*;
 use serial_test::serial;
 
@@ -105,7 +105,7 @@ fn parent(call: Call, value: RwSignal<u32>, make: impl Fn(u32) -> AnyView + 'sta
         Call::StatefulChildren => Stack::new()
             .stateful_children(move || value.get(), move |v| vec![make(v)])
             .into_any(),
-        Call::DynamicContainer => DynamicContainer::new(move || value.get(), make).into_any(),
+        Call::DynamicContainer => dyn_container(move || value.get(), make).into_any(),
     }
 }
 

@@ -159,21 +159,7 @@ impl Label {
     /// ```
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<M>(label: impl IntoText<M>) -> Self {
-        Self::on_id(ViewId::new(), label)
-    }
-
-    /// Creates a label showing `label` with a pre-existing [`ViewId`]. See [`Label::new`].
-    #[deprecated(
-        since = "0.3.0",
-        note = "use `Label::new`; for the view's id before it is in the tree, use `.view_ref(r)`"
-    )]
-    #[cfg_attr(debug_assertions, track_caller)]
-    pub fn with_id<M>(id: ViewId, label: impl IntoText<M>) -> Self {
-        Self::on_id(id, label)
-    }
-
-    #[cfg_attr(debug_assertions, track_caller)]
-    fn on_id<M>(id: ViewId, label: impl IntoText<M>) -> Self {
+        let id = ViewId::new();
         match label.into_text() {
             ValueSource::Static(label) => Self::new_internal(id, label),
             reactive => {
@@ -188,11 +174,18 @@ impl Label {
         }
     }
 
-    /// Creates a label that follows `label`. Use [`Label::new`] with the closure.
-    #[deprecated(since = "0.3.0", note = "use `Label::new(..)` with a closure")]
-    #[cfg_attr(debug_assertions, track_caller)]
-    pub fn derived<S: Display + 'static>(label: impl Fn() -> S + 'static) -> Self {
-        Self::new(label)
+    /// Styles what is the label's own: whether its text can be selected, and the look of the
+    /// selection.
+    ///
+    /// ```rust
+    /// # use floem::prelude::*;
+    /// Label::new("A title").label_style(|s| s.selectable(false));
+    /// ```
+    pub fn label_style(
+        self,
+        style: impl Fn(LabelCustomStyle) -> LabelCustomStyle + 'static,
+    ) -> Self {
+        self.custom_style(style)
     }
 
     fn with_effective_text_layout<O>(&self, with: impl FnOnce(&TextLayout) -> O) -> O {
@@ -212,12 +205,14 @@ impl Label {
 ///    Label::new(505),
 /// ));
 /// ```
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "Use Label::new() instead")]
 pub fn text<S: Display>(text: S) -> Label {
     Label::new(text)
 }
 
 /// A non-reactive view that can display text from an item that can be turned into a [`String`]. Use [`Label::new`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "Use Label::new() instead")]
 pub fn static_label(label: impl Into<String>) -> Label {
     Label::new(label.into())
@@ -234,6 +229,7 @@ pub fn static_label(label: impl Into<String>) -> Label {
 ///
 /// Label::new(move || text.get());
 /// ```
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Label::new(..)` with a closure")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn label<S: Display + 'static>(label: impl Fn() -> S + 'static) -> Label {
@@ -314,6 +310,16 @@ impl Label {
             }
         };
         self.layout_data.borrow().centered_text_origin(text_rect)
+    }
+
+    fn end_drag_selection(&mut self, cx: &mut EventCx) {
+        self.selection_state = match self.selection_state {
+            SelectionState::Selecting(selection) if !selection.is_collapsed() => {
+                SelectionState::Selected(selection)
+            }
+            _ => SelectionState::None,
+        };
+        cx.window_state.request_paint(self.id);
     }
 
     fn update_drag_selection(&mut self, focus_point: Point) {
@@ -511,14 +517,12 @@ impl View for Label {
                     }
                 }
             }
-            Event::Pointer(PointerEvent::Up { .. }) => {
-                self.selection_state = match self.selection_state {
-                    SelectionState::Selecting(selection) if !selection.is_collapsed() => {
-                        SelectionState::Selected(selection)
-                    }
-                    _ => SelectionState::None,
-                };
-                cx.window_state.request_paint(self.id);
+            Event::Pointer(PointerEvent::Up { .. }) => self.end_drag_selection(cx),
+            // A release that is disabled ends the press by this alone.
+            Event::PointerCapture(crate::event::PointerCaptureEvent::Lost(_))
+                if !matches!(self.selection_state, SelectionState::Selected(_)) =>
+            {
+                self.end_drag_selection(cx);
             }
             Event::Key(KeyEvent {
                 event:
@@ -702,6 +706,50 @@ mod tests {
     const MEASURE_SLACK: f64 = 1.0;
 
     #[test]
+    fn a_selection_ends_with_a_release_and_stays_also_when_it_is_disabled() {
+        use crate::event::listener::PointerUp;
+        use crate::paint::PaintEntry;
+        use crate::style::Selectable;
+
+        let mut made = None;
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                let disabled = RwSignal::new(false);
+                let label = Label::new("some words to select")
+                    .disable_default_event(PointerUp, move || disabled.get())
+                    .style(|s| s.set(Selectable, true));
+                made = Some((disabled, label.view_id()));
+                Stack::new().children(label)
+            },
+            (300.0, 100.0),
+        );
+        let (disabled, id) = made.unwrap();
+        harness.settle().unwrap();
+        let selected = |harness: &mut HeadlessHarness| {
+            let record = harness.paint_record();
+            let fills = record.draws_of(id).filter_map(|draw| match draw {
+                PaintEntry::Fill { path, .. } => Some(path.to_svg()),
+                _ => None,
+            });
+            fills.collect::<Vec<_>>()
+        };
+        for off in [false, true] {
+            harness.pointer_down(5.0, 5.0);
+            harness.pointer_move(40.0, 5.0);
+            harness.pointer_move(60.0, 5.0);
+            let before = selected(&mut harness);
+            assert!(!before.is_empty(), "something is selected");
+            disabled.set(off);
+            harness.settle().unwrap();
+            harness.pointer_up(60.0, 5.0);
+            disabled.set(false);
+            harness.settle().unwrap();
+            harness.pointer_move(90.0, 5.0);
+            assert_eq!(selected(&mut harness), before, "disabled: {off}");
+        }
+    }
+
+    #[test]
     fn a_derived_label_repaints_in_the_turn_its_text_changes() {
         // DejaVu Serif's digits share one advance; a platform's default font need not.
         const DEJAVU_SERIF: &[u8] = include_bytes!("../../examples/webgpu/fonts/DejaVuSerif.ttf");
@@ -723,11 +771,11 @@ mod tests {
         harness.paint();
         harness.clear_paint_request();
 
-        let before = harness.get_layout_rect(label_id).width();
+        let before = harness.layout_rect_in_parent(label_id).width();
         text.set("9".into());
         harness.process_update_no_paint();
         assert_eq!(
-            harness.get_layout_rect(label_id).width(),
+            harness.layout_rect_in_parent(label_id).width(),
             before,
             "same width"
         );
@@ -749,10 +797,10 @@ mod tests {
         harness.paint();
         harness.clear_paint_request();
 
-        let before = harness.get_layout_rect(label_id).width();
+        let before = harness.layout_rect_in_parent(label_id).width();
         text.set("123456".into());
         harness.process_update_no_paint();
-        let after = harness.get_layout_rect(label_id).width();
+        let after = harness.layout_rect_in_parent(label_id).width();
         assert!(after > before, "still {after} wide, was {before}");
         assert!(harness.paint_requested(), "the new text requested no paint");
     }
@@ -792,10 +840,10 @@ mod tests {
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
         harness.rebuild();
-        let narrow = harness.get_layout_rect(label_id).height();
+        let narrow = harness.layout_rect_in_parent(label_id).height();
         width.set(400.0);
         harness.process_update_no_paint();
-        let wide = harness.get_layout_rect(label_id).height();
+        let wide = harness.layout_rect_in_parent(label_id).height();
         assert!(
             narrow > wide,
             "the new label wrapped at its first width: {narrow} vs {wide}"
@@ -803,7 +851,7 @@ mod tests {
         width.set(60.0);
         harness.process_update_no_paint();
         assert_eq!(
-            harness.get_layout_rect(label_id).height(),
+            harness.layout_rect_in_parent(label_id).height(),
             narrow,
             "narrowed again in one frame"
         );
@@ -1115,7 +1163,7 @@ mod tests {
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
         harness.rebuild();
-        let content_top = probe.id.get_content_rect_local().y0;
+        let content_top = probe.id.local_content_rect().y0;
         let drawn = probe.drawn(&mut harness).y - content_top;
         let data = probe.data.borrow();
         let layout = data.get_effective_text_layout().expect("a text layout");
@@ -1170,7 +1218,7 @@ mod tests {
                 .into_view();
             let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
             harness.rebuild();
-            let origin = probe.id.get_visual_rect().origin() + probe.drawn(&mut harness).to_vec2();
+            let origin = probe.id.visual_rect().origin() + probe.drawn(&mut harness).to_vec2();
             let mut drawn_baselines: Vec<f64> = Vec::new();
             for entry in harness.paint_record().draws_of(probe.id) {
                 if let PaintEntry::Glyphs { glyphs, .. } = entry {
@@ -1243,7 +1291,7 @@ mod tests {
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
         harness.rebuild();
         ids.iter()
-            .map(|id| harness.get_layout_rect(*id).y0)
+            .map(|id| harness.layout_rect_in_parent(*id).y0)
             .collect()
     }
 
@@ -1299,7 +1347,7 @@ mod tests {
                 .expect("a text layout")
                 .size()
                 .width;
-            (harness.get_layout_rect(probe.id).width(), natural)
+            (harness.layout_rect_in_parent(probe.id).width(), natural)
         };
         let (row, natural) = width_in(&|l| {
             Stack::horizontal()
@@ -1415,7 +1463,7 @@ mod tests {
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
         harness.rebuild();
-        let rect = harness.get_layout_rect(probe.id);
+        let rect = harness.layout_rect_in_parent(probe.id);
         let text = probe
             .data
             .borrow()
@@ -1547,7 +1595,7 @@ mod tests {
                     _ => None,
                 })
                 .expect("glyphs");
-            let x = probe.id.get_visual_rect().x0;
+            let x = probe.id.visual_rect().x0;
             harness.dispatch_event(primary_press(x + 2.0, baseline - 4.0));
             harness.pointer_move(x + 150.0, baseline - 4.0);
             harness.rebuild();
@@ -1593,7 +1641,7 @@ mod tests {
             "with no selection"
         );
 
-        let rect = id.get_visual_rect();
+        let rect = id.visual_rect();
         let y = rect.center().y;
         harness.dispatch_event(primary_press(rect.x0 + 1.0, y));
         harness.pointer_move(rect.x0 + rect.width() * 0.6, y);
@@ -1641,7 +1689,7 @@ mod tests {
             .style(|s| s.background(peniko::color::palette::css::WHITE));
         let mut harness = HeadlessHarness::new_with_size(root, view.into_view(), 300.0, 200.0);
         harness.rebuild();
-        let rect = id.get_visual_rect();
+        let rect = id.visual_rect();
         harness.dispatch_event(primary_press(rect.x0 + 1.0, rect.y0 + 5.0));
         harness.pointer_move(rect.x1 - 1.0, rect.y1 - 5.0);
         harness.rebuild();
@@ -1701,7 +1749,7 @@ mod tests {
                     layout.cursor_point(2, Affinity::Downstream).x,
                 )
             };
-            let label = probe.id.get_visual_rect().origin();
+            let label = probe.id.visual_rect().origin();
             let x = label.x + drawn.x + i_start + (i_end - i_start) * 0.25;
             let y = label.y + drawn.y + 8.0;
             harness.dispatch_event(primary_press(x, y));
@@ -1806,7 +1854,7 @@ mod tests {
                 "the {name} label holds a layout its final style would not shape"
             );
             let shown = data.get_effective_text_layout().expect("a text layout");
-            let rect = harness.get_layout_rect(*id);
+            let rect = harness.layout_rect_in_parent(*id);
             seen.insert(
                 *name,
                 (

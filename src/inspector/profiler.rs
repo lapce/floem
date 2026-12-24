@@ -1,6 +1,6 @@
 use super::header;
 use crate::app::{AppUpdateEvent, add_app_update_event};
-use crate::event::{EventPropagation, PointerScrollEventExt, listener};
+use crate::event::{EventPropagation, listener};
 use crate::style::CustomStylable;
 use crate::theme::StyleThemeExt;
 use crate::unit::UnitExt;
@@ -8,7 +8,9 @@ use crate::view::IntoView;
 use crate::view::ParentView;
 use crate::views::Empty;
 use crate::views::resizable::Resizable;
-use crate::views::{Button, Clip, Decorators, Label, List, Scroll, Stack};
+use crate::views::{
+    Button, Clip, Decorators, Label, RowClass, RowList, RowListClass, Scroll, Stack,
+};
 use floem_reactive::{RwSignal, Scope, SignalGet, SignalUpdate};
 use std::fmt::Display;
 use std::mem;
@@ -97,7 +99,7 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
     frames.sort_by_key(|frame| std::cmp::Reverse(frame.sum));
     let frames: Rc<[_]> = frames.into();
 
-    let selected_frame = RwSignal::new(None);
+    let selected = RwSignal::new((!frames.is_empty()).then_some(0));
 
     let zoom = RwSignal::new(1.0);
 
@@ -109,11 +111,12 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
             let frame = frame.clone();
             Stack::horizontal()
                 .children((
-                    Label::new(format!("Frame #{i}")).style(|s| s.flex_grow(1.0_f32)),
+                    Label::new(format!("Frame #{i}")).style(|s| s.flex_grow(1.0)),
                     Label::new(format!("{:.4} ms", frame.sum.as_secs_f64() * 1000.0))
                         .style(|s| s.margin_right(16)),
                 ))
                 .style(move |s| s.selectable(false).padding(5.0))
+                .class(RowClass)
         })
         .collect();
 
@@ -144,22 +147,20 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
             },
         )
         .style(|s| s.width_full());
-    let frames_clone = frames.clone();
 
+    let all_frames = frames;
     let frames = Stack::vertical()
         .children((
             header("Frames"),
             Scroll::new(
-                List::new(frame_views)
-                    .on_select(move |idx| {
-                        selected_frame.set(idx.and_then(|idx| frames_clone.get(idx)).cloned())
-                    })
+                RowList::new(frame_views, selected, |_| {})
+                    .class(RowListClass)
                     .style(|s| s.width_full()),
             )
             .style(|s| {
                 s.flex_basis(0)
                     .min_height(0)
-                    .flex_grow(1.0_f32)
+                    .flex_grow(1.0)
                     .with_theme(|s, t| s.background(t.bg_base()))
             }),
             header("Event").style(|s| {
@@ -168,11 +169,11 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
             }),
             event_tooltip,
         ))
-        .style(|s| s.min_width(230.0).flex_grow(1.0_f32));
+        .style(|s| s.min_width(230.0).flex_grow(1.0));
 
     let timeline = Stack::new()
         .stateful_children(
-            move || selected_frame.get(),
+            move || selected.get().and_then(|row| all_frames.get(row)).cloned(),
             move |selected_frame| {
                 if let Some(frame) = selected_frame {
                     let list = frame.events.iter().map(|event| {
@@ -224,15 +225,10 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
                             .style(move |s| s.min_width((zoom.get() * 100.0).pct()).height_full()),
                     )
                     .custom_style(|s| s.vertical_bar_inset(5.).show_bars_when_idle(false))
-                    .style(|s| {
-                        s.height_full()
-                            .min_width(0)
-                            .flex_basis(0)
-                            .flex_grow(1.0_f32)
-                    })
+                    .style(|s| s.height_full().min_width(0).flex_basis(0).flex_grow(1.0))
                     .on_event(listener::PointerWheel, move |_cx, se| {
-                        let delta = se.resolve_to_points(None, None);
-                        zoom.set(zoom.get() * (1.0 - delta.y / 400.0));
+                        let delta = se.scroll_delta(None, None);
+                        zoom.set(zoom.get() * (delta.y / 400.0).exp());
                         EventPropagation::Stop
                     })
                     .into_any()
@@ -247,15 +243,17 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
             s.width_full()
                 .min_height(0)
                 .flex_basis(0)
-                .flex_grow(1.0_f32)
+                .flex_grow(1.0)
                 .with_theme(|s, t| s.background(t.bg_base()))
         });
 
     let timeline = Stack::vertical()
         .children((header("Timeline"), timeline))
-        .style(|s| s.min_width(0).flex_basis(0).flex_grow(1.0_f32));
+        .style(|s| s.min_width(0).flex_basis(0).flex_grow(1.0));
 
-    Resizable::new((frames, timeline)).style(|s| s.height_full().width_full().max_width_full())
+    Resizable::new()
+        .children((frames, timeline))
+        .style(|s| s.height_full().width_full().max_width_full())
 }
 
 thread_local! {
@@ -278,7 +276,7 @@ pub fn profiler(window_id: WindowId) -> impl IntoView {
                         "Start Profiling"
                     }
                 }))
-                .action(move || {
+                .on_click(move |_| {
                     add_app_update_event(AppUpdateEvent::ProfileWindow {
                         window_id,
                         end_profile: if profiling.get() {
@@ -313,12 +311,7 @@ pub fn profiler(window_id: WindowId) -> impl IntoView {
                 }
             },
         )
-        .style(|s| {
-            s.width_full()
-                .min_height(0)
-                .flex_basis(0)
-                .flex_grow(1.0_f32)
-        });
+        .style(|s| s.width_full().min_height(0).flex_basis(0).flex_grow(1.0));
 
     // FIXME: This needs an extra `container` or the `Stack::vertical` ends up horizontal.
     Stack::new()

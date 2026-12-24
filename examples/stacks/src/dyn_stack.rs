@@ -9,7 +9,7 @@ pub fn dyn_stack_view() -> impl IntoView {
 
     let button = Button::new()
         .children("Add an item")
-        .action(move || long_list.update(|list| list.push_back(list.len() as i32 + 1)));
+        .on_click(move |_| long_list.update(|list| list.push_back(list.len() as i32 + 1)));
 
     let stack = Scroll::new(
         Stack::new()
@@ -20,7 +20,7 @@ pub fn dyn_stack_view() -> impl IntoView {
             )
             .style(|s| s.flex_col()),
     )
-    .style(|s| s.flex_grow(1.0_f32).height(200).border(1));
+    .style(|s| s.flex_grow(1.0).height(200).border(1));
 
     Stack::vertical()
         .children((button, stack))

@@ -233,7 +233,7 @@ fn a_labels_glyphs_are_recorded_one_per_character_on_its_first_baseline() {
         .line_metrics_at(0, Affinity::Downstream)
         .expect("a first line")
         .baseline as f64;
-    let content_top = harness.get_content_rect(id).y0;
+    let content_top = harness.content_rect_in_parent(id).y0;
     for glyph in &glyphs {
         assert!(
             (glyph.baseline.y - (content_top + baseline)).abs() < 0.01,

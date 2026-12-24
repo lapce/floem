@@ -38,7 +38,7 @@ fn main_view() -> impl IntoView {
     static TICKING: AtomicBool = AtomicBool::new(false);
     let button = Button::new()
         .children("Press")
-        .action(move || {
+        .on_click(move |_| {
             presses.update(|n| *n += 1);
             TICKING.store(true, Ordering::Relaxed);
         })
@@ -88,7 +88,7 @@ fn main_view() -> impl IntoView {
         .children((
             button,
             Label::new(move || format!("presses {}", presses.get())),
-            Checkbox::labeled_rw(agreed, "Agree"),
+            Checkbox::new_rw(agreed).label("Agree"),
             Slider::new_rw(volume)
                 .accessible_label("Volume")
                 .style(|s| s.width(200.0)),

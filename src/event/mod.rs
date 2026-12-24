@@ -1,12 +1,11 @@
-use peniko::kurbo::{Affine, Point, Size, Vec2};
+use peniko::kurbo::{Affine, Point, Size};
 use smallvec::SmallVec;
 pub use ui_events::pointer::PointerId;
 use ui_events::{
-    ScrollDelta,
     keyboard::{Code, KeyState, KeyboardEvent},
     pointer::{
         PointerButton, PointerButtonEvent, PointerEvent, PointerGestureEvent, PointerInfo,
-        PointerScrollEvent, PointerState, PointerUpdate,
+        PointerState, PointerUpdate,
     },
 };
 use winit::window::Theme;
@@ -28,12 +27,15 @@ pub use dropped_file::{
 mod key_event;
 mod phases;
 mod view_events;
+mod wheel;
 pub use key_event::KeyEvent;
 #[doc(hidden)]
 pub use path::clear_hit_test_cache;
 pub use phases::{EventCallbackConfig, Phases};
 pub use understory_focus::FocusSymbol;
 pub use view_events::{AccessibilityAction, LayoutChanged, TextOverflowChanged, VisualChanged};
+pub(crate) use wheel::{DEFAULT_PAGE, Notch, default_line};
+pub use wheel::{PointerWheelEvent, ScrollDelta, ScrollPhase, ScrollSource};
 
 pub use dispatch::*;
 
@@ -70,6 +72,19 @@ pub trait CustomEvent: Any + 'static {
     }
 }
 
+/// That the view `V` can fire an event, so that listening to it there is of use.
+///
+/// The listeners in [`event::listener`](listener) fit every view. An event that
+/// [`custom_event!`](crate::custom_event) is told the views of, as each of a widget's own is, fits
+/// those, and an [`AnyView`](crate::AnyView), which can be any of them. Listening to it on another
+/// view does not compile.
+#[diagnostic::on_unimplemented(
+    message = "`{V}` never fires `{Self}`",
+    label = "a listener here would never run",
+    note = "`impl IntoView` hides which view it is: listen before the view goes behind it, or give an `AnyView`"
+)]
+pub trait FiredBy<V> {}
+
 /// What the listeners of a [`CustomEvent`] get. [`custom_event!`](crate::custom_event) writes it.
 #[doc(hidden)]
 pub trait CustomEventData: CustomEvent {
@@ -99,17 +114,67 @@ pub trait CustomEventData: CustomEvent {
 ///
 /// let id = button.view_id();
 /// let saved = Saved { path: "notes.txt".into() };
-/// id.route_event(Event::new_custom(saved), RouteKind::target(id.get_element_id()));
+/// id.route_event(Event::new_custom(saved), RouteKind::target(id.element_id()));
 /// ```
 ///
 /// The type has to be `Clone + 'static`. It gets a `listener()`, and an `extract` that gives the
 /// event back out of an [`Event`](crate::event::Event).
 ///
+/// # Which views fire it
+///
+/// Any view can be listened to for `Saved`. An event of one widget names it after `for`, and then
+/// listening for it on another view does not compile. An [`AnyView`](crate::AnyView) takes every
+/// listener. To name several views, separate them by commas. Each is a type in scope, and
+/// generic ones have their parameters, as in `for List, Table<T>`.
+///
+/// ```
+/// use floem::custom_event;
+/// use floem::prelude::*;
+///
+/// #[derive(Clone)]
+/// struct Rated {
+///     stars: u8,
+/// }
+/// custom_event!(Rated for Stars);
+///
+/// struct Stars {
+///     id: floem::ViewId,
+/// }
+///
+/// impl View for Stars {
+///     fn id(&self) -> floem::ViewId {
+///         self.id
+///     }
+/// }
+///
+/// let id = floem::ViewId::new();
+/// Stars { id }.on_event_stop(Rated::listener(), |_, rated| println!("{}", rated.stars));
+/// ```
+///
+/// ```compile_fail,E0277
+/// # use floem::custom_event;
+/// # use floem::prelude::*;
+/// # #[derive(Clone)]
+/// # struct Rated;
+/// # custom_event!(Rated for Stars);
+/// # struct Stars(floem::ViewId);
+/// # impl View for Stars {
+/// #     fn id(&self) -> floem::ViewId {
+/// #         self.0
+/// #     }
+/// # }
+/// // A label never fires `Rated`.
+/// Label::new("rate me").on_event_stop(Rated::listener(), |_, _| {});
+/// ```
+///
+/// [`FiredBy`](crate::event::FiredBy) is what this writes. Implement it by hand for a view the
+/// macro cannot name.
+///
 /// # Generic events
 ///
 /// Each of `Picked<String>` and `Picked<i32>` is an event of its own. Every type parameter has to
-/// be `Clone + 'static`. A handler for the wrong one is never called, so a view does well to have
-/// a method that gives the type:
+/// be `Clone + 'static`. A view of the same parameter, as `Picker<T>` here, takes the listeners of
+/// its own values alone:
 ///
 /// ```
 /// use floem::custom_event;
@@ -119,7 +184,7 @@ pub trait CustomEventData: CustomEvent {
 /// pub struct Picked<T> {
 ///     pub value: T,
 /// }
-/// custom_event!(Picked<T>);
+/// custom_event!(Picked<T> for Picker<T>);
 ///
 /// pub struct Picker<T> {
 ///     id: floem::ViewId,
@@ -134,7 +199,7 @@ pub trait CustomEventData: CustomEvent {
 ///
 /// impl<T: Clone + 'static> Picker<T> {
 ///     pub fn on_pick(self, mut handler: impl FnMut(T) + 'static) -> Self {
-///         self.on_event_stop(Picked::<T>::listener(), move |_, picked| {
+///         self.on_event_stop(Picked::listener(), move |_, picked| {
 ///             handler(picked.value.clone())
 ///         })
 ///     }
@@ -143,8 +208,9 @@ pub trait CustomEventData: CustomEvent {
 ///
 /// # Options
 ///
-/// A type and a function after the event give its listeners a part of it. The others can follow in
-/// this order, each on its own too:
+/// A type and a function after the event, and after its views if it names them, give its listeners a
+/// part of it. After views the function has to be a closure. The others can follow in this order,
+/// each on its own too:
 ///
 /// - `transform` moves the event's positions into the space of each view it reaches.
 /// - `allow_disabled` lets it reach views that are disabled.
@@ -172,7 +238,7 @@ macro_rules! custom_event {
     // One of floem's own events, with a listener named in `floem::event::listener`
     (
         @heard_by $listener:ty;
-        $name:ident
+        $name:ident $(for $($view:ident),+)?
         $(, transform = $transform:expr)?
         $(, allow_disabled = $allow_disabled:expr)?
         $(, debug_fmt = $debug_fmt:expr)?
@@ -183,6 +249,7 @@ macro_rules! custom_event {
             $(, allow_disabled = $allow_disabled)?
             $(, debug_fmt = $debug_fmt)?
         }
+        $($crate::custom_event!(@fired [] $name; $(($view []))+);)?
     };
 
     (
@@ -267,6 +334,73 @@ macro_rules! custom_event {
         }
     };
 
+    // The views that fire the event, one taken off the front at a time
+    (
+        @views [$($generic:ident),*] $name:ty; [$($views:tt)*]
+        $(, transform = $transform:expr)?
+        $(, allow_disabled = $allow_disabled:expr)?
+        $(, debug_fmt = $debug_fmt:expr)?
+    ) => {
+        $crate::custom_event! {
+            @data [$($generic),*] $name, $name, |event| event
+            $(, transform = $transform)?
+            $(, allow_disabled = $allow_disabled)?
+            $(, debug_fmt = $debug_fmt)?
+        }
+        $crate::custom_event!(@fired [$($generic),*] $name; $($views)*);
+    };
+
+    (
+        @views [$($generic:ident),*] $name:ty; [$($views:tt)*]
+        , $data:ty, | $($extract:tt)*
+    ) => {
+        $crate::custom_event!(@data [$($generic),*] $name, $data, | $($extract)*);
+        $crate::custom_event!(@fired [$($generic),*] $name; $($views)*);
+    };
+
+    (
+        @views $generics:tt $name:ty; [$($views:tt)*]
+        , $view:ident < $($param:ident),+ > $($rest:tt)*
+    ) => {
+        $crate::custom_event! {
+            @views $generics $name; [$($views)* ($view [$($param),+])] $($rest)*
+        }
+    };
+
+    (
+        @views $generics:tt $name:ty; [$($views:tt)*]
+        , $view:ident $($rest:tt)*
+    ) => {
+        $crate::custom_event!(@views $generics $name; [$($views)* ($view [])] $($rest)*);
+    };
+
+    (@fired $generics:tt $name:ty; $($view:tt)+) => {
+        $($crate::custom_event!(@fired_by $generics $name; $view);)+
+        $crate::custom_event!(@fired_by_any $generics $name);
+    };
+
+    // The view's parameters are the event's, or its own if the event has none
+    (@fired_by [] $name:ty; ($view:ident [$($param:ident),*])) => {
+        impl<$($param: 'static),*> $crate::event::FiredBy<$view<$($param),*>> for $name {}
+    };
+
+    (@fired_by [$($generic:ident),+] $name:ty; ($view:ident [$($param:ident),*])) => {
+        impl<$($generic: Clone + 'static),+> $crate::event::FiredBy<$view<$($param),*>> for $name {}
+    };
+
+    (@fired_by_any [$($generic:ident),*] $name:ty) => {
+        impl<$($generic: Clone + 'static),*> $crate::event::FiredBy<$crate::AnyView> for $name {}
+    };
+
+    // An event whose views are named
+    ($name:ident < $($generic:ident),* > for $($rest:tt)+) => {
+        $crate::custom_event!(@views [$($generic),*] $name<$($generic),*>; [] , $($rest)+);
+    };
+
+    ($name:ident for $($rest:tt)+) => {
+        $crate::custom_event!(@views [] $name; [] , $($rest)+);
+    };
+
     // A generic event
     (
         $name:ident < $($generic:ident),* >
@@ -280,6 +414,7 @@ macro_rules! custom_event {
             $(, allow_disabled = $allow_disabled)?
             $(, debug_fmt = $debug_fmt)?
         }
+        impl<__View, $($generic: Clone + 'static),*> $crate::event::FiredBy<__View> for $name<$($generic),*> {}
     };
 
     // An event whose listeners get a part of it
@@ -297,6 +432,7 @@ macro_rules! custom_event {
             $(, allow_disabled = $allow_disabled)?
             $(, debug_fmt = $debug_fmt)?
         }
+        impl<__View> $crate::event::FiredBy<__View> for $name {}
     };
 
     (
@@ -311,6 +447,7 @@ macro_rules! custom_event {
             $(, allow_disabled = $allow_disabled)?
             $(, debug_fmt = $debug_fmt)?
         }
+        impl<__View> $crate::event::FiredBy<__View> for $name {}
     };
 }
 
@@ -362,6 +499,7 @@ impl Phase {
 }
 
 /// Control whether an event will continue propagating or whether it should stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventPropagation {
     /// Stop event propagation and mark the event as processed
     Stop,
@@ -561,7 +699,7 @@ pub enum InteractionEvent {
     /// No preventable default action. This event is itself a default action of
     /// [`Event::Pointer`] and [`Event::Key`] events.
     Click,
-    /// A double click, generated when two rapid pointer clicks occur (pointer up count > 1).
+    /// A double click, generated when two rapid pointer clicks occur, and not again for a third.
     /// Dispatched immediately after the second [`InteractionEvent::Click`].
     ///
     /// No preventable default action.
@@ -788,17 +926,20 @@ pub struct DragLeaveEvent {
 ///
 /// This struct is shared between:
 /// - [`DragSourceEvent::End`] - sent to the element being dragged
-/// - [`DragTargetEvent::Drop`] - sent to the drop target (which can call `prevent_default()` to accept)
+/// - [`DragTargetEvent::Drop`] - sent from the view under the pointer outwards until one stops it.
+///   A view takes the drop by stopping it or by `cx.prevent_default()`
 #[derive(Clone, Debug)]
 pub struct DragEndEvent {
     /// The "other" element involved in this drop event.
     ///
     /// When sent to the dragged element (via [`DragSourceEvent::End`]):
-    /// This is the drop target element where the drop occurred, or `None` if dropped
-    /// outside any valid drop target.
+    /// This is the view that took the drop, or `None` if nobody did. If several took it, as one
+    /// can call `prevent_default()` and let it go on, this is the first, the innermost of them
+    /// unless one took it on its way in.
     ///
     /// When sent to a drop target (via [`DragTargetEvent::Drop`]):
-    /// This is always `Some` containing the dragged element that was dropped.
+    /// This is always `Some` containing the dragged element that was dropped, which can be the
+    /// drop target itself.
     pub other_element: Option<ElementId>,
     /// The pointer state from when the drag started
     pub start_state: PointerState,
@@ -815,8 +956,7 @@ pub struct DragEndEvent {
 /// Event data for when a drag operation is cancelled.
 ///
 /// Only sent to the element being dragged via [`DragSourceEvent::Cancel`].
-/// Occurs when the drag is aborted (e.g., Escape key pressed, pointer left window,
-/// or pointer released without a valid drop target accepting the drop).
+/// Occurs when a `PointerCancel` aborts the drag, as when a touch is interrupted.
 #[derive(Clone, Debug)]
 pub struct DragCancelEvent {
     /// The pointer state from when the drag started
@@ -863,10 +1003,8 @@ pub enum DragSourceEvent {
 
     /// Drag ended — sent when the pointer is released.
     ///
-    /// `other_element` is `Some(target_id)` if the pointer was released over a drop target,
-    /// or `None` if released without a drop target under the pointer.
-    ///
-    /// When `other_element` is `Some`, that target has already received `DragTargetEvent::Drop`.
+    /// `other_element` is the view that took the drop, or `None` if nobody did.
+    /// [`DragTargetEvent::Drop`] has been sent by then.
     End(DragEndEvent),
 
     /// Drag was cancelled — sent when the drag is aborted by a `PointerCancel` event
@@ -897,15 +1035,14 @@ pub enum DragTargetEvent {
     /// `other_element` is the element being dragged.
     Leave(DragLeaveEvent),
 
-    /// A dragged element was dropped on this target — sent when the pointer is released
-    /// while over this target. `other_element` is the element being dragged.
+    /// A dragged element was let go here. `other_element` is the element being dragged.
     ///
-    /// The drag source receives [`DragSourceEvent::End`] right after this event (with
-    /// `other_element` set to this target's ID). The source only receives
-    /// [`DragSourceEvent::Cancel`] if the drag was aborted by a `PointerCancel` event,
-    /// not based on whether a drop target handles this event.
+    /// It goes from the view under the pointer outwards until a view stops it. A view takes the
+    /// drop by stopping it or by `cx.prevent_default()`, and the dragged view then does not fly
+    /// back to its place.
     ///
-    /// No preventable default action.
+    /// The drag source receives [`DragSourceEvent::End`] right after this event, whether anybody
+    /// took it or not, with the view that did in `other_element`.
     Drop(DragEndEvent),
 }
 
@@ -1156,8 +1293,9 @@ pub enum Event {
     /// - `Cancel`: Gesture cancelled (releases capture, cancels pending clicks)
     /// - `Enter`: Pointer entered this element (Target phase only, fired when hover state changes)
     /// - `Leave`: Pointer left this element (Target phase only, fired when hover state changes)
-    /// - `Scroll`: Scroll wheel/touchpad input
     /// - `Gesture`: Touchpad gestures (pinch, rotate)
+    ///
+    /// `Scroll` never comes here: a wheel is an [`Event::PointerWheel`].
     ///
     /// # Default Actions
     /// Call `cx.prevent_default()` to suppress these behaviors.
@@ -1167,15 +1305,13 @@ pub enum Event {
     /// - [`PointerEvent::Move`]: If the pointer has moved beyond the drag threshold while a button
     ///   is held, begins a drag operation (`DragSourceEvent::Start` fires). While a drag is active,
     ///   fires drag source/target move and enter/leave events as the pointer moves.
-    /// - [`PointerEvent::Up`]: Ends any active drag (fires `DragSourceEvent::End` or
-    ///   `DragSourceEvent::Cancel` depending on whether a target accepted). Releases pointer capture
-    ///   unconditionally. On non-macOS platforms, shows the context menu on secondary button release.
+    /// - [`PointerEvent::Up`]: Ends any active drag (fires `DragTargetEvent::Drop` if a view is under the
+    ///   pointer, then `DragSourceEvent::End`). Releases pointer capture unconditionally. On non-macOS platforms, shows the context menu on secondary button release.
     /// - [`PointerEvent::Leave`]: Clears all hover state, firing synthetic `PointerLeave` events
     ///   for all currently-hovered elements.
     /// - [`PointerEvent::Cancel`]: Aborts any active drag (`DragSourceEvent::Cancel` fires).
     ///   Releases pointer capture unconditionally.
-    /// - [`PointerEvent::Enter`], [`PointerEvent::Scroll`], [`PointerEvent::Gesture`]: No
-    ///   preventable default action.
+    /// - [`PointerEvent::Enter`], [`PointerEvent::Gesture`]: No preventable default action.
     ///
     /// # Example
     /// ```rust
@@ -1193,6 +1329,29 @@ pub enum Event {
     /// }
     /// ```
     Pointer(PointerEvent),
+
+    /// A turn of a wheel, or fingers that scroll on a touchpad.
+    ///
+    /// # Routing
+    /// - **Spatial routing**: Hit-tested at the pointer location. While a view has captured the
+    ///   pointer, it goes to that view. The events of one gesture all take the path of the first:
+    ///   see [`PointerWheel`](listener::PointerWheel).
+    /// - **Phases**: Capture, Target, Bubble
+    ///
+    /// # Default Actions
+    /// No preventable default action. One [`Scroll`](crate::views::Scroll) on the path scrolls by
+    /// it, and lets it go on if it has nothing left to scroll.
+    ///
+    /// # Example
+    /// ```rust
+    /// # use floem::event::Event;
+    /// fn handle(event: Event) {
+    ///     if let Event::PointerWheel(wheel) = event {
+    ///         println!("Scrolls by {:?}", wheel.scroll_delta(None, None));
+    ///     }
+    /// }
+    /// ```
+    PointerWheel(PointerWheelEvent),
 
     /// Keyboard events for key presses and releases.
     ///
@@ -1249,7 +1408,7 @@ pub enum Event {
     ///
     /// # Routing
     /// - **Spatial routing**: Hit-tested at the drag location
-    /// - **Phases**: Target phase only (no capture/bubble)
+    /// - **Phases**: `Drop` in Capture, Target, Bubble, the others in the Target phase only
     ///
     /// # Hover State
     /// FileDrag events maintain separate hover state from pointer events. When a file
@@ -1448,7 +1607,7 @@ pub enum Event {
     ///
     /// - `Click`: Generated when pointer down+up occur on the same view within threshold,
     ///   OR when Space/Enter pressed on focused view
-    /// - `DoubleClick`: Generated when two clicks occur rapidly (count > 1)
+    /// - `DoubleClick`: Generated when two clicks occur rapidly. A third in a row makes none
     /// - `SecondaryClick`: Generated from right-click (secondary button)
     ///
     /// # Click Detection
@@ -1484,7 +1643,7 @@ pub enum Event {
     ///
     /// # Routing
     /// - **Source events**: Directed to the view being dragged (Target phase only)
-    /// - **Target events**: Spatial routing via hit-testing (Target phase only, except Move which uses STANDARD phases)
+    /// - **Target events**: Spatial routing via hit-testing (`Enter` and `Leave` in the Target phase only, `Move` and `Drop` in the STANDARD phases)
     ///
     /// # Drag Lifecycle
     ///
@@ -1505,9 +1664,10 @@ pub enum Event {
     ///
     /// ## Ending Drag
     /// The drag ends with one of:
-    /// - **Released over a target**: Target receives `Drop`, then source receives `End` with
-    ///   `other_element: Some(target_id)`, then the `Leave` events are sent.
-    /// - **Released without a target**: Source receives `End` with `other_element: None`.
+    /// - **Released over a view**: `Drop` goes from that view outwards until one stops it, then the
+    ///   source receives `End` with the view that took the drop, or `None`, as `other_element`,
+    ///   then the `Leave` events are sent.
+    /// - **Released over no view**: Source receives `End` with `other_element: None`.
     /// - **System cancel**: Source receives `Cancel` when the drag is aborted by a
     ///   `PointerCancel` event (e.g., touch interrupted).
     ///
@@ -1558,6 +1718,7 @@ impl std::fmt::Debug for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Event::Pointer(e) => f.debug_tuple("Pointer").field(e).finish(),
+            Event::PointerWheel(e) => f.debug_tuple("PointerWheel").field(e).finish(),
             Event::Key(e) => f.debug_tuple("Key").field(e).finish(),
             Event::FileDrag(e) => f.debug_tuple("FileDrag").field(e).finish(),
             Event::PointerCapture(e) => f.debug_tuple("PointerCapture").field(e).finish(),
@@ -1579,6 +1740,7 @@ impl Clone for Event {
     fn clone(&self) -> Self {
         match self {
             Self::Pointer(arg0) => Self::Pointer(arg0.clone()),
+            Self::PointerWheel(arg0) => Self::PointerWheel(arg0.clone()),
             Self::Key(arg0) => Self::Key(arg0.clone()),
             Self::FileDrag(arg0) => Self::FileDrag(arg0.clone()),
             Self::PointerCapture(arg0) => Self::PointerCapture(*arg0),
@@ -1594,8 +1756,9 @@ impl Clone for Event {
 }
 
 impl Event {
+    /// Whether it comes from a pointer. A wheel's does.
     pub fn is_pointer(&self) -> bool {
-        matches!(self, Event::Pointer(_))
+        matches!(self, Event::Pointer(_) | Event::PointerWheel(_))
     }
 
     pub fn is_pointer_down(&self) -> bool {
@@ -1711,7 +1874,7 @@ impl Event {
             Event::FileDrag(FileDragEvent::Drop(_)) => true,
 
             // Block all other pointer events
-            Event::Pointer(_) => false,
+            Event::Pointer(_) | Event::PointerWheel(_) => false,
 
             // Block new capture
             Event::PointerCapture(_) => false,
@@ -1747,9 +1910,7 @@ impl Event {
             | Event::Pointer(PointerEvent::Up(PointerButtonEvent { state, .. }))
             | Event::Pointer(PointerEvent::Move(PointerUpdate { current: state, .. }))
             | Event::Pointer(PointerEvent::Gesture(PointerGestureEvent { state, .. }))
-            | Event::Pointer(PointerEvent::Scroll(PointerScrollEvent { state, .. })) => {
-                Some(state.logical_point())
-            }
+            | Event::PointerWheel(PointerWheelEvent { state, .. }) => Some(state.logical_point()),
             Event::FileDrag(file_drag_event) => Some(file_drag_event.logical_point()),
             _ => None,
         }
@@ -1785,7 +1946,8 @@ impl Event {
     /// # Event Types Transformed
     ///
     /// This method transforms position data for:
-    /// - `PointerEvent` variants (Down, Up, Move, Scroll, Gesture)
+    /// - `PointerEvent` variants (Down, Up, Move, Gesture)
+    /// - `PointerWheelEvent`
     /// - `FileDragEvent` variants (Enter, Move, Leave, Dropped)
     /// - `DragTarget` and `DragSource` events (both current and start positions)
     /// - Custom events (via their `transform` method)
@@ -1797,9 +1959,9 @@ impl Event {
                 PointerEvent::Down(PointerButtonEvent { state, .. })
                 | PointerEvent::Up(PointerButtonEvent { state, .. })
                 | PointerEvent::Gesture(PointerGestureEvent { state, .. })
-                | PointerEvent::Move(PointerUpdate { current: state, .. })
-                | PointerEvent::Scroll(PointerScrollEvent { state, .. }),
-            ) => {
+                | PointerEvent::Move(PointerUpdate { current: state, .. }),
+            )
+            | Self::PointerWheel(PointerWheelEvent { state, .. }) => {
                 let point = state.logical_point();
                 let transformed_point = transform * point;
                 let phys_pos = LogicalPosition::new(transformed_point.x, transformed_point.y)
@@ -1861,7 +2023,10 @@ impl Event {
             }
 
             Self::Pointer(
-                PointerEvent::Cancel(_) | PointerEvent::Leave(_) | PointerEvent::Enter(_),
+                PointerEvent::Cancel(_)
+                | PointerEvent::Leave(_)
+                | PointerEvent::Enter(_)
+                | PointerEvent::Scroll(_),
             )
             | Self::Key(_)
             | Self::PointerCapture(_)
@@ -1891,7 +2056,9 @@ impl Event {
             Self::Pointer(PointerEvent::Down { .. }) => PointerDown::listener_key(),
             Self::Pointer(PointerEvent::Up { .. }) => PointerUp::listener_key(),
             Self::Pointer(PointerEvent::Move(_)) => PointerMove::listener_key(),
-            Self::Pointer(PointerEvent::Scroll { .. }) => PointerWheel::listener_key(),
+            // Never comes: a wheel is a `PointerWheel`.
+            Self::Pointer(PointerEvent::Scroll { .. }) => return keys,
+            Self::PointerWheel(_) => PointerWheel::listener_key(),
             Self::Pointer(PointerEvent::Leave(_)) => PointerLeave::listener_key(),
             Self::Pointer(PointerEvent::Enter(_)) => PointerEnter::listener_key(),
             Self::Pointer(PointerEvent::Cancel(_)) => PointerCancel::listener_key(),
@@ -2008,7 +2175,7 @@ impl Event {
             Self::Focus(_) => keys.push(AnyFocus::listener_key()),
             Self::Ime(_) => keys.push(AnyIme::listener_key()),
             Self::Drag(de) => {
-                keys.push(AnyDragSource::listener_key());
+                keys.push(AnyDrag::listener_key());
                 match de {
                     DragEvent::Source(_) => keys.push(AnyDragSource::listener_key()),
                     DragEvent::Target(_) => keys.push(AnyDragTarget::listener_key()),
@@ -2073,52 +2240,6 @@ pub struct ScrollTo {
 }
 
 custom_event!(@heard_by listener::ScrollTo; ScrollTo);
-
-pub trait PointerScrollEventExt {
-    /// Resolve scroll delta to points/pixels.
-    ///
-    /// Converts the scroll delta to a pixel-based Vec2, using the provided line and page sizes
-    /// when available. Falls back to reasonable defaults if not provided.
-    ///
-    /// # Arguments
-    /// * `line_size` - Optional size to use for line-based scrolling (e.g., mouse wheel clicks)
-    /// * `page_size` - Optional size to use for page-based scrolling (e.g., page up/down)
-    fn resolve_to_points(&self, line_size: Option<Size>, page_size: Option<Size>) -> Vec2;
-}
-
-/// The distance in logical pixels one wheel line scrolls when the view gives no line size.
-pub(crate) const DEFAULT_SCROLL_LINE: f64 = 20.0;
-
-impl PointerScrollEventExt for PointerScrollEvent {
-    fn resolve_to_points(&self, line_size: Option<Size>, page_size: Option<Size>) -> Vec2 {
-        match &self.delta {
-            ScrollDelta::PixelDelta(delta) => {
-                let log = delta.to_logical(self.state.scale_factor);
-                Vec2 { x: log.x, y: log.y }
-            }
-            ScrollDelta::LineDelta(x, y) => {
-                // Convert line delta to pixel delta
-                // Use provided line size or fall back to reasonable default
-                let line_height = line_size.map(|s| s.height).unwrap_or(DEFAULT_SCROLL_LINE);
-                let line_width = line_size.map(|s| s.width).unwrap_or(DEFAULT_SCROLL_LINE);
-                Vec2 {
-                    x: (*x as f64) * line_width,
-                    y: (*y as f64) * line_height,
-                }
-            }
-            ScrollDelta::PageDelta(x, y) => {
-                // Page deltas are synthetic (e.g., clicking scrollbar well)
-                // Use provided page size or fall back to larger multiplier
-                let page_height = page_size.map(|s| s.height).unwrap_or(200.0);
-                let page_width = page_size.map(|s| s.width).unwrap_or(200.0);
-                Vec2 {
-                    x: (*x as f64) * page_width,
-                    y: (*y as f64) * page_height,
-                }
-            }
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {

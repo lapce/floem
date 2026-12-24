@@ -12,11 +12,10 @@ use crate::{
     },
     prelude::*,
     style::{FontSize, OverflowX, OverflowY, TextColor, theme::Theme},
-    theme::StyleThemeExt as _,
     unit::LengthAuto,
     views::{
-        Button, CheckboxClass, Decorators, Label, ListClass, ListItemClass, Stack,
-        TabSelectorClass, resizable::Resizable,
+        Button, CheckboxClass, Decorators, Label, RowClass, RowListClass, Stack, TabSelectorClass,
+        resizable::Resizable,
     },
     window::WindowConfig,
 };
@@ -49,7 +48,7 @@ pub fn capture(window_id: WindowId) {
                 let tab_item = |name, index| {
                     Label::new(name)
                         .class(TabSelectorClass)
-                        .action(move || selected.set(index))
+                        .on_click(move |_| selected.set(index))
                         .style(move |s| s.set_selected(selected.get() == index))
                 };
 
@@ -75,7 +74,7 @@ pub fn capture(window_id: WindowId) {
                         _ => panic!(),
                     },
                 )
-                .style(|s| s.flex_basis(0.0).min_height(0.0).flex_grow(1.0_f32));
+                .style(|s| s.flex_basis(0.0).min_height(0.0).flex_grow(1.0));
 
                 let separator = Empty::new().style(move |s| {
                     s.width_full()
@@ -178,14 +177,14 @@ fn inspector_view(
             s.width_full()
                 .height_full()
                 .with_theme(|s, t| s.background(t.bg_base()))
-                .class(scroll::Handle, |s| {
+                .class(scroll::ScrollHandleClass, |s| {
                     s.border_radius(4.0)
                         .background(Color::from_rgba8(166, 166, 166, 140))
                         .set(scroll::Rounded, false)
                         .active(|s| s.background(Color::from_rgb8(166, 166, 166)))
                         .hover(|s| s.background(Color::from_rgb8(184, 184, 184)))
                 })
-                .class(scroll::Track, |s| {
+                .class(scroll::ScrollTrackClass, |s| {
                     s.hover(|s| s.background(Color::from_rgba8(166, 166, 166, 30)))
                 })
         })
@@ -226,7 +225,7 @@ fn capture_view(
             .keyboard_navigable()
     });
     let image_view = InspectorImageView::new(image, capture.clone(), capture_view, datas);
-    let recapture = Button::new().children("Recapture").action(move || {
+    let recapture = Button::new().children("Recapture").on_click(move |_| {
         add_app_update_event(AppUpdateEvent::CaptureWindow {
             window_id,
             capture: capture_s.write_only(),
@@ -254,7 +253,7 @@ fn capture_view(
             Label::new(label),
         ))
         .style(|s| s.items_center().gap(3)))
-        .action(move || signal.update(|s| *s = !*s))
+        .on_click(move |_| signal.update(|s| *s = !*s))
     };
 
     let view_tree_horizontal_split = RwSignal::new(false);
@@ -284,7 +283,7 @@ fn capture_view(
                         .into_any(),
                     _ => panic!(),
                 }
-                .style(|s| s.min_size(0, 0.).flex_grow(1.0_f32)),
+                .style(|s| s.min_size(0, 0.).flex_grow(1.0)),
             )
             .style(|s| {
                 s.width_full()
@@ -298,7 +297,7 @@ fn capture_view(
     let clear = Button::new()
         .children("Clear selection")
         .style(move |s| s.apply_if(capture_view.selected.get().is_none(), |s| s.hide()))
-        .action(move || capture_view.selected.set(None));
+        .on_click(move |_| capture_view.selected.set(None));
 
     let tabs = Stack::vertical()
         .children((
@@ -314,14 +313,14 @@ fn capture_view(
                                 .margin_left(LengthAuto::Auto)
                         })
                         .class(TabSelectorClass)
-                        .action(move || active_tab.set(0)),
+                        .on_click(move |_| active_tab.set(0)),
                     "stats"
                         .style(move |s| {
                             s.apply_if(active_tab.get() == 1, |s| s.set_selected(true))
                                 .margin_right(LengthAuto::Auto)
                         })
                         .class(TabSelectorClass)
-                        .action(move || active_tab.set(1)),
+                        .on_click(move |_| active_tab.set(1)),
                 ))
                 .style(|s| s.items_end().gap(10).padding_top(5)),
             tab,
@@ -331,24 +330,25 @@ fn capture_view(
     let left = Stack::vertical()
         .children((
             header("Captured Window"),
-            Resizable::new((
-                Scroll::new(image_view).style(|s| {
-                    s.min_size(0, 0)
-                        .flex_grow(1.0_f32)
-                        .grid()
-                        .items_center()
-                        .justify_items(AlignItems::CENTER)
+            Resizable::new()
+                .children((
+                    Scroll::new(image_view).style(|s| {
+                        s.min_size(0, 0)
+                            .flex_grow(1.0)
+                            .grid()
+                            .items_center()
+                            .justify_items(AlignItems::CENTER)
+                    }),
+                    tabs,
+                ))
+                .custom_sizes(move || vec![(0, size.height.min(500.))])
+                .style(move |s| {
+                    s.size_full()
+                        .apply_if(selected_view_horizontal_split.get(), |s| s.flex_col())
+                        .min_size(0., 0.)
                 }),
-                tabs,
-            ))
-            .custom_sizes(move || vec![(0, size.height.min(500.))])
-            .style(move |s| {
-                s.size_full()
-                    .apply_if(selected_view_horizontal_split.get(), |s| s.flex_col())
-                    .min_size(0., 0.)
-            }),
         ))
-        .style(|s| s.min_size(0., 0.).flex_grow(1.0_f32));
+        .style(|s| s.min_size(0., 0.).flex_grow(1.0));
 
     let root = capture.root.clone();
     let tree = view_tree(capture.clone(), capture_view, datas);
@@ -425,14 +425,10 @@ fn capture_view(
             .into_view()
     };
 
-    let tree = tree.style(|s| {
-        s.height_full()
-            .min_width(0)
-            .flex_basis(0)
-            .flex_grow(1.0_f32)
-    });
+    let tree = tree.style(|s| s.height_full().min_width(0).flex_basis(0).flex_grow(1.0));
 
-    Resizable::new((left, tree))
+    Resizable::new()
+        .children((left, tree))
         .style(move |s| {
             s.size_full()
                 .max_width_full()
@@ -471,15 +467,15 @@ fn view_tree(
             move |(_, _, data)| data.id,
             move |(_, level, rw_data)| {
                 let capture = capture.clone();
-                tree_node(&rw_data, capture_signal, capture, level, datas).class(ListItemClass)
+                tree_node(&rw_data, capture_signal, capture, level, datas).class(RowClass)
             },
         )
-        .class(ListClass)
+        .class(RowListClass)
         .style(|s| {
             s.flex_col()
-                .flex_grow(1.0_f32)
+                .flex_grow(1.0)
                 .min_size(0., 0.)
-                .class(ListItemClass, |s| {
+                .class(RowClass, |s| {
                     s.width_full()
                         .hover(|s| s.with_theme(|s, t| s.background(t.bg_elevated())))
                 })
@@ -490,7 +486,7 @@ fn view_tree(
     .on_event_cont(listener::PointerLeave, move |_, _| {
         capture_signal_clone.highlighted.set(None)
     })
-    .action(move || capture_signal_clone.selected.set(None))
+    .on_click(move |_| capture_signal_clone.selected.set(None))
     .scroll_to(move || {
         let focus_line = focus_line.get();
         Some((0.0, focus_line.saturating_sub(1) as f64 * 20.0).into())
@@ -525,7 +521,7 @@ fn tree_node(
                 .text_clip()
                 .apply_if(selected.get() == Some(id), |s| s.set_selected(true))
         })
-        .action(move || selected.set(Some(id)))
+        .on_click(move |_| selected.set(Some(id)))
         .on_event_cont(listener::PointerEnter, move |_, _| {
             highlighted.set(Some(id))
         });
@@ -618,7 +614,7 @@ fn tree_node_name(view: &CapturedData, marge_left: f64) -> impl IntoView {
             }
             None => s.width(12.0).height(12.0).margin_right(4.0),
         })
-        .action(move || {
+        .on_click(move |_| {
             if let Some(expanded) = ty {
                 expanded.set(!expanded.get_untracked());
             }
@@ -664,7 +660,7 @@ impl InspectorImageView {
         register_capture_elements(id, &capture.root, &mut element_to_data_id);
         id.request_box_tree_commit();
         Self {
-            id: id.get_element_id(),
+            id: id.element_id(),
             capture,
             capture_view,
             datas,
@@ -733,7 +729,7 @@ fn register_capture_elements(
         }
     }
 
-    let root_element = owner_id.get_element_id();
+    let root_element = owner_id.element_id();
     register_one(owner_id, root, root_element, element_to_data_id);
 }
 

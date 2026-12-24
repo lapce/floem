@@ -1,47 +1,256 @@
-//! # View and Widget Traits
-//! Views are self-contained components that can be composed together to create complex UIs.
-//! Views are the main building blocks of Floem.
+//! Views, and how to build one of your own.
 //!
-//! Views are structs that implement the [`View`] and `Widget` traits. Many of these structs will also contain a child field that also implements [`View`]. In this way, views can be composed together easily to create complex UIs. This is the most common way to build UIs in Floem. For more information on how to compose views check out the [views](crate::views) module.
+//! Most views are put together from others: a function that returns
+//! `Stack::vertical().children(..)` is enough, and [`views`](crate::views) has what goes in it. A
+//! type of its own that implements [`View`] is for what those cannot do, such as something drawn by
+//! hand that takes the pointer.
 //!
-//! Creating a struct and manually implementing the [`View`] and `Widget` traits is typically only needed for building new widgets and for special cases. The rest of this module documentation is for help when manually implementing [`View`] and `Widget` on your own types.
+//! This page builds one, a row of five dots that shows a rating and lets the user pick another:
 //!
+//! ```
+//! use std::any::Any;
 //!
-//! ## The View and Widget Traits
-//! The [`View`] trait is the trait that Floem uses to build  and display elements, and it builds on the `Widget` trait. The `Widget` trait contains the methods for implementing updates, styling, layout, events, and painting.
-//! Eventually, the goal is for Floem to integrate the `Widget` trait with other rust UI libraries so that the widget layer can be shared among all compatible UI libraries.
+//! use floem::accesskit::{Node, Role};
+//! use floem::context::{EventCx, PaintCx, StyleCx, UpdateCx};
+//! use floem::event::{Event, EventPropagation, Phases, RouteKind};
+//! use floem::kurbo::{Circle, Size};
+//! use floem::prelude::*;
+//! use floem::style::{FontSize, Style, StyleClass, StyleClassRef};
+//! use floem::ui_events::{
+//!     keyboard::{Key, KeyState, NamedKey},
+//!     pointer::{PointerButton, PointerEvent},
+//! };
+//! use floem::view::MeasureCx;
+//! use floem::{Renderer, ViewId, custom_event, prop, prop_extractor, style_class};
 //!
-//! ## State management
+//! const DOTS: usize = 5;
 //!
-//! For all reactive state that your type contains, either in the form of signals or derived signals, you need to process the changes within an effect.
-//! The most common pattern is to [`get`](floem_reactive::ReadSignal::get) the data in an effect and pass it in to `id.update_state()` and then handle that data in the `update` method of the View trait.
+//! prop!(pub DotColor: Color {} = palette::css::ORANGE);
+//! prop_extractor! { RatingStyle { color: DotColor, font_size: FontSize } }
+//! style_class!(pub RatingClass);
 //!
-//! For example a minimal slider might look like the following. First, we define the struct with the `ViewData` that contains the `Id`.
-//! Then, the slider's constructor builds it. As part of the constructor we create an effect that will be re-run every time the signals in the  `percent` closure change.
-//! In the effect we send the change to the associated `Id`. This change can then be handled in the `Widget::update` method.
-//! ```rust
-//! use floem::ViewId;
-//! use floem::reactive::*;
+//! /// Fired when the user picks another rating.
+//! #[derive(Clone, Debug, PartialEq)]
+//! pub struct RatingChanged(pub usize);
+//! custom_event!(RatingChanged for Rating);
 //!
-//! struct Slider {
+//! /// Five dots in a row, as many of them filled as the rating says.
+//! pub struct Rating {
 //!     id: ViewId,
+//!     value: usize,
+//!     style: RatingStyle,
 //! }
-//! impl Slider {
-//!     pub fn new(percent: impl Fn() -> f32 + 'static) -> Self {
-//!         let id = ViewId::new();
 //!
-//!         // If the following effect is not created, and `percent` is accessed directly,
-//!         // `percent` will only be accessed a single time and will not be reactive.
-//!         // Therefore the following `Effect::new` is necessary for reactivity.
-//!         Effect::new(move |_| {
-//!             let percent = percent();
-//!             id.update_state(percent);
-//!         });
-//!         Slider { id }
+//! impl Rating {
+//!     pub fn new(value: impl Fn() -> usize + 'static) -> Self {
+//!         let id = ViewId::new();
+//!         Effect::new(move |_| id.update_state(value()));
+//!         Rating {
+//!             id,
+//!             value: 0,
+//!             style: Default::default(),
+//!         }
+//!     }
+//!
+//!     pub fn on_change(self, on_change: impl Fn(usize) + 'static) -> Self {
+//!         self.on_event_stop(RatingChanged::listener(), move |_, changed| {
+//!             on_change(changed.0)
+//!         })
+//!     }
+//!
+//!     fn pick(&self, value: usize) {
+//!         if value != self.value {
+//!             let to_this_view = RouteKind::Directed {
+//!                 target: self.id.element_id(),
+//!                 phases: Phases::TARGET,
+//!             };
+//!             self.id
+//!                 .route_event(Event::new_custom(RatingChanged(value)), to_this_view);
+//!         }
 //!     }
 //! }
+//!
+//! impl View for Rating {
+//!     fn id(&self) -> ViewId {
+//!         self.id
+//!     }
+//!
+//!     fn view_class(&self) -> Option<StyleClassRef> {
+//!         Some(RatingClass::class_ref())
+//!     }
+//!
+//!     fn view_style(&self) -> Option<Style> {
+//!         Some(Style::new().theme_focus())
+//!     }
+//!
+//!     fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn Any>) {
+//!         if let Ok(value) = state.downcast::<usize>() {
+//!             self.value = *value;
+//!             self.id.request_paint();
+//!         }
+//!     }
+//!
+//!     fn style_pass(&mut self, cx: &mut StyleCx<'_>) {
+//!         if self.style.read(cx) {
+//!             let _ = self.id.mark_view_layout_dirty();
+//!             self.id.request_layout();
+//!             self.id.request_paint();
+//!         }
+//!     }
+//!
+//!     fn measure(&mut self, _cx: &mut MeasureCx) -> Option<Size> {
+//!         let dot = self.style.font_size();
+//!         Some(Size::new(DOTS as f64 * dot, dot))
+//!     }
+//!
+//!     fn paint(&mut self, cx: &mut PaintCx) {
+//!         let content = self.id.local_content_rect();
+//!         let dot = self.style.font_size();
+//!         for at in 0..DOTS {
+//!             let middle = content.origin() + ((at as f64 + 0.5) * dot, dot / 2.0);
+//!             let filled = at < self.value;
+//!             let color = self
+//!                 .style
+//!                 .color()
+//!                 .multiply_alpha(if filled { 1.0 } else { 0.2 });
+//!             cx.fill(&Circle::new(middle, dot * 0.4), color, 0.0);
+//!         }
+//!     }
+//!
+//!     fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
+//!         match &cx.event {
+//!             Event::Pointer(PointerEvent::Down(press))
+//!                 if press.button.is_none_or(|button| button == PointerButton::Primary) =>
+//!             {
+//!                 let x = press.state.logical_point().x - self.id.local_content_rect().x0;
+//!                 let dot = (x / self.style.font_size()).max(0.0) as usize;
+//!                 self.pick(dot.min(DOTS - 1) + 1);
+//!             }
+//!             Event::Key(key) if key.event.state == KeyState::Down => match key.event.key {
+//!                 Key::Named(NamedKey::ArrowRight) => self.pick(DOTS.min(self.value + 1)),
+//!                 Key::Named(NamedKey::ArrowLeft) => self.pick(self.value.saturating_sub(1)),
+//!                 _ => return EventPropagation::Continue,
+//!             },
+//!             _ => return EventPropagation::Continue,
+//!         }
+//!         EventPropagation::Stop
+//!     }
+//!
+//!     fn semantics(&self, node: &mut Node) {
+//!         node.set_role(Role::Slider);
+//!         node.set_min_numeric_value(0.0);
+//!         node.set_max_numeric_value(DOTS as f64);
+//!         node.set_numeric_value(self.value as f64);
+//!     }
+//! }
+//!
+//! // An app uses it as any other view.
+//! fn stars(stars: RwSignal<usize>) -> impl IntoView {
+//!     Rating::new(move || stars.get())
+//!         .on_change(move |value| stars.set(value))
+//!         .style(|s| s.font_size(20).set(DotColor, palette::css::GOLD))
+//! }
+//! # let rating = RwSignal::new(2);
+//! # let mut harness = floem::headless::HeadlessHarness::open(move |_| stars(rating), (200.0, 50.0));
+//! # harness.settle().unwrap();
+//! # harness.click(70.0, 10.0);
+//! # assert_eq!(rating.get_untracked(), 4);
 //! ```
 //!
+//! ## State
+//!
+//! A view has a [`ViewId`], made with it, and gives it from [`View::id`]. The struct is made once.
+//! What changes later comes in by a message: an effect reads the signals and sends the value with
+//! [`ViewId::update_state`], and [`View::update`] stores it and asks for what it changes, here to
+//! paint again. A signal read outside an effect is read once.
+//!
+//! What to ask for, all on [`ViewId`]:
+//!
+//! | What changed | Call |
+//! |---|---|
+//! | what the view draws | [`request_paint`](ViewId::request_paint) |
+//! | the size of its content | [`mark_view_layout_dirty`](ViewId::mark_view_layout_dirty) and [`request_layout`](ViewId::request_layout) |
+//! | what [`View::view_style`] gives | [`request_style`](ViewId::request_style) with [`StyleReason::view_style`](crate::style::recalc::StyleReason::view_style) |
+//! | what [`View::semantics`] tells, other than by a message or a signal | [`request_semantics`](ViewId::request_semantics) |
+//!
+//! ## Size
+//!
+//! [`View::measure`] gives the size of the content, here from the font size. Layout adds the
+//! padding and the border, and the view's style can give it another size. [`MeasureCx`] has the
+//! width when layout has settled it, for content that wraps. A view with nothing to measure leaves
+//! it out and takes its size from its style.
+//!
+//! ## Painting
+//!
+//! [`View::paint`] draws with the [`PaintCx`], which is a [`Renderer`], from the view's own top
+//! left corner. [`ViewId::local_content_rect`] is the box inside the padding and the border. floem
+//! has drawn the background and the border by then, and draws the children after.
+//!
+//! A view that moves something by hand takes the time from [`ViewId::now`], and asks to paint again
+//! while it moves.
+//!
+//! ## Styles
+//!
+//! [`prop!`](crate::prop) makes a style property, and [`prop_extractor!`](crate::prop_extractor) a
+//! struct that reads some of them, floem's own too, in [`View::style_pass`]. `read` returns whether
+//! one has changed. [`style_class!`](crate::style_class) and [`View::view_class`] give the view a
+//! class, by which a theme or an app styles all of its kind. [`View::view_style`] is the style it
+//! starts from, under all others.
+//!
+//! ## Pointer and keyboard
+//!
+//! [`View::event`] takes the events of the view and of the views in it, with every position from
+//! the view's own top left corner. It returns [`EventPropagation::Stop`] for one it has used. A view
+//! that wants an event before the views in it takes it in [`View::event_capture`].
+//!
+//! Keys go to the view that has the focus. `keyboard_navigable` in its style lets the view have it,
+//! by the Tab key or a click. The rating's `theme_focus` does the same, and shows it by an outline. [`ViewId::request_focus`] gives it the focus by hand.
+//!
+//! ## An event of its own
+//!
+//! [`custom_event!`](crate::custom_event) makes a type an event, and names the view that fires it,
+//! so that listening for it on another does not compile. [`ViewId::route_event`] fires it. A method
+//! such as `on_change` spares an app the listener. The rating does not store the value it was given
+//! by a click: the app does, and the effect brings it back.
+//!
+//! ## For a screen reader
+//!
+//! [`View::semantics`] says what the view is and what it shows. See
+//! [`accessibility`](crate::accessibility). Tests find the view by it too.
+//!
+//! ## Children
+//!
+//! A view that holds others implements [`ParentView`], most often with nothing in it, and gets
+//! `children` and its kin. floem lays its children out by the view's style, and paints them and
+//! sends them events, so it does no more for them. They give the view its size, and `measure` is not
+//! called:
+//!
+//! ```
+//! use floem::prelude::*;
+//! use floem::ViewId;
+//!
+//! struct Card {
+//!     id: ViewId,
+//! }
+//!
+//! impl View for Card {
+//!     fn id(&self) -> ViewId {
+//!         self.id
+//!     }
+//! }
+//!
+//! impl ParentView for Card {}
+//!
+//! let card = Card { id: ViewId::new() };
+//! card.children(("Dots", Empty::new()));
+//! ```
+//!
+//! ## Testing it
+//!
+//! A [`HeadlessHarness`](crate::headless::HeadlessHarness) opens a window with no screen, and
+//! clicks, types and reads what was drawn. The
+//! [rating example](https://github.com/lapce/floem/tree/main/examples/rating) is this view with its
+//! tests.
 
 mod id;
 mod into_children;
@@ -57,8 +266,9 @@ mod storage;
 pub mod tuple;
 mod view_ref;
 
+pub use id::ViewId;
+pub(crate) use id::process_pending_scope_reparents;
 pub(crate) use id::request_structural_selector_restyle;
-pub use id::{ViewId, process_pending_scope_reparents};
 #[doc(hidden)]
 pub use into_children::ChildrenSource;
 pub use into_children::IntoChildren;
@@ -68,9 +278,12 @@ pub use into_value::ValueSource;
 pub use into_value::{IntoText, IntoValue};
 #[doc(hidden)]
 pub use marker::{Reactive, Static};
-pub use state::*;
+pub(crate) use state::*;
 pub(crate) use storage::*;
-pub use storage::{BaselineFn, FinalizeFn, LayoutNodeCx, LayoutTree, MeasureCx, MeasureFn};
+pub use storage::{
+    AvailableSpace, BaselineFn, FinalizeFn, LayoutNodeCx, LayoutTree, MeasureCx, MeasureFn,
+    MeasureFnCx,
+};
 pub use tuple::*;
 pub use view_ref::ViewRef;
 
@@ -250,13 +463,10 @@ pub trait ParentView: HasViewId + Sized {
         None
     }
 
-    /// Adds a single child to this view.
-    #[deprecated(
-        since = "0.3.0",
-        note = "use `children`, which takes one view as well as a list"
-    )]
-    fn child(self, child: impl IntoView + 'static) -> Self {
-        self.children(child)
+    /// What this view keeps in place of `child`: `child` itself, or a view around it.
+    #[doc(hidden)]
+    fn holder_of(child: AnyView) -> AnyView {
+        child
     }
 
     /// Adds children to this view: one view or a list of them (an array, a tuple, a `Vec`, a
@@ -318,11 +528,18 @@ pub trait ParentView: HasViewId + Sized {
                 let children = id
                     .find_scope()
                     .unwrap_or_else(Scope::current)
-                    .enter(children);
+                    .enter(move || {
+                        children()
+                            .into_iter()
+                            .map(Self::holder_of)
+                            .collect::<Vec<_>>()
+                    });
                 for child in &children {
                     id::assert_same_root(id, child.id());
                 }
+                id.set_child_call_waiting(call, children.iter().map(|child| child.id()).collect());
                 id.setup_reactive_children_deferred(move || {
+                    id.set_child_call_waiting(call, Vec::new());
                     id.attach_child_call_views(call, children);
                     id.request_all();
                 });
@@ -331,8 +548,9 @@ pub trait ParentView: HasViewId + Sized {
                 let site = CallSite::caller();
                 id.setup_reactive_children_deferred(move || {
                     id.in_child_call_scope(call, || {
-                        let children_fn =
-                            Box::new(Scope::current().enter_child(move |_| children_fn()));
+                        let children_fn = Box::new(Scope::current().enter_child(move |_| {
+                            children_fn().into_iter().map(Self::holder_of).collect()
+                        }));
                         let replacer = ChildReplacer::new(id, call);
                         let for_effect = replacer.clone();
                         let (initial_children, initial_scope) = site.updater(
@@ -347,86 +565,6 @@ pub trait ParentView: HasViewId + Sized {
                 });
             }
         }
-        self
-    }
-
-    /// Adds reactive children that update when signals change: [`ParentView::children`] with
-    /// a closure.
-    #[deprecated(since = "0.3.0", note = "use `children` with a closure")]
-    #[cfg_attr(debug_assertions, track_caller)]
-    fn derived_children<CF, C>(self, children_fn: CF) -> Self
-    where
-        CF: Fn() -> C + 'static,
-        C: IntoViewIter + 'static,
-    {
-        self.children(children_fn)
-    }
-
-    /// Adds a single reactive child with explicit state tracking.
-    ///
-    /// Takes two closures: one that tracks reactive dependencies and returns state,
-    /// and another that builds a view from that state. When the state changes, this call's
-    /// child is replaced in its place (see [`ParentView::children`]); the old child is removed from
-    /// the view tree and its scope disposed. Removing the view stops the tracking.
-    ///
-    /// For a simpler API where a single closure both tracks deps and returns a view,
-    /// use `derived_child` instead.
-    ///
-    /// The scope is resolved at build time by walking up the view hierarchy
-    /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
-    ///
-    /// ## Example
-    /// ```rust,no_run
-    /// use floem::prelude::*;
-    /// use floem::views::Stack;
-    ///
-    /// #[derive(Clone)]
-    /// enum ViewType { One, Two }
-    ///
-    /// let view_type = RwSignal::new(ViewType::One);
-    ///
-    /// Stack::new().stateful_children(
-    ///     move || view_type.get(),
-    ///     |value| match value {
-    ///         ViewType::One => Label::new("One"),
-    ///         ViewType::Two => Label::new("Two"),
-    ///     }
-    /// );
-    /// ```
-    #[deprecated(
-        since = "0.3.0",
-        note = "use `stateful_children`, whose closure can return one view as well as a list"
-    )]
-    #[cfg_attr(debug_assertions, track_caller)]
-    fn stateful_child<S, SF, CF, V>(self, state_fn: SF, child_fn: CF) -> Self
-    where
-        SF: Fn() -> S + 'static,
-        CF: Fn(S) -> V + 'static,
-        V: IntoView + 'static,
-        S: 'static,
-    {
-        let id = self.view_id();
-        if let Some(scope) = self.scope() {
-            id.set_scope(scope);
-        }
-        let call = id.add_child_call();
-        let site = CallSite::caller();
-        id.setup_reactive_children_deferred(move || {
-            id.in_child_call_scope(call, || {
-                let child_fn =
-                    Scope::current().enter_child(move |state: S| child_fn(state).into_any());
-                let child_fn: Rc<dyn Fn(S) -> (AnyView, Scope)> = Rc::new(child_fn);
-                let replacer = ChildReplacer::new(id, call);
-                let (child_fn_for_effect, for_effect) = (child_fn.clone(), replacer.clone());
-                let initial_state = site.updater(state_fn, move |new_state: S| {
-                    let (new_child, new_scope) = child_fn_for_effect(new_state);
-                    for_effect.replace(vec![new_child], new_scope);
-                });
-                let (initial_child, initial_scope) = child_fn(initial_state);
-                replacer.first_built(initial_scope);
-                id.set_child_call_views(call, vec![initial_child]);
-            });
-        });
         self
     }
 
@@ -473,7 +611,8 @@ pub trait ParentView: HasViewId + Sized {
         id.setup_reactive_children_deferred(move || {
             id.in_child_call_scope(call, || {
                 let children_fn = Scope::current().enter_child(move |state: S| {
-                    children_fn(state).into_view_iter().collect::<Vec<_>>()
+                    let children = children_fn(state).into_view_iter();
+                    children.map(Self::holder_of).collect::<Vec<_>>()
                 });
                 let children_fn: Rc<dyn Fn(S) -> (Vec<AnyView>, Scope)> = Rc::new(children_fn);
                 let replacer = ChildReplacer::new(id, call);
@@ -542,7 +681,8 @@ pub trait ParentView: HasViewId + Sized {
         let site = CallSite::caller();
         id.setup_reactive_children_deferred(move || {
             id.in_child_call_scope(call, || {
-                let view_fn = Scope::current().enter_child(move |item: T| view_fn(item).into_any());
+                let view_fn = Scope::current()
+                    .enter_child(move |item: T| Self::holder_of(view_fn(item).into_any()));
                 let keyed: Rc<std::cell::RefCell<Vec<(ViewId, Scope)>>> = Rc::default();
 
                 site.effect(move |prev_hash_run: Option<HashRun<FxIndexSet<K>>>| {
@@ -582,72 +722,6 @@ pub trait ParentView: HasViewId + Sized {
             });
         });
 
-        self
-    }
-
-    /// Adds a single reactive child that updates when signals change.
-    ///
-    /// The closure both tracks reactive dependencies and returns a view.
-    /// When any tracked dependency changes, this call's child is replaced in its place (see
-    /// [`ParentView::children`]); the old child is removed from the view tree and its scope
-    /// disposed. Removing the view stops the tracking.
-    ///
-    /// This is consistent with `children`, which also takes a single
-    /// closure. For explicit state tracking with separate closures, use
-    /// `stateful_child` instead.
-    ///
-    /// The scope is resolved at build time by walking up the view hierarchy
-    /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
-    ///
-    /// ## Example
-    /// ```rust,no_run
-    /// use floem::prelude::*;
-    /// use floem::views::Stack;
-    ///
-    /// #[derive(Clone)]
-    /// enum ViewType { One, Two }
-    ///
-    /// let view_type = RwSignal::new(ViewType::One);
-    ///
-    /// Stack::new().children(move || {
-    ///     match view_type.get() {  // tracking happens here
-    ///         ViewType::One => Label::new("One").into_any(),
-    ///         ViewType::Two => Label::new("Two").into_any(),
-    ///     }
-    /// });
-    /// ```
-    #[deprecated(
-        since = "0.3.0",
-        note = "use `children` with a closure, which can return one view as well as a list"
-    )]
-    #[cfg_attr(debug_assertions, track_caller)]
-    fn derived_child<CF, V>(self, child_fn: CF) -> Self
-    where
-        CF: Fn() -> V + 'static,
-        V: IntoView + 'static,
-    {
-        let id = self.view_id();
-        if let Some(scope) = self.scope() {
-            id.set_scope(scope);
-        }
-        let call = id.add_child_call();
-        let site = CallSite::caller();
-        id.setup_reactive_children_deferred(move || {
-            id.in_child_call_scope(call, || {
-                let child_fn =
-                    Box::new(Scope::current().enter_child(move |_: ()| child_fn().into_any()));
-                let replacer = ChildReplacer::new(id, call);
-                let for_effect = replacer.clone();
-                let (initial_child, initial_scope) = site.updater(
-                    move || child_fn(()),
-                    move |(new_child, new_scope): (AnyView, Scope)| {
-                        for_effect.replace(vec![new_child], new_scope);
-                    },
-                );
-                replacer.first_built(initial_scope);
-                id.set_child_call_views(call, vec![initial_child]);
-            });
-        });
         self
     }
 }
@@ -726,53 +800,6 @@ where
     views_to_remove
 }
 
-/// A value with a [`ViewId`] made before its view: converting it builds a
-/// [`Label`](crate::views::Label) on that id.
-///
-/// ## Example
-/// ```rust
-/// # #![allow(deprecated)]
-/// use floem::{IntoView, LazyView, View};
-///
-/// let lazy = LazyView::new("Hello");
-/// let id = lazy.id;
-/// let view = lazy.into_view();
-/// assert_eq!(view.id(), id);
-/// ```
-#[deprecated(
-    since = "0.3.0",
-    note = "use `Label::new`; for the view's id before it is in the tree, use `.view_ref(r)`"
-)]
-pub struct LazyView<T> {
-    /// The ViewId created eagerly for this lazy view.
-    pub id: ViewId,
-    /// The content that will be converted into a view.
-    pub content: T,
-}
-
-#[allow(deprecated)]
-impl<T> LazyView<T> {
-    /// Creates a new `LazyView` wrapper with an eagerly-created [`ViewId`].
-    pub fn new(content: T) -> Self {
-        Self {
-            id: ViewId::new(),
-            content,
-        }
-    }
-
-    /// Creates a new `LazyView` wrapper with an existing [`ViewId`].
-    pub fn with_id(id: ViewId, content: T) -> Self {
-        Self { id, content }
-    }
-}
-
-#[allow(deprecated)]
-impl<T> HasViewId for LazyView<T> {
-    fn view_id(&self) -> ViewId {
-        self.id
-    }
-}
-
 impl<IV: IntoView + 'static> IntoView for Box<dyn Fn() -> IV> {
     type V = DynamicView;
     type Intermediate = DynamicView;
@@ -849,119 +876,27 @@ impl IntoView for String {
     }
 }
 
-#[allow(deprecated)]
-impl IntoView for LazyView<i32> {
-    type V = crate::views::Label;
-    type Intermediate = Self;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self
-    }
-
-    fn into_view(self) -> Self::V {
-        crate::views::Label::with_id(self.id, self.content)
-    }
-}
-
-#[allow(deprecated)]
-impl IntoView for LazyView<usize> {
-    type V = crate::views::Label;
-    type Intermediate = Self;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self
-    }
-
-    fn into_view(self) -> Self::V {
-        crate::views::Label::with_id(self.id, self.content)
-    }
-}
-
-#[allow(deprecated)]
-impl IntoView for LazyView<&str> {
-    type V = crate::views::Label;
-    type Intermediate = Self;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self
-    }
-
-    fn into_view(self) -> Self::V {
-        crate::views::Label::with_id(self.id, self.content)
-    }
-}
-
-#[allow(deprecated)]
-impl IntoView for LazyView<String> {
-    type V = crate::views::Label;
-    type Intermediate = Self;
-
-    fn into_intermediate(self) -> Self::Intermediate {
-        self
-    }
-
-    fn into_view(self) -> Self::V {
-        crate::views::Label::with_id(self.id, self.content)
-    }
-}
-
-/// The View trait contains the methods for implementing updates, styling, layout, events, and painting.
+/// What floem draws, lays out and sends events to.
 ///
-/// The [`id`](View::id) method must be implemented.
-/// The other methods may be implemented as necessary to implement the functionality of the View.
-/// ## State Management in a Custom View
-///
-/// For all reactive state that your type contains, either in the form of signals or derived signals, you need to process the changes within an effect.
-/// The most common pattern is to [`get`](floem_reactive::SignalGet::get) the data in an effect and pass it in to `id.update_state()` and then handle that data in the `update` method of the `View` trait.
-///
-/// For example a minimal slider might look like the following. First, we define the struct that contains the [`ViewId`].
-/// Then, the slider's constructor builds it. As part of the constructor we create an effect that will be re-run every time the signals in the  `percent` closure change.
-/// In the effect we send the change to the associated [`ViewId`]. This change can then be handled in the [`View::update`] method.
-/// ```rust
-/// # use floem::{*, views::*, reactive::*};
-///
-/// struct Slider {
-///     id: ViewId,
-///     percent: f32,
-/// }
-/// impl Slider {
-///     pub fn new(percent: impl Fn() -> f32 + 'static) -> Self {
-///         let id = ViewId::new();
-///
-///         // If the following effect is not created, and `percent` is accessed directly,
-///         // `percent` will only be accessed a single time and will not be reactive.
-///         // Therefore the following `Effect::new` is necessary for reactivity.
-///         Effect::new(move |_| {
-///             let percent = percent();
-///             id.update_state(percent);
-///         });
-///         Slider { id, percent: 0.0 }
-///     }
-/// }
-/// impl View for Slider {
-///     fn id(&self) -> ViewId {
-///         self.id
-///     }
-///
-///     fn update(&mut self, cx: &mut floem::context::UpdateCx, state: Box<dyn std::any::Any>) {
-///         if let Ok(percent) = state.downcast::<f32>() {
-///             self.percent = *percent;
-///             self.id.request_layout();
-///         }
-///     }
-/// }
-/// ```
+/// Only [`id`](Self::id) has to be there. The others are for what the view does itself. The
+/// [module's page](self) builds one.
 pub trait View {
+    /// The id the view was made with.
     fn id(&self) -> ViewId;
 
+    /// The style the view starts from, under every other one it gets. Read again only after
+    /// [`ViewId::request_all`], or a [`ViewId::request_style`] with
+    /// [`StyleReason::view_style`](crate::style::recalc::StyleReason::view_style).
     fn view_style(&self) -> Option<Style> {
         None
     }
 
+    /// The class of all views of this kind, by which a theme and an app style them.
     fn view_class(&self) -> Option<StyleClassRef> {
         None
     }
 
+    /// The name of the view in the inspector and in messages: the type's name.
     fn debug_name(&self) -> std::borrow::Cow<'static, str> {
         core::any::type_name::<Self>().into()
     }
@@ -1010,29 +945,75 @@ pub trait View {
         let _ = node;
     }
 
-    /// Use this method to react to changes in view-related state.
-    /// You will usually send state to this hook manually using the `View`'s `Id` handle
+    /// Takes a message sent to the view with [`ViewId::update_state`], most often by an effect that
+    /// read a signal.
     ///
-    /// ```ignore
-    /// self.id.update_state(SomeState)
-    /// ```
-    ///
-    /// You are in charge of downcasting the state to the expected type.
-    ///
-    /// If the update needs other passes to run you're expected to call
-    /// `_cx.window_state_mut().request_changes`.
+    /// Downcast `state` to the type that was sent, store it, and ask for what it changes:
+    /// [`ViewId::request_paint`] for what is drawn, [`ViewId::mark_view_layout_dirty`] and
+    /// [`ViewId::request_layout`] for the size of the content, [`ViewId::request_style`] for what
+    /// [`view_style`](Self::view_style) gives.
     fn update(&mut self, cx: &mut UpdateCx, state: Box<dyn Any>) {
         // these are here to just ignore these arguments in the default case
         let _ = cx;
         let _ = state;
     }
 
-    /// Use this method to style the view's children.
+    /// Reads the view's own style properties, once floem has worked out its style.
     ///
-    /// If the style changes needs other passes to run you're expected to call
-    /// `cx.window_state.style_dirty.insert(view_id)`.
+    /// A [`prop_extractor!`](crate::prop_extractor) struct reads them, and says whether one has
+    /// changed. Then ask for what depends on them: [`ViewId::request_paint`] for what is drawn, and
+    /// [`ViewId::mark_view_layout_dirty`] and [`ViewId::request_layout`] for the size of the
+    /// content.
     fn style_pass(&mut self, cx: &mut StyleCx<'_>) {
         let _ = cx;
+    }
+
+    /// The size of the view's content, for a view that takes its size from what it draws, as text
+    /// or an image does.
+    ///
+    /// Layout asks it of a view that has no children, and adds the padding and the border. `None`,
+    /// the default, says that the view has no content of its own to size: its box is what its
+    /// style and its parent make it. A view with children is not asked, as they give it its size.
+    ///
+    /// It can be called several times in a layout, with other room each time, so it should be
+    /// cheap when it is asked the same again.
+    ///
+    /// Layout is running, so use the fields of the view. An id cannot be asked for a place or a
+    /// size, and a signal that is read here is not followed. When the size of the content changes,
+    /// the view calls [`ViewId::mark_view_layout_dirty`] and [`ViewId::request_layout`]. Without
+    /// the first, layout uses the size it has.
+    ///
+    /// A view that lays out several boxes, needs its final size or has a baseline puts a
+    /// [`LayoutNodeCx`] on its layout node in place of this.
+    ///
+    /// ```
+    /// use floem::kurbo::Size;
+    /// use floem::view::{MeasureCx, View, ViewId};
+    ///
+    /// /// Dots of 10 by 10, in as many rows as they need.
+    /// struct Dots {
+    ///     id: ViewId,
+    ///     count: usize,
+    /// }
+    ///
+    /// impl View for Dots {
+    ///     fn id(&self) -> ViewId {
+    ///         self.id
+    ///     }
+    ///
+    ///     fn measure(&mut self, cx: &mut MeasureCx) -> Option<Size> {
+    ///         let in_a_row = match cx.width() {
+    ///             Some(width) => ((width / 10.0) as usize).max(1),
+    ///             None => self.count.max(1),
+    ///         };
+    ///         let rows = self.count.div_ceil(in_a_row);
+    ///         Some(Size::new(in_a_row as f64 * 10.0, rows as f64 * 10.0))
+    ///     }
+    /// }
+    /// ```
+    fn measure(&mut self, cx: &mut MeasureCx) -> Option<Size> {
+        let _ = cx;
+        None
     }
 
     /// Handles an event during the **capture phase** of event propagation.
@@ -1122,15 +1103,14 @@ pub trait View {
         EventPropagation::Continue
     }
 
-    /// `View`-specific implementation. Called during paint traversal for this view.
-    /// Children are painted automatically by Floem.
-    /// Views should only paint their own content (backgrounds, borders, custom drawing).
+    /// Draws the view's own content, from its top left corner.
+    ///
+    /// floem has drawn the background and the border before, and draws the children after.
     fn paint(&mut self, cx: &mut PaintCx) {
         let _ = cx;
-        // Default implementation: no custom painting
-        // Children are painted automatically by traversal
     }
 
+    /// Draws over the view's children, after them.
     fn post_paint(&mut self, cx: &mut PaintCx) {
         let _ = cx;
     }
@@ -1163,6 +1143,10 @@ impl View for Box<dyn View> {
 
     fn style_pass(&mut self, cx: &mut StyleCx) {
         (**self).style_pass(cx)
+    }
+
+    fn measure(&mut self, cx: &mut MeasureCx) -> Option<Size> {
+        (**self).measure(cx)
     }
 
     fn event_capture(&mut self, cx: &mut EventCx) -> EventPropagation {
@@ -1525,7 +1509,7 @@ fn radii_add(radii: RoundedRectRadii, offset: f64) -> RoundedRectRadii {
 mod tests {
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
 
-    use super::{HasViewId, IntoView, ParentView, ViewId};
+    use super::{HasViewId, ParentView, ViewId};
     use crate::{
         headless::{HeadlessHarness, LeakOnPanic, TestRoot},
         views::{Decorators, Empty, Stack},
@@ -1573,7 +1557,7 @@ mod tests {
             "the rebuilt child belongs to the builder's window"
         );
         harness_a.rebuild();
-        let rect = harness_a.get_layout_rect(child);
+        let rect = harness_a.layout_rect_in_parent(child);
         assert_eq!(
             (rect.width(), rect.height()),
             (20.0, 20.0),
@@ -1589,14 +1573,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
-    fn a_derived_child_rebuilt_while_another_window_is_current_builds_into_its_own() {
-        rebuild_with_another_window_current(|size, stem| {
-            stem.derived_child(move || sized(size.get()).into_any())
-        });
-    }
-
-    #[test]
     fn keyed_children_rebuilt_while_another_window_is_current_build_into_their_own() {
         rebuild_with_another_window_current(|size, stem| {
             stem.keyed_children(move || [size.get()], |size| size.to_bits(), sized)
@@ -1604,18 +1580,16 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
-    fn a_stateful_child_rebuilt_while_another_window_is_current_builds_into_its_own() {
+    fn stateful_children_rebuilt_while_another_window_is_current_build_into_their_own() {
         rebuild_with_another_window_current(|size, stem| {
-            stem.stateful_child(move || size.get(), sized)
+            stem.stateful_children(move || size.get(), |size| vec![sized(size)])
         });
     }
 
     #[test]
-    #[allow(deprecated)]
-    fn a_stateful_child_rebuilt_with_no_current_view_builds_into_its_window() {
+    fn stateful_children_rebuilt_with_no_current_view_build_into_their_window() {
         rebuild_with_current(false, |size, stem| {
-            stem.stateful_child(move || size.get(), sized)
+            stem.stateful_children(move || size.get(), |size| vec![sized(size)])
         });
     }
 }

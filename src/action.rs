@@ -19,6 +19,7 @@ macro_rules! on_the_current_window {
     ($($(#[$attr:meta])* $old:ident($($arg:ident: $ty:ty),*) => $new:ident($($with:expr),*), $note:literal;)*) => {
         $(
             /// The method of [`Window`] on [`Window::current`].
+            #[doc(hidden)]
             #[deprecated(
                 since = "0.3.0",
                 note = $note
@@ -50,16 +51,19 @@ on_the_current_window! {
 }
 
 /// Removes an overlay from the window that has it.
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Window::remove_overlay`")]
 pub fn remove_overlay(id: ViewId) {
     remove_overlay_anywhere(id);
 }
 
 /// [`Timer`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Timer`")]
 pub type TimerToken = Timer;
 
 /// [`Timer::after`], with an action that is given the timer.
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Timer::after`")]
 #[allow(deprecated)]
 pub fn exec_after(duration: Duration, action: impl FnOnce(TimerToken) + 'static) -> TimerToken {
@@ -67,6 +71,7 @@ pub fn exec_after(duration: Duration, action: impl FnOnce(TimerToken) + 'static)
 }
 
 /// [`Timer::debounce`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Timer::debounce`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn debounce_action<T, F>(signal: impl SignalWith<T> + 'static, duration: Duration, action: F)
@@ -78,6 +83,7 @@ where
 }
 
 /// [`FileDialog::open`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `FileDialog::open`")]
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg_attr(debug_assertions, track_caller)]
@@ -86,6 +92,7 @@ pub fn open_file(options: FileDialog, file_info_action: impl Fn(Option<FileInfo>
 }
 
 /// [`FileDialog::save`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `FileDialog::save`")]
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg_attr(debug_assertions, track_caller)]

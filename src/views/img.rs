@@ -14,7 +14,7 @@ use crate::{
 
 /// Holds information about image dimensions for layout calculations.
 #[derive(Clone)]
-pub struct ImageLayoutData {
+struct ImageLayoutData {
     /// Natural width of the image in pixels
     natural_width: u32,
     /// Natural height of the image in pixels
@@ -61,10 +61,7 @@ impl ImageLayoutData {
 
                 // If only width is set, compute height from aspect ratio
                 if let Some(w) = known_dimensions.width {
-                    let h = known_dimensions.height.unwrap_or_else(|| {
-                        // Use aspect ratio to compute height
-                        w / natural_aspect
-                    });
+                    let h = known_dimensions.height.unwrap_or(w / natural_aspect);
                     return Size {
                         width: w,
                         height: h,
@@ -149,6 +146,7 @@ impl Img {
 }
 
 /// Use [`Img::new`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Img::new(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn img(image: impl Fn() -> Vec<u8> + 'static) -> Img {
@@ -172,13 +170,6 @@ impl Img {
     pub fn from_path<M>(path: impl IntoValue<PathBuf, M>) -> Self {
         img_from_source(path.into_value().map(|path| brush(image::open(path).ok())))
     }
-}
-
-/// Use [`Img::from_path`].
-#[deprecated(since = "0.3.0", note = "use `Img::from_path(..)`")]
-#[cfg_attr(debug_assertions, track_caller)]
-pub fn img_from_path(image: impl Fn() -> PathBuf + 'static) -> Img {
-    Img::from_path(image)
 }
 
 /// An image brush holding `image`, or an empty one when it failed to load.
@@ -363,7 +354,7 @@ impl View for Img {
     }
 
     fn paint(&mut self, cx: &mut crate::context::PaintCx) {
-        let content_rect = self.id.get_content_rect_local();
+        let content_rect = self.id.local_content_rect();
         let dest_rect = self.object_fit_dest_rect(content_rect);
 
         if self.needs_clip() {
@@ -386,7 +377,7 @@ impl View for Img {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::view::MeasureCx;
+    use crate::view::MeasureFnCx;
 
     fn run_measure(
         width: u32,
@@ -399,7 +390,7 @@ mod tests {
         let mut measure = ImageLayoutData::create_taffy_layout_fn(layout_data, object_fit);
         let mut tree = taffy::TaffyTree::<()>::new();
         let node_id = tree.new_leaf(taffy::Style::default()).unwrap();
-        let mut measure_ctx = MeasureCx::default();
+        let mut measure_ctx = MeasureFnCx::default();
 
         measure(
             known,

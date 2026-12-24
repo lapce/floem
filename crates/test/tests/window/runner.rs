@@ -95,7 +95,7 @@ pub fn main() {
         end_with_the_runner();
         let test = named(&name);
         match test.run {
-            Run::App { app, body } => driver::run(backend, test, app, body),
+            Run::App { app, body } => driver::run(test.backend(backend), test, app, body),
             Run::Runner(run) | Run::RunnerAlone(run) => return run(),
         }
     }
@@ -239,12 +239,13 @@ impl Outcome {
 /// Runs the test called `name` in a process of its own, killed after `bound`. In a real window
 /// it first waits for its turn, which does not count.
 pub fn run_alone(name: &str, bound: Duration) -> Outcome {
-    let takes_a_turn = !matches!(named(name).run, Run::Runner(_));
-    let _turn = (takes_a_turn && Backend::from_env() == Ok(Backend::Window))
-        .then(|| Lock::take(&Lock::path()));
+    let test = named(name);
+    let takes_a_turn = !matches!(test.run, Run::Runner(_));
+    let backend = Backend::from_env().map(|asked| test.backend(asked));
+    let _turn = (takes_a_turn && backend == Ok(Backend::Window)).then(|| Lock::take(&Lock::path()));
     let mut command = this_binary();
     command.env(RUN_ONE, name);
-    for (variable, value) in named(name).env {
+    for (variable, value) in test.env {
         match value {
             Some(value) => command.env(variable, value),
             None => command.env_remove(variable),

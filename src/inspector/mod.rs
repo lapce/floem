@@ -306,12 +306,12 @@ fn box_model_layer(
                 ))
                 .style(|s| {
                     s.grid()
-                        .grid_template_columns([fr(1.0_f32), auto(), fr(1.0_f32)])
+                        .grid_template_columns([fr(1.0), auto(), fr(1.0)])
                         .width_full()
                 }),
             Stack::new().children((left, child, right)).style(move |s| {
                 s.grid()
-                    .grid_template_columns([fr(1.0_f32), auto(), fr(1.0_f32)])
+                    .grid_template_columns([fr(1.0), auto(), fr(1.0)])
                     .items_center()
                     .column_gap(side_gap)
             }),
@@ -428,7 +428,7 @@ fn box_model_view(data: BoxModelViewData) -> impl View {
                 })
         })
         .into_any();
-    let content_id = content.view_id().get_element_id();
+    let content_id = content.view_id().element_id();
 
     let padding = box_model_layer(
         BoxModelRegion::Padding,
@@ -438,7 +438,7 @@ fn box_model_view(data: BoxModelViewData) -> impl View {
         data.padding.map(format_px_pct),
         content,
     );
-    let padding_id = padding.view_id().get_element_id();
+    let padding_id = padding.view_id().element_id();
     let dashed_border = data.border.clone().map(dashed_stroke);
     let border_values = data.border.map(|value| format_border_width(value.0.width));
     let border = box_model_layer(
@@ -449,7 +449,7 @@ fn box_model_view(data: BoxModelViewData) -> impl View {
         border_values,
         padding,
     );
-    let border_id = border.view_id().get_element_id();
+    let border_id = border.view_id().element_id();
     let margin = box_model_layer(
         BoxModelRegion::Margin,
         Some(Color::from_rgba8(246, 178, 107, 170)),
@@ -458,7 +458,7 @@ fn box_model_view(data: BoxModelViewData) -> impl View {
         data.margin.map(format_px_pct_auto),
         border,
     );
-    let margin_id = margin.view_id().get_element_id();
+    let margin_id = margin.view_id().element_id();
     let position = box_model_layer(
         BoxModelRegion::Position,
         None,
@@ -467,7 +467,7 @@ fn box_model_view(data: BoxModelViewData) -> impl View {
         data.position.map(format_px_pct_auto),
         margin,
     );
-    let position_id = position.view_id().get_element_id();
+    let position_id = position.view_id().element_id();
     let region_ids = BoxModelRegionIds {
         position: position_id,
         margin: margin_id,
@@ -528,13 +528,13 @@ pub(crate) struct CapturedView {
 
 impl CapturedView {
     pub fn capture(id: ViewId, window_state: &mut WindowState) -> Self {
-        let world_bounds = id.get_visual_rect_no_clip();
-        let taffy = id.get_layout().unwrap_or_default();
+        let world_bounds = id.visual_rect_no_clip();
+        let taffy = id.layout().unwrap_or_default();
         let view_state = id.state();
         let view_state = view_state.borrow();
         let combined_style = view_state.combined_style.clone();
         let focus = view_state.combined_style.builtin().set_focus();
-        let focused = window_state.focus_state.current_path().last() == Some(&id.get_element_id());
+        let focused = window_state.focus_state.current_path().last() == Some(&id.element_id());
         let custom_name = &view_state.debug_name;
         let view = id.view();
         let view = view.borrow();
@@ -849,13 +849,13 @@ fn selected_view(
 
             let style_list = Scroll::new(
                 style_view::style_debug_view(&style, Some(&view.direct_style))
-                    .style(|s| s.height_full().flex_grow(1.0_f32)),
+                    .style(|s| s.height_full().flex_grow(1.0)),
             )
             .style(|s| {
                 s.set(OverflowX, taffy::Overflow::Scroll)
                     .set(OverflowY, taffy::Overflow::Visible)
                     .height_full()
-                    .flex_grow(1.0_f32)
+                    .flex_grow(1.0)
             });
 
             let selected_view_info = Stack::vertical()
@@ -874,7 +874,7 @@ fn selected_view(
                             })
                         }),
                 )
-                .style(|s| s.flex_grow(1.0_f32).height_full().gap(2.0));
+                .style(|s| s.flex_grow(1.0).height_full().gap(2.0));
 
             let selected_view_summary = Scroll::new(
                 Stack::horizontal()
@@ -885,7 +885,7 @@ fn selected_view(
                     .style(|s| {
                         s.items_start()
                             .gap(16.0)
-                            .flex_grow(1.0_f32)
+                            .flex_grow(1.0)
                             .justify_between()
                             .padding_right(15)
                     }),
@@ -898,14 +898,14 @@ fn selected_view(
 
             let selected_view_panel = Stack::vertical()
                 .children((header("Selected View"), selected_view_summary))
-                .style(|s| s.width_full().min_size(0., 0.).flex_grow(1.0_f32));
+                .style(|s| s.width_full().min_size(0., 0.).flex_grow(1.0));
             let style_panel = Stack::vertical()
                 .children((header("View Style"), style_list))
-                .style(|s| s.width_full().min_size(0., 0.).flex_grow(1.0_f32));
+                .style(|s| s.width_full().min_size(0., 0.).flex_grow(1.0));
 
             Stack::vertical()
                 .children((selected_view_panel, style_panel))
-                .style(|s| s.width_full().flex_shrink(0.0_f32).gap(10).min_size(0., 0.))
+                .style(|s| s.width_full().flex_shrink(0.0).gap(10).min_size(0., 0.))
                 .into_any()
         } else {
             Label::new("No selection")

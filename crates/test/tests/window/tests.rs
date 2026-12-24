@@ -17,12 +17,14 @@ use floem::reactive::{Effect, Scope};
 use floem::settle::DEFAULT_SETTLE_BOUND;
 use floem::style::{Background, Transition};
 use floem::window::{Theme, WindowConfig};
-use floem::{AppEvent, Application};
+use floem::{AppEvent, Application, ViewId};
 use floem_test::accesskit::Role;
 use floem_test::kittest::Queryable;
 use ui_events::keyboard::Code;
 
 use crate::driver::{App, Backend};
+#[cfg(target_os = "windows")]
+use crate::held;
 use crate::runner::{Lock, Outcome, run_alone, start_runner, wait};
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use crate::x11;
@@ -45,10 +47,169 @@ pub const ALL: &[Test] = &[
         text_typed_after_a_click_on_an_input_is_its_value,
     ),
     Test::new(
+        "double_clicks_are_heard_whatever_was_clicked_before",
+        three_double_click_counters,
+        double_clicks_are_heard_whatever_was_clicked_before,
+    ),
+    Test::new(
         "a_value_from_another_thread_wakes_an_idle_app",
         hears_another_thread,
         a_value_from_another_thread_wakes_an_idle_app,
     ),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "values_sent_during_a_run_loop_inside_a_handler_come_after_it",
+        runs_a_loop_inside_a_handler,
+        values_sent_during_a_run_loop_inside_a_handler_come_after_it,
+    )
+    .only_in(Backend::Window),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "a_value_comes_while_the_queue_is_never_out_of_events",
+        never_out_of_events,
+        a_value_comes_while_the_queue_is_never_out_of_events,
+    )
+    .only_in(Backend::Window),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "a_window_that_opens_does_not_hold_its_app_up",
+        tells_when_its_view_was_made,
+        a_window_that_opens_does_not_hold_its_app_up,
+    )
+    .only_in(Backend::Window),
+    Test::new(
+        "a_loop_of_frames_that_changes_nothing_runs_at_the_frame_rate",
+        loops_of_frames,
+        a_loop_of_frames_that_changes_nothing_runs_at_the_frame_rate,
+    ),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "a_macos_window_has_the_frames_of_its_display_and_none_at_rest",
+        loops_of_frames,
+        a_macos_window_has_the_frames_of_its_display_and_none_at_rest,
+    )
+    .only_in(Backend::Window),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "the_frames_of_a_macos_window_are_those_of_its_display",
+        loops_of_frames,
+        the_frames_of_a_macos_window_are_those_of_its_display,
+    )
+    .only_in(Backend::Window),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "a_loop_of_frames_begun_as_the_view_is_made_runs_in_a_window_nobody_touches",
+        |app| {
+            window(app, || {
+                let view = Empty::new().style(|s| s.size(20.0, 20.0));
+                *FRAMES.lock().unwrap() = Default::default();
+                frame(view.view_id(), Duration::ZERO);
+                view
+            })
+        },
+        |_| {
+            // Asking the app for anything would wake it.
+            let end = Instant::now() + Duration::from_secs(5);
+            while !FRAMES.lock().unwrap().1 {
+                let frames = FRAMES.lock().unwrap().0.len();
+                assert!(Instant::now() < end, "stopped after {frames} frames");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        },
+    )
+    .only_in(Backend::Window),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "a_run_loop_inside_a_handler_only_holds_the_frames_up",
+        loops_of_frames,
+        a_run_loop_inside_a_handler_only_holds_the_frames_up,
+    )
+    .only_in(Backend::Window),
+    #[cfg(target_os = "windows")]
+    Test::new(
+        "on_windows_an_animation_has_every_frame_of_its_screen",
+        held::moving,
+        held::an_animation_has_every_frame_of_its_screen,
+    )
+    .in_a_window()
+    .env(held::ENV),
+    #[cfg(target_os = "windows")]
+    Test::new(
+        "on_windows_frames_and_timers_go_on_while_the_title_bar_is_held",
+        held::moving,
+        held::frames_and_timers_go_on_while_the_title_bar_is_held,
+    )
+    .in_a_window()
+    .env(held::ENV),
+    #[cfg(target_os = "windows")]
+    Test::new(
+        "on_windows_frames_and_timers_go_on_while_an_edge_is_held",
+        held::moving,
+        held::frames_and_timers_go_on_while_an_edge_is_held,
+    )
+    .in_a_window()
+    .env(held::ENV),
+    #[cfg(target_os = "windows")]
+    Test::new(
+        "on_windows_frames_and_timers_go_on_while_the_window_menu_is_open",
+        held::moving,
+        held::frames_and_timers_go_on_while_the_window_menu_is_open,
+    )
+    .in_a_window()
+    .env(held::ENV),
+    #[cfg(target_os = "windows")]
+    Test::new(
+        "on_windows_an_app_at_rest_paints_nothing_and_takes_no_time",
+        held::moving,
+        held::an_app_at_rest_paints_nothing_and_takes_no_time,
+    )
+    .in_a_window()
+    .env(held::ENV),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
+        "the_frames_of_an_x11_window_are_whole_frames_apart_however_long_each_works",
+        loops_of_frames,
+        the_frames_are_whole_frames_apart_however_long_each_works,
+    )
+    .only_in(Backend::Window)
+    .env(x11::ONLY),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
+        "a_transition_and_a_burst_of_changes_paint_an_x11_window_once_a_frame",
+        loops_of_frames,
+        a_transition_and_a_burst_of_changes_paint_once_a_frame,
+    )
+    .only_in(Backend::Window)
+    .env(x11::ONLY),
+    Test::new(
+        "a_capture_by_the_inspector_does_not_stop_the_frames",
+        loops_behind_the_inspector,
+        a_capture_does_not_stop_the_frames,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
+        "a_hundred_turns_of_the_wheel_at_once_paint_an_x11_window_a_few_times",
+        counts_wheel_events,
+        a_hundred_turns_of_the_wheel_paint_a_few_times,
+    )
+    .only_in(Backend::Window)
+    .env(x11::AT_SCALE_1),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
+        "an_x11_window_shows_its_own_content_once_uncovered",
+        coloured_box,
+        |app| {
+            let at = x11::Spot::of(TITLE, app.middle_of(Role::Image, "box"));
+            app.until("it shows", || at.colour() == RED[..3]);
+            let cover = at.cover();
+            app.until("it is covered", || at.colour() == [0, 0, 255]);
+            app.let_pass(Duration::from_millis(100));
+            drop(cover);
+            app.until("it shows again", || at.colour() == RED[..3]);
+        },
+    )
+    .only_in(Backend::Window)
+    .env(x11::AT_SCALE_1),
     Test::new(
         "a_colour_a_signal_changes_is_painted",
         coloured_box,
@@ -583,7 +744,7 @@ fn themed_box() -> impl IntoView {
 
 fn opens_a_window_after_setting_the_theme(app: Application) -> Application {
     window(app, || {
-        Button::new().children("open").action(|| {
+        Button::new().children("open").on_click(|_| {
             Application::set_global_theme(Theme::Dark);
             Window::open(
                 |_| themed_box(),
@@ -605,10 +766,10 @@ fn with_toggle(app: Application, theme: Theme, toggle: fn()) -> Application {
             let read = RwSignal::new(None);
             Stack::vertical().children((
                 themed_box(),
-                Button::new().children("toggle").action(toggle),
+                Button::new().children("toggle").on_click(move |_| toggle()),
                 Button::new()
                     .children("read")
-                    .action(move || read.set(Window::current().theme())),
+                    .on_click(move |_| read.set(Window::current().theme())),
                 Label::new(move || format!("theme {:?}", read.get())),
             ))
         },
@@ -682,7 +843,7 @@ fn button_and_input(app: Application) -> Application {
         Stack::vertical().children((
             Button::new()
                 .children("Add")
-                .action(move || clicks.update(|clicks| *clicks += 1)),
+                .on_click(move |_| clicks.update(|clicks| *clicks += 1)),
             Label::new(move || format!("clicks {}", clicks.get())),
             TextInput::new(text)
                 .accessible_label("Name")
@@ -704,6 +865,42 @@ fn text_typed_after_a_click_on_an_input_is_its_value(app: &App) {
     assert_eq!(input.value().as_deref(), Some("ada"));
 }
 
+/// Three buttons, each with the number of the double clicks it heard beside it.
+fn three_double_click_counters(app: Application) -> Application {
+    window(app, || {
+        Stack::vertical().children(["one", "two", "three"].map(|name| {
+            let heard = RwSignal::new(0);
+            Stack::horizontal().children((
+                Button::new()
+                    .children(name)
+                    .on_event_cont(listener::DoubleClick, move |_, _| {
+                        heard.update(|heard| *heard += 1);
+                    }),
+                Label::new(move || format!("{name} heard {}", heard.get())),
+            ))
+        }))
+    })
+}
+
+fn double_clicks_are_heard_whatever_was_clicked_before(app: &App) {
+    let pause = || app.let_pass(Duration::from_millis(700));
+    let assert_heard = |name: &str, heard: usize| {
+        app.tree().get_by_label(&format!("{name} heard {heard}"));
+    };
+    app.click(Role::Button, "one");
+    app.click(Role::Button, "two");
+    pause();
+    for heard in [1, 2] {
+        app.double_click(Role::Button, "three");
+        assert_heard("three", heard);
+        pause();
+    }
+    app.click(Role::Button, "three");
+    assert_heard("three", 2);
+    assert_heard("one", 0);
+    assert_heard("two", 0);
+}
+
 /// A box that a click turns from red to blue and back.
 fn coloured_box(app: Application) -> Application {
     window(app, colour_box)
@@ -719,9 +916,7 @@ fn colour_box() -> impl IntoView {
             s.size(100.0, 100.0)
                 .background(Color::from_rgba8(r, g, b, a))
         })
-        .on_event_stop(listener::Click, move |_, _| {
-            blue.update(|blue| *blue = !*blue)
-        })
+        .on_click(move |_| blue.update(|blue| *blue = !*blue))
 }
 
 const RED: [u8; 4] = [200, 0, 0, 255];
@@ -734,9 +929,322 @@ fn a_colour_a_signal_changes_is_painted(app: &App) {
     app.counts();
     // The pointer is on the box already, so only the colour asks for this paint.
     app.click(Role::Image, "box");
-    let counts = app.counts();
-    assert!(counts.paints > 0, "the new colour is painted: {counts:?}");
+    app.until("the new colour is painted", || app.counts().paints > 0);
     assert_eq!(app.colour_of(Role::Image, "box"), RED);
+}
+
+/// The times of the frames of the last loop, and whether it is over.
+static FRAMES: Mutex<(Vec<Instant>, bool)> = Mutex::new((Vec::new(), true));
+
+const FRAMES_IN_A_LOOP: usize = 40;
+
+/// How long the button "nested" runs the loop of the system inside its handler.
+const NESTED_FOR: Duration = Duration::from_millis(100);
+
+/// Runs the system's loop inside the caller, as a dialog that blocks does.
+#[cfg(target_os = "macos")]
+fn run_loop_for(time: Duration) {
+    use objc2_foundation::{NSDate, NSRunLoop};
+    let end = NSDate::dateWithTimeIntervalSinceNow(time.as_secs_f64());
+    NSRunLoop::currentRunLoop().runUntilDate(&end);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn run_loop_for(_: Duration) {}
+
+/// Goes on with the loop, with `work` in each frame.
+fn frame(id: ViewId, work: Duration) {
+    Timer::next_frame(move || {
+        let mut frames = FRAMES.lock().unwrap();
+        frames.0.push(id.now());
+        frames.1 = frames.0.len() == FRAMES_IN_A_LOOP;
+        if !frames.1 {
+            let end = Instant::now() + work;
+            while Instant::now() < end {}
+            frame(id, work);
+        }
+    });
+}
+
+/// Buttons that run a loop of frames, each with some work, or change a colour in a transition or
+/// a hundred times in a row, or run a loop of the system.
+fn loops_of_frames(app: Application) -> Application {
+    window(app, loops)
+}
+
+fn loops() -> impl IntoView {
+    fn change(left: u32, blue: RwSignal<bool>) {
+        blue.update(|blue| *blue = !*blue);
+        if left > 0 {
+            Timer::after(Duration::ZERO, move || change(left - 1, blue));
+        }
+    }
+    let (moves, jumps) = (RwSignal::new(false), RwSignal::new(false));
+    let colour = |blue| if blue { css::BLUE } else { css::RED };
+    let moving = Empty::new().style(move |s| {
+        s.size(20.0, 20.0)
+            .transition(Background, Transition::linear(Duration::from_millis(300)))
+            .background(colour(moves.get()))
+    });
+    let jumping = Empty::new().style(move |s| {
+        let s = s.size(20.0, 20.0);
+        s.background(colour(jumps.get()))
+    });
+    let button = |name: &'static str| {
+        Empty::new()
+            .accessible_role(Role::Button)
+            .accessible_label(name)
+            .style(|s| s.size(20.0, 20.0))
+    };
+    let loops = [
+        ("work 0", 0),
+        ("work 3", 3),
+        ("work 10", 10),
+        ("work 20", 20),
+    ];
+    let loops = loops.map(|(name, work)| {
+        let button = button(name);
+        let id = button.view_id();
+        button.on_click(move |_| {
+            *FRAMES.lock().unwrap() = Default::default();
+            frame(id, Duration::from_millis(work));
+        })
+    });
+    let start = button("move").on_click(move |_| moves.set(true));
+    let burst = button("burst").on_click(move |_| change(100, jumps));
+    let nested = button("nested").on_click(|_| run_loop_for(NESTED_FOR));
+    #[cfg(target_os = "macos")]
+    let nested = Stack::new().children((
+        nested,
+        button("watch the display").on_click(|_| display::watch()),
+    ));
+    let inspect = button("inspect").on_click(|_| Window::current().open_inspector());
+    let loops = Stack::new().children(loops);
+    Stack::horizontal().children((moving, jumping, start, burst, nested, inspect, loops))
+}
+
+/// The times between the frames of the loop the button `name` runs, from the shortest.
+fn gaps_of(app: &App, name: &str) -> Vec<f64> {
+    app.click(Role::Button, name);
+    app.until("the loop ends", || FRAMES.lock().unwrap().1);
+    let frames = &FRAMES.lock().unwrap().0;
+    let gap = |two: &[Instant]| (two[1] - two[0]).as_secs_f64() * 1e3;
+    let mut gaps: Vec<_> = frames.windows(2).map(gap).collect();
+    gaps.sort_by(f64::total_cmp);
+    gaps
+}
+
+fn a_loop_of_frames_that_changes_nothing_runs_at_the_frame_rate(app: &App) {
+    let gaps = gaps_of(app, "work 0");
+    let middle = gaps[gaps.len() / 2];
+    // The fastest screens show about 500 frames a second, the slowest 24.
+    assert!((1.9..45.0).contains(&middle), "{gaps:?}");
+}
+
+/// The times between the frames of the last loop in their order, in ms. Before the first the clock
+/// waits for no frame of the display, so that gap is left out.
+#[cfg(target_os = "macos")]
+fn gaps_in_order() -> Vec<f64> {
+    let frames = &FRAMES.lock().unwrap().0;
+    let gap = |two: &[Instant]| (two[1] - two[0]).as_secs_f64() * 1e3;
+    frames.windows(2).skip(1).map(gap).collect()
+}
+
+#[cfg(target_os = "macos")]
+fn a_macos_window_has_the_frames_of_its_display_and_none_at_rest(app: &App) {
+    let sorted = gaps_of(app, "work 0");
+    let frame = sorted[sorted.len() / 2];
+    for work in [0.0, 3.0, 10.0, 20.0] {
+        let sorted = gaps_of(app, &format!("work {work}"));
+        // Once the app is a whole frame behind, the display calls at that very moment, between two
+        // of its frames, and with the next call it is back at them.
+        let may_be_late = work > frame;
+        let mut since_a_frame = 0.0;
+        for gap in gaps_in_order() {
+            let was_late = since_a_frame > 0.0;
+            since_a_frame += gap;
+            let frames = since_a_frame / frame;
+            if frames > 0.5 && (frames - frames.round()).abs() < 0.02 {
+                since_a_frame = 0.0;
+            } else {
+                let all = gaps_in_order();
+                assert!(may_be_late && !was_late, "{work} of {frame}: {all:?}");
+            }
+        }
+        if work < frame * 0.7 {
+            let middle = sorted[sorted.len() / 2];
+            assert!(
+                (middle - frame).abs() < 0.1,
+                "{work} of {frame}: {sorted:?}"
+            );
+        }
+    }
+    app.let_pass(Duration::from_millis(100));
+    app.counts();
+    app.let_pass(Duration::from_millis(500));
+    assert_eq!(app.counts().paints, 0, "at rest");
+}
+
+/// A clock of its own at the display's rate has frames as far apart, but not at the same times.
+#[cfg(target_os = "macos")]
+fn the_frames_of_a_macos_window_are_those_of_its_display(app: &App) {
+    app.click(Role::Button, "watch the display");
+    let sorted = gaps_of(app, "work 0");
+    let frame = sorted[sorted.len() / 2];
+    let shown = display::SHOWN.lock().unwrap();
+    // The clock waits for no frame of the display before the first.
+    let off: Vec<_> = FRAMES.lock().unwrap().0[1..]
+        .iter()
+        .map(|painted| {
+            let off = |shown: &Instant| {
+                let apart = painted.max(shown).duration_since(*painted.min(shown));
+                apart.as_secs_f64() * 1e3
+            };
+            shown.iter().map(off).fold(f64::INFINITY, f64::min)
+        })
+        .collect();
+    let strays = off.iter().filter(|off| **off > frame * 0.02).count();
+    assert!(strays <= 2, "from a frame of the display, in ms: {off:?}");
+}
+
+/// The frames of the display that shows the window, by a link of the screen's own.
+#[cfg(target_os = "macos")]
+mod display {
+    use std::{cell::RefCell, rc::Rc, sync::Mutex, time::Instant};
+
+    use objc2::{MainThreadMarker, MainThreadOnly};
+    use objc2_app_kit::NSApplication;
+
+    use crate::display_calls::{DisplayCalls, DisplayTicks};
+    use crate::display_link::DisplayLink;
+
+    pub static SHOWN: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+
+    thread_local! {
+        static LINK: RefCell<Option<DisplayLink>> = const { RefCell::new(None) };
+    }
+
+    struct Watch;
+
+    impl DisplayTicks for Watch {
+        fn tick(&self, timestamp: Instant) {
+            SHOWN.lock().unwrap().push(timestamp);
+        }
+    }
+
+    pub fn watch() {
+        let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+        let screen = app.windows().iter().find_map(|window| window.screen());
+        let screen = screen.expect("a window on a screen");
+        let view = objc2_app_kit::NSView::new(app.mtm());
+        let link = DisplayLink::from_link(&view, Rc::new(Watch), |target, selector| unsafe {
+            screen.displayLinkWithTarget_selector(target, selector)
+        });
+        link.start();
+        LINK.set(Some(link));
+    }
+}
+
+/// The app is not called while one of its handlers runs, and its frames go on after that.
+#[cfg(target_os = "macos")]
+fn a_run_loop_inside_a_handler_only_holds_the_frames_up(app: &App) {
+    app.click(Role::Button, "work 3");
+    app.until("the loop is on its way", || {
+        FRAMES.lock().unwrap().0.len() > 3
+    });
+    app.click(Role::Button, "nested");
+    assert!(!FRAMES.lock().unwrap().1, "the loop is over too soon");
+    app.until("the loop ends", || FRAMES.lock().unwrap().1);
+    let gaps = gaps_in_order();
+    let held = NESTED_FOR.as_secs_f64() * 1e3 * 0.8;
+    let late = gaps.iter().filter(|gap| **gap > held).count();
+    assert_eq!(late, 1, "one frame waits for the handler: {gaps:?}");
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn the_frames_are_whole_frames_apart_however_long_each_works(app: &App) {
+    let frame = gaps_of(app, "work 0")[0];
+    for work in [3.0, 10.0, 20.0] {
+        let gaps = gaps_of(app, &format!("work {work}"));
+        let whole = |gap: &&f64| {
+            let frames = *gap / frame;
+            (frames - frames.round()).abs() < 0.01
+        };
+        // On a busy machine a frame can be asked for so late that the grid starts anew.
+        let off = gaps.len() - gaps.iter().filter(whole).count();
+        assert!(off <= gaps.len() / 10, "{work}: {off} of {gaps:?}");
+        let expected = (work / frame).ceil() * frame;
+        let middle = gaps[gaps.len() / 2];
+        assert!(
+            (middle - expected).abs() < 0.1,
+            "{work} of {frame}: {gaps:?}"
+        );
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn a_transition_and_a_burst_of_changes_paint_once_a_frame(app: &App) {
+    // The transition takes 300 ms, and the hundred changes no longer.
+    let most = (300.0 / gaps_of(app, "work 0")[0]) as u64 + 6;
+    for name in ["move", "burst"] {
+        app.counts();
+        app.click(Role::Button, name);
+        app.let_pass(Duration::from_millis(500));
+        let paints = app.counts().paints;
+        assert!((2..=most).contains(&paints), "{name}: {paints} of {most}");
+    }
+}
+
+/// [`loops_of_frames`] in a window larger than the inspector's: a covered one has no frames.
+fn loops_behind_the_inspector(app: Application) -> Application {
+    let config = WindowConfig::default().size((1400.0, 1000.0)).title(TITLE);
+    app.open_window(|_| loops(), Some(config))
+}
+
+fn a_capture_does_not_stop_the_frames(app: &App) {
+    gaps_of(app, "work 0");
+    app.click(Role::Button, "inspect");
+    app.until("the inspector is open", || app.windows().len() == 2);
+    // The first capture comes with a change of the focus, which can wake the window by itself. A
+    // window waits for the system only after a frame that painted.
+    app.click(Role::Button, "burst");
+    app.let_pass(Duration::from_millis(500));
+    // The views of the capture before read its signals once more.
+    app.expect_diagnostic(DiagnosticKind::DisposedReader);
+    app.other().click(Role::Button, "Recapture");
+    gaps_of(app, "work 0");
+}
+
+/// How many wheel events `counts_wheel_events` had.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+static TURNS: AtomicUsize = AtomicUsize::new(0);
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn counts_wheel_events(app: Application) -> Application {
+    window(app, || {
+        let turns = RwSignal::new(0);
+        Label::new(move || format!("{} turns", turns.get()))
+            .accessible_role(Role::Image)
+            .accessible_label("wheel")
+            .style(|s| s.size(200.0, 100.0))
+            .on_event_stop(listener::PointerWheel, move |_, _| {
+                turns.update(|turns| *turns += 1);
+                TURNS.fetch_add(1, Ordering::Relaxed);
+            })
+    })
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn a_hundred_turns_of_the_wheel_paint_a_few_times(app: &App) {
+    let wheel = x11::Spot::of(TITLE, app.middle_of(Role::Image, "wheel"));
+    app.counts();
+    wheel.turn_wheel(100);
+    app.until("the wheel has turned", || {
+        TURNS.load(Ordering::Relaxed) == 100
+    });
+    app.let_pass(Duration::from_millis(100));
+    let paints = app.counts().paints;
+    assert!((1..=5).contains(&paints), "{paints}");
 }
 
 /// Prevents the first request to close its window.
@@ -786,7 +1294,7 @@ fn resizes_itself(app: Application, later: bool) -> Application {
                 .on_event_cont(listener::WindowResized, move |_, size| {
                     told.set(Some(*size))
                 })
-                .on_event_stop(listener::Click, move |_, _| {
+                .on_click(move |_| {
                     if later {
                         Timer::after(TIMER, resize);
                     } else {
@@ -828,7 +1336,7 @@ fn opens_a_window_that_closes_at_once(app: Application) -> Application {
         );
         Stack::vertical().children((
             colour_box(),
-            Button::new().children("open").action(|| {
+            Button::new().children("open").on_click(|_| {
                 Window::open(
                     |_| colour_box(),
                     Some(WindowConfig::default().size((200.0, 100.0))),
@@ -842,7 +1350,8 @@ fn a_window_closed_in_the_turn_it_opened_leaves_the_others_running(app: &App) {
     app.until("only the first window is open", || app.windows().len() == 1);
     app.counts();
     app.click(Role::Image, "box");
-    assert!(app.counts().paints > 0, "the first window paints");
+    // A settle does not wait for the paint, which comes with the next frame.
+    app.until("the first window paints", || app.counts().paints > 0);
     assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
     app.click(Role::Button, "open");
     let later = app.other();
@@ -857,12 +1366,12 @@ fn form() -> impl IntoView {
     Stack::vertical().children((
         Button::new()
             .children("Add")
-            .action(move || clicks.update(|clicks| *clicks += 1)),
+            .on_click(move |_| clicks.update(|clicks| *clicks += 1)),
         Label::new(move || format!("clicks {}", clicks.get())),
         TextInput::new(text)
             .accessible_label("Name")
             .style(|s| s.width(200.0)),
-        Button::new().children("open").action(|| {
+        Button::new().children("open").on_click(|_| {
             Window::open(
                 |_| form(),
                 Some(
@@ -974,8 +1483,12 @@ fn ends_on_a_click(app: Application) -> Application {
         |id| {
             Stack::vertical()
                 .children((
-                    Button::new().children("close").action(move || id.close()),
-                    Button::new().children("quit").action(Application::quit),
+                    Button::new()
+                        .children("close")
+                        .on_click(move |_| id.close()),
+                    Button::new()
+                        .children("quit")
+                        .on_click(move |_| Application::quit()),
                 ))
                 .on_cleanup(|| VIEW_IS_GONE.store(true, Ordering::SeqCst))
         },
@@ -1053,8 +1566,8 @@ fn quits_with_two_windows(app: Application) -> Application {
             let buttons = Stack::vertical().children((
                 Button::new()
                     .children("quit")
-                    .action(quit_with_requests_waiting),
-                Button::new().children("quit later").action(|| {
+                    .on_click(move |_| quit_with_requests_waiting()),
+                Button::new().children("quit later").on_click(|_| {
                     Timer::after(Duration::ZERO, quit_with_requests_waiting);
                 }),
             ));
@@ -1137,8 +1650,8 @@ fn two_windows(app: Application) -> Application {
             Stack::vertical().children((
                 Button::new()
                     .children("write")
-                    .action(move || presses.update(|presses| *presses += 1)),
-                Button::new().children("nothing").action(|| {}),
+                    .on_click(move |_| presses.update(|presses| *presses += 1)),
+                Button::new().children("nothing").on_click(|_| {}),
             ))
         },
         Some(at(0.0).title(TITLE)),
@@ -1166,7 +1679,9 @@ fn an_action_updates_and_paints_the_other_window_it_changes(app: &App) {
     until_at_rest(&[app, &other]);
     for round in 1..=20 {
         app.act(Role::Button, "write");
-        assert!(other.counts().paints > 0, "round {round}: it paints");
+        // A settle does not wait for the paint, which comes with the next frame.
+        let what = format!("round {round}: it paints");
+        app.until(&what, || other.counts().paints > 0);
         let text = format!("presses {round}");
         assert!(other.tree().query_by_label(&text).is_some(), "{text}");
     }
@@ -1189,7 +1704,7 @@ fn made() {
 
 fn asks_from_a_timer(app: Application) -> Application {
     let button = |label: &'static str, ask: fn()| {
-        Button::new().children(label).action(move || {
+        Button::new().children(label).on_click(move |_| {
             Timer::after(Duration::ZERO, move || {
                 ASKED.fetch_add(1, Ordering::SeqCst);
                 ask();
@@ -1271,12 +1786,9 @@ fn an_x11_window_is_where_its_app_says_and_puts_it(app: &App, scale: f64) {
 fn timer(app: Application) -> Application {
     window(app, || {
         let fired = RwSignal::new(0);
-        Label::new(move || format!("fired {}", fired.get())).on_event_stop(
-            listener::Click,
-            move |_, _| {
-                Timer::after(TIMER, move || fired.update(|fired| *fired += 1));
-            },
-        )
+        Label::new(move || format!("fired {}", fired.get())).on_click(move |_| {
+            Timer::after(TIMER, move || fired.update(|fired| *fired += 1));
+        })
     })
 }
 
@@ -1297,7 +1809,7 @@ static ARRIVED: AtomicBool = AtomicBool::new(false);
 fn hears_another_thread(app: Application) -> Application {
     window(app, || {
         let heard = RwSignal::new("nothing");
-        Label::new(move || heard.get()).on_event_stop(listener::Click, move |_, _| {
+        Label::new(move || heard.get()).on_click(move |_| {
             let send = Scope::current().create_sender(move |value| {
                 heard.set(value);
                 ARRIVED.store(true, Ordering::SeqCst);
@@ -1319,7 +1831,171 @@ fn a_value_from_another_thread_wakes_an_idle_app(app: &App) {
         assert!(waited < DEFAULT_SETTLE_BOUND / 2, "the app sleeps on");
         std::thread::sleep(Duration::from_millis(5));
     }
+    app.let_pass(Duration::ZERO);
     app.tree().get_by_label("a value");
+}
+
+/// The values another thread sent while a handler ran a loop inside it, in the order they came,
+/// and when that handler ended.
+#[cfg(target_os = "macos")]
+static NESTED: Mutex<(Vec<usize>, Option<Instant>)> = Mutex::new((Vec::new(), None));
+
+/// How many values are sent while the handler runs.
+#[cfg(target_os = "macos")]
+const SENT_MEANWHILE: usize = 20;
+
+/// Runs the system's loop inside a timer's action, as a dialog that blocks does, while another
+/// thread sends the app values.
+#[cfg(target_os = "macos")]
+fn runs_a_loop_inside_a_handler(app: Application) -> Application {
+    use objc2_foundation::{NSDate, NSRunLoop};
+
+    fn run() {
+        let value = |value| {
+            Scope::new().create_sender(move |()| {
+                let mut nested = NESTED.lock().unwrap();
+                assert!(nested.1.is_some(), "{value} came into the handler");
+                nested.0.push(value);
+            })
+        };
+        let values: Vec<_> = (0..SENT_MEANWHILE).map(value).collect();
+        // The app has an update to do already, so that nothing after the loop wakes it for one.
+        Timer::after(Duration::from_secs(3600), || {});
+        let sends = std::thread::spawn(move || {
+            for send in values {
+                std::thread::sleep(Duration::from_millis(4));
+                send(());
+            }
+        });
+        while !sends.is_finished() {
+            let end = NSDate::dateWithTimeIntervalSinceNow(0.05);
+            NSRunLoop::currentRunLoop().runUntilDate(&end);
+        }
+        NESTED.lock().unwrap().1 = Some(Instant::now());
+    }
+    window(app, || {
+        // Winit's own timer leaves a wake behind when it is due, so a second one, due at once, runs
+        // the loop.
+        Timer::after(Duration::from_millis(300), || {
+            Timer::after(Duration::ZERO, run);
+        });
+        Empty::new().style(|s| s.size(20.0, 20.0))
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn values_sent_during_a_run_loop_inside_a_handler_come_after_it(_: &App) {
+    // Asking the app anything would wake it.
+    let started = Instant::now();
+    loop {
+        let (heard, ended) = NESTED.lock().unwrap().clone();
+        if heard.len() == SENT_MEANWHILE {
+            assert_eq!(heard, (0..SENT_MEANWHILE).collect::<Vec<_>>());
+            return;
+        }
+        let asleep = ended.map_or(Duration::ZERO, |ended| ended.elapsed());
+        assert!(asleep < Duration::from_secs(1), "it sleeps on: {heard:?}");
+        assert!(started.elapsed() < DEFAULT_SETTLE_BOUND / 2, "no loop ran");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// How long the queue of [`never_out_of_events`] stays full.
+#[cfg(target_os = "macos")]
+const FLOOD: Duration = Duration::from_millis(1500);
+
+/// How many events the view has had, and how many had come when another thread's value did.
+#[cfg(target_os = "macos")]
+static MOVES: Mutex<(usize, Option<usize>)> = Mutex::new((0, None));
+
+/// A view that puts another event into the app's queue for each one it hears, so that the queue
+/// has one for as long as [`FLOOD`]. Another thread sends a value meanwhile.
+#[cfg(target_os = "macos")]
+fn never_out_of_events(app: Application) -> Application {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType};
+    use objc2_foundation::NSPoint;
+
+    fn post_a_move() {
+        let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+        let Some(window) = app.windows().firstObject() else {
+            return;
+        };
+        let x = 50.0 + (MOVES.lock().unwrap().0 % 100) as f64;
+        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType::MouseMoved,
+            NSPoint::new(x, 100.0),
+            NSEventModifierFlags::empty(),
+            0.0,
+            window.windowNumber(),
+            None,
+            0,
+            0,
+            0.0,
+        );
+        app.postEvent_atStart(&event.unwrap(), false);
+    }
+
+    window(app, || {
+        let until = std::cell::Cell::new(None);
+        Timer::after(Duration::from_millis(500), || {
+            let send = Scope::new().create_sender(|()| {
+                let mut moves = MOVES.lock().unwrap();
+                moves.1 = Some(moves.0);
+            });
+            std::thread::spawn(move || {
+                std::thread::sleep(FLOOD / 5);
+                send(());
+            });
+            // Two, so that one waits while the other is handled.
+            post_a_move();
+            post_a_move();
+        });
+        Empty::new()
+            .style(|s| s.size_full())
+            .on_event_cont(listener::PointerMove, move |_, _| {
+                let now = Instant::now();
+                let end = until.get().unwrap_or(now + FLOOD);
+                until.set(Some(end));
+                MOVES.lock().unwrap().0 += 1;
+                if now < end {
+                    post_a_move();
+                }
+            })
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn a_value_comes_while_the_queue_is_never_out_of_events(_: &App) {
+    // Asking the app anything would wake it.
+    std::thread::sleep(Duration::from_millis(700) + FLOOD);
+    let (moves, at) = *MOVES.lock().unwrap();
+    assert!(moves > 100, "the queue ran out: {moves} events");
+    let at = at.expect("the value came");
+    assert!(at < moves / 2, "it came after {at} of {moves} events");
+}
+
+/// When the app made the view of its window.
+#[cfg(target_os = "macos")]
+static VIEW_MADE: Mutex<Option<Instant>> = Mutex::new(None);
+
+#[cfg(target_os = "macos")]
+fn tells_when_its_view_was_made(app: Application) -> Application {
+    window(app, || {
+        *VIEW_MADE.lock().unwrap() = Some(Instant::now());
+        colour_box()
+    })
+}
+
+/// What a window's renderer needs can come while AppKit is inside a call of its own. A paint there
+/// waits a second for the screen, and the app with it.
+#[cfg(target_os = "macos")]
+fn a_window_that_opens_does_not_hold_its_app_up(app: &App) {
+    app.until("the window has painted", || app.counts().paints > 0);
+    app.click(Role::Image, "box");
+    app.until("it paints again", || app.counts().paints > 0);
+    let took = VIEW_MADE.lock().unwrap().unwrap().elapsed();
+    assert!(took < Duration::from_millis(700), "{took:?}");
 }
 
 fn panics_on_a_click(app: Application) -> Application {
@@ -1328,7 +2004,7 @@ fn panics_on_a_click(app: Application) -> Application {
             .accessible_role(Role::Image)
             .accessible_label("box")
             .style(|s| s.size(100.0, 100.0))
-            .on_event_stop(listener::Click, |_, _| panic!("the app's own panic"))
+            .on_click(|_| panic!("the app's own panic"))
     })
 }
 

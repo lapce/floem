@@ -1,12 +1,12 @@
+use crate::platform::Duration;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
-    time::Instant,
 };
 
 use crate::{
     inspector::CaptureState,
-    platform::menu_types::MenuId,
+    platform::{Instant, menu_types::MenuId},
     style::{StyleCache, StyleSelectors, recalc::StyleReason},
     view::ViewStorage,
 };
@@ -33,7 +33,7 @@ use crate::{
     message::UpdateMessage,
     style::{CursorStyle, Style, StyleSelector, theme::window_theme},
     view::ContainingBlock,
-    view::{LayoutNodeCx, MeasureCx, VIEW_STORAGE, ViewId},
+    view::{LayoutNodeCx, MeasureCx, MeasureFnCx, VIEW_STORAGE, ViewId},
 };
 
 /// A small map from PointerId to ViewId, optimized for the common case of 1-2 pointers.
@@ -126,6 +126,11 @@ pub(crate) struct FocusScopeRecord {
 pub struct WindowState {
     /// Restyles, layout passes and paints since the counts were last read.
     pub(crate) work: crate::automation::WorkCounts,
+    /// How long the frame lasts that the window is in.
+    pub(crate) frame: Duration,
+    /// Whether the event that is handled scrolls to its end at once, for a test.
+    pub(crate) wheel_jumps: bool,
+    pub(crate) gestures: super::gesture::Gestures,
     pub(crate) layout_tree: Rc<RefCell<taffy::TaffyTree<LayoutNodeCx>>>,
     pub(crate) box_tree: Rc<RefCell<BoxTree>>,
 
@@ -185,7 +190,8 @@ pub struct WindowState {
     pub(crate) key_trigger_state: bool,
     pub(crate) focus_state: FocusState<ElementId>,
     pub(crate) last_focused_element: Option<ElementId>,
-    pub(crate) file_drag_paths: Option<Rc<[std::path::PathBuf]>>,
+    /// The files dragged over the window from outside the app, and where they are.
+    pub(crate) files_over: Option<(Rc<[std::path::PathBuf]>, Point)>,
     pub(crate) element_id_cursors: FxHashMap<ElementId, CursorStyle>,
     // whether the window is in light or dark mode
     /// Shared with [`Window::theme`](crate::Window::theme).
@@ -198,6 +204,8 @@ pub struct WindowState {
     pub(crate) needs_cursor_resolution: bool,
     pub(crate) last_cursor_icon: CursorIcon,
     pub(crate) last_pointer: (Point, PointerInfo),
+    /// Whether the pointer is in the window. If not, nothing is under its last place.
+    pub(crate) pointer_is_inside: bool,
     pub(crate) keyboard_navigation: bool,
     /// The last focus request or clear since the last style pass, applied after that pass.
     pub(crate) pending_focus: Option<PendingFocus>,
@@ -218,7 +226,7 @@ pub struct WindowState {
 
     /// The default theme style containing class definitions for built-in components.
     /// This is used as the root style context for all views when no parent exists.
-    /// Contains styling like `.class(ListClass, |s| { s.class(ListItemClass, ...) })`.
+    /// Contains styling like `.class(SliderClass, |s| { s.class(BarClass, ...) })`.
     pub(crate) default_theme: Style,
     /// Whether [`Self::default_theme`] has the theme's look, or only its behaviour.
     apply_default_theme: bool,
@@ -255,8 +263,30 @@ pub(crate) fn layout_nodes_taken_from_a_parent() -> usize {
     LAYOUT_NODES_TAKEN_FROM_A_PARENT.with(|n| n.get())
 }
 
+/// The size [`View::measure`](crate::View::measure) gives the view of a leaf that has no measure
+/// function.
+fn measure_view(
+    node: NodeId,
+    input: &taffy::LayoutInput,
+    style: &taffy::Style,
+    available: taffy::Size<AvailableSpace>,
+) -> taffy::Size<f32> {
+    let view = VIEW_STORAGE.with_borrow(|s| {
+        let view = s.taffy_to_view.get(&node)?;
+        s.views.get(*view).cloned()
+    });
+    let size = view.and_then(|view| {
+        view.borrow_mut()
+            .measure(&mut MeasureCx::new(input, style, available))
+    });
+    size.map_or(taffy::Size::ZERO, |size| taffy::Size {
+        width: size.width as f32,
+        height: size.height as f32,
+    })
+}
+
 impl WindowState {
-    pub fn new(root_view_id: ViewId, os_theme: Option<Theme>, os_scale: f64) -> Self {
+    pub(crate) fn new(root_view_id: ViewId, os_theme: Option<Theme>, os_scale: f64) -> Self {
         let theme = window_theme(os_theme.unwrap_or(Theme::Light), true);
         let inherited = Self::extract_inherited_props(&theme);
         let box_tree = VIEW_STORAGE.with_borrow_mut(|s| s.box_tree(root_view_id));
@@ -271,6 +301,9 @@ impl WindowState {
             box_tree,
             pointer_capture_target: PointerCaptureMap::new(),
             pending_pointer_capture_target: PointerCaptureMap::new(),
+            frame: Duration::ZERO,
+            wheel_jumps: false,
+            gestures: Default::default(),
             os_scale,
             user_scale: 1.0,
             root_size: Size::ZERO,
@@ -291,7 +324,7 @@ impl WindowState {
             key_trigger_state: false,
             click_state: ClickState::new(),
             hover_state: HoverState::new(),
-            file_drag_paths: None,
+            files_over: None,
             element_id_cursors: FxHashMap::default(),
             theme_overriden: false,
             light_dark_theme: Rc::new(Cell::new(os_theme.unwrap_or(Theme::Light))),
@@ -306,6 +339,7 @@ impl WindowState {
                     pointer_type: ui_events::pointer::PointerType::Unknown,
                 },
             ),
+            pointer_is_inside: false,
             keyboard_navigation: false,
             pending_focus: None,
             restore_scopes: FxHashSet::default(),
@@ -363,7 +397,7 @@ impl WindowState {
         if self.focus_nav_cache_is_stale() {
             self.focus_nav_cache.entries.clear();
             let mut box_tree = self.box_tree.borrow_mut();
-            let root = self.root_view_id.get_element_id();
+            let root = self.root_view_id.element_id();
             build_focus_space_for_scope(&mut box_tree, root, &mut self.focus_nav_cache.entries);
 
             self.focus_nav_cache.meta_revision = crate::focus_nav_meta_revision();
@@ -446,7 +480,7 @@ impl WindowState {
     }
 
     /// This removes a view from the app state.
-    pub fn remove_view(&mut self, id: ViewId) {
+    pub(crate) fn remove_view(&mut self, id: ViewId) {
         self.invalidate_focus_nav_cache();
         let exists = VIEW_STORAGE.with_borrow(|s| s.view_ids.contains_key(id));
         if !exists {
@@ -455,8 +489,7 @@ impl WindowState {
         // Invalidate hit test cache since view tree is changing
         clear_hit_test_cache();
 
-        let children = id.children();
-        for child in children {
+        for child in id.children().into_iter().chain(id.waiting_children()) {
             self.remove_view(child);
         }
         let view_state = id.state();
@@ -484,7 +517,7 @@ impl WindowState {
 
         let box_tree = id.box_tree();
         // Remove from box tree first
-        let this_element_id = id.get_element_id();
+        let this_element_id = id.element_id();
         box_tree.borrow_mut().remove(this_element_id.0);
         self.restore_scopes.remove(&this_element_id);
         self.contain_scopes.remove(&this_element_id);
@@ -513,12 +546,12 @@ impl WindowState {
 
     pub fn is_hovered(&self, id: impl Into<ElementId>) -> bool {
         let id = id.into();
-        self.file_drag_paths.is_none() && self.hover_state.current_path().contains(&id)
+        self.files_over.is_none() && self.hover_state.current_path().contains(&id)
     }
 
     pub fn is_file_hover(&self, id: impl Into<ElementId>) -> bool {
         let id = id.into();
-        self.file_drag_paths.is_some() && self.hover_state.current_path().contains(&id)
+        self.files_over.is_some() && self.hover_state.current_path().contains(&id)
     }
 
     pub fn is_focused(&self, id: impl Into<ElementId>) -> bool {
@@ -547,9 +580,10 @@ impl WindowState {
             .current_path()
             .last()
             .copied()
-            .or_else(|| self.app_view_id.map(|id| id.get_element_id()))
+            .or_else(|| self.app_view_id.map(|id| id.element_id()))
     }
 
+    #[doc(hidden)]
     #[deprecated(since = "0.3.0", note = "use `WindowState::is_active`")]
     pub fn is_clicking(&self, id: impl Into<ElementId>) -> bool {
         self.is_active(id)
@@ -810,7 +844,7 @@ impl WindowState {
             .any(|(id, _)| *id == pointer_id)
     }
 
-    pub fn set_root_size(&mut self, size: Size) {
+    pub(crate) fn set_root_size(&mut self, size: Size) {
         self.root_size = size;
     }
 
@@ -819,9 +853,9 @@ impl WindowState {
         self.root_size / self.user_scale
     }
 
-    pub fn compute_layout(&mut self) {
+    pub(crate) fn compute_layout(&mut self) {
         self.work.layouts += 1;
-        let mut measure_context = MeasureCx::default();
+        let mut measure_context = MeasureFnCx::default();
         let _ = self.root_view_id.taffy().borrow_mut().set_style(
             self.root_layout_node,
             crate::style::Style::new().size_full().to_taffy_style(),
@@ -851,7 +885,7 @@ impl WindowState {
                                 style,
                                 &mut measure_context,
                             ),
-                            None => taffy::Size::ZERO,
+                            None => measure_view(node_id, &inputs, style, available_space),
                         },
                     );
                     if inputs.run_mode == taffy::RunMode::PerformLayout
@@ -1042,7 +1076,7 @@ impl WindowState {
     ///
     /// Call this after layout completes; then run `commit_box_tree()` to finalize world
     /// transforms, damage, and hit-testing consistency.
-    pub fn update_box_tree_from_layout(&mut self) {
+    pub(crate) fn update_box_tree_from_layout(&mut self) {
         self.invalidate_focus_nav_cache();
         self.update_sticky_offsets();
         let box_tree = self.box_tree.clone();
@@ -1066,7 +1100,7 @@ impl WindowState {
     /// This is efficient for updating a single view's transform, scroll offset, or clip
     /// without walking the layout tree. Children's transforms are not recalculated here;
     /// they'll be handled by the box tree's hierarchical transform system during commit.
-    pub fn update_box_tree_for_view(&mut self, view_id: ViewId) {
+    pub(crate) fn update_box_tree_for_view(&mut self, view_id: ViewId) {
         self.invalidate_focus_nav_cache();
         VIEW_STORAGE.with_borrow(|s| {
             let state = s.states.get(view_id);
@@ -1105,13 +1139,27 @@ impl WindowState {
 
     /// Process all pending individual box tree updates.
     /// This should be called after layout and before commit.
-    pub fn process_pending_box_tree_updates(&mut self) {
+    pub(crate) fn process_pending_box_tree_updates(&mut self) {
         let moved = self.update_sticky_offsets();
         self.views_needing_box_tree_update.extend(moved);
         let views = std::mem::take(&mut self.views_needing_box_tree_update);
         for view_id in views {
             self.update_box_tree_for_view(view_id);
         }
+    }
+
+    /// Ends a drag that has been let go, with the dragged view back at its place in the layout.
+    pub(crate) fn end_drag_in_place(&mut self) {
+        let Some(dragging) = self.drag_tracker.active_drag.take() else {
+            return;
+        };
+        if let Some(preview) = dragging.dragging_preview {
+            self.box_tree
+                .borrow_mut()
+                .set_world_position(preview.element_id.0, None);
+        }
+        self.views_needing_box_tree_update
+            .insert(dragging.element_id.owning_id());
     }
 
     /// Finalize box-tree state for this frame and produce damage.
@@ -1135,9 +1183,13 @@ impl WindowState {
     ///
     /// Call this after any box-tree local update before relying on paint order, hit-test
     /// correctness, or damage-driven cursor/hover updates.
-    pub fn commit_box_tree(&mut self) {
+    pub(crate) fn commit_box_tree(&mut self) {
         self.invalidate_focus_nav_cache();
-        if let Some(dragging) = &mut self.drag_tracker.active_drag
+        // Only for a drag: the time read here is the earliest that the next frame can have.
+        let is_dragging = self.drag_tracker.is_dragging();
+        let now = is_dragging.then(|| self.root_view_id.now());
+        if let Some(now) = now
+            && let Some(dragging) = &mut self.drag_tracker.active_drag
             && let Some(dragging_preview) = dragging.dragging_preview.clone()
         {
             let local_bounds = self
@@ -1162,7 +1214,7 @@ impl WindowState {
             );
 
             // Calculate and apply position
-            let new_point = dragging.calculate_position(natural_position, drag_point_offset);
+            let new_point = dragging.calculate_position(natural_position, drag_point_offset, now);
             dragging.record_applied_position(new_point);
 
             self.box_tree
@@ -1170,7 +1222,7 @@ impl WindowState {
                 .set_world_position(dragging_preview.element_id.0, Some(new_point));
 
             // Schedule next animation frame if needed
-            if dragging.should_schedule_animation_frame() {
+            if dragging.should_schedule_animation_frame(now) {
                 let timer = crate::Timer::next_frame(move || {
                     crate::message::add_update_message(UpdateMessage::RequestBoxTreeCommit);
                 });
@@ -1179,18 +1231,12 @@ impl WindowState {
         }
 
         // Clean up completed animations
-        if let Some(dragging) = &self.drag_tracker.active_drag
+        if let Some(now) = now
+            && let Some(dragging) = &self.drag_tracker.active_drag
             && dragging.released_at.is_some()
-            && dragging.is_animation_complete()
+            && dragging.is_animation_complete(now)
         {
-            if let Some(dragging_preview) = &dragging.dragging_preview {
-                self.box_tree
-                    .borrow_mut()
-                    .set_world_position(dragging_preview.element_id.0, None);
-            }
-            self.views_needing_box_tree_update
-                .insert(dragging.element_id.owning_id());
-            self.drag_tracker.active_drag = None;
+            self.end_drag_in_place();
         }
 
         let mut dirty_rects = Vec::new();
@@ -1211,7 +1257,10 @@ impl WindowState {
         for damage_rect in &dirty_rects {
             if damage_rect.contains(pointer.0) {
                 clear_hit_test_cache();
-                let root_element_id = self.root_view_id.get_element_id();
+                if !self.pointer_is_inside {
+                    continue;
+                }
+                let root_element_id = self.root_view_id.element_id();
                 crate::event::GlobalEventCx::new(
                     self,
                     root_element_id,
@@ -1318,7 +1367,7 @@ impl WindowState {
     /// Requests that the style pass will run for `id` on the next frame, and ensures new frame is
     /// scheduled to happen.
     pub fn schedule_style(&mut self, id: ViewId, reason: StyleReason) {
-        self.schedule_style_with_target(id.get_element_id(), reason);
+        self.schedule_style_with_target(id.element_id(), reason);
     }
 
     /// Requests that the style pass will run for a specific element target on the next frame.
@@ -1334,12 +1383,6 @@ impl WindowState {
     /// scheduled to happen.
     pub fn schedule_layout(&mut self) {
         self.scheduled_updates.push(FrameUpdate::Layout);
-    }
-
-    /// Requests that the box tree be commited pass will run for `id` on the next frame, and ensures new frame is
-    /// scheduled to happen.
-    pub fn schedule_box_tree_commit(&mut self) {
-        self.scheduled_updates.push(FrameUpdate::BoxTreeCommit);
     }
 
     /// Requests that the paint pass will run for `id` on the next frame, and ensures new frame is
@@ -1424,7 +1467,7 @@ impl WindowState {
         for view_id in candidates {
             if Self::is_descendant_of(view_id, ancestor) {
                 self.mark_style_dirty_with(
-                    view_id.get_element_id(),
+                    view_id.element_id(),
                     StyleReason::with_selector(selector),
                 );
             }
@@ -1437,7 +1480,7 @@ impl WindowState {
         for view_id in candidates {
             if Self::is_descendant_of(view_id, ancestor) {
                 self.mark_style_dirty_with(
-                    view_id.get_element_id(),
+                    view_id.element_id(),
                     StyleReason::with_selectors(StyleSelectors::empty().responsive()),
                 );
             }
@@ -1488,7 +1531,7 @@ impl WindowState {
         }
     }
 
-    pub fn mark_style_dirty_with(&mut self, element_id: ElementId, reason: StyleReason) {
+    pub(crate) fn mark_style_dirty_with(&mut self, element_id: ElementId, reason: StyleReason) {
         use std::collections::hash_map::Entry;
         let (view_id, reason) = self.resolve_dirty_reason(element_id, reason);
         match self.style_dirty.entry(view_id) {
@@ -1499,19 +1542,11 @@ impl WindowState {
         }
     }
 
-    pub fn mark_style_dirty(&mut self, element_id: ElementId) {
-        self.mark_style_dirty_with(element_id, StyleReason::full_recalc());
-    }
-
-    pub fn mark_style_dirty_animation(&mut self, element_id: ElementId) {
-        self.mark_style_dirty_with(element_id, StyleReason::animation());
-    }
-
-    pub fn mark_style_dirty_transition(&mut self, element_id: ElementId) {
-        self.mark_style_dirty_with(element_id, StyleReason::transition());
-    }
-
-    pub fn mark_style_dirty_selector(&mut self, element_id: ElementId, selector: StyleSelector) {
+    pub(crate) fn mark_style_dirty_selector(
+        &mut self,
+        element_id: ElementId,
+        selector: StyleSelector,
+    ) {
         self.mark_style_dirty_with(
             element_id,
             StyleReason::with_selectors(StyleSelectors::empty().set_selector(selector, true)),
@@ -1905,6 +1940,30 @@ mod tests {
     use crate::views::{Decorators, Empty};
     use crate::{HasViewId, IntoView};
 
+    /// A told time that moves takes the next frame off its point.
+    #[test]
+    fn a_commit_with_no_drag_leaves_the_told_time_alone() {
+        use peniko::kurbo::{Rect, Size};
+
+        let root = crate::ViewId::new_root();
+        crate::window::current::set_current_root(root);
+        let view = Empty::new().style(|s| s.size(20.0, 20.0));
+        let node = view.view_id().element_id().0;
+        let size = Size::new(100.0, 100.0);
+        let mut window = crate::window::handle::WindowHandle::new_headless(root, view, size, 1.0);
+        root.keep_told_time();
+        let told = root.now();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+
+        window.window_state.request_paint = false;
+        let wider = Rect::new(0.0, 0.0, 40.0, 20.0);
+        root.box_tree().borrow_mut().set_local_bounds(node, wider);
+        window.window_state.commit_box_tree();
+        assert!(window.window_state.request_paint, "the width changed");
+        assert_eq!(root.told_time(), Some(told));
+        window.close_dropped();
+    }
+
     #[test]
     fn a_frame_that_only_moves_a_zero_size_view_requests_a_paint() {
         let root = TestRoot::new();
@@ -1919,7 +1978,7 @@ mod tests {
         harness.clear_paint_request();
 
         let box_tree = child_id.box_tree();
-        let node = child_id.get_element_id().0;
+        let node = child_id.element_id().0;
         box_tree
             .borrow_mut()
             .set_local_transform(node, Affine::translate((40.0, 0.0)));
@@ -1950,7 +2009,7 @@ mod tests {
         harness.clear_paint_request();
 
         let box_tree = child_id.box_tree();
-        let node = child_id.get_element_id().0;
+        let node = child_id.element_id().0;
         let current = box_tree
             .borrow()
             .local_transform(node)
@@ -2077,7 +2136,7 @@ mod focused_view_tests {
         }
 
         fn press(&mut self, id: ViewId) {
-            let centre = id.get_visual_rect().center();
+            let centre = id.visual_rect().center();
             self.harness.pointer_down(centre.x, centre.y);
             self.harness.pointer_up(centre.x, centre.y);
             self.harness.rebuild();
@@ -2182,7 +2241,7 @@ mod focused_view_tests {
         assert!(owner.set_focusable_for_element(element, true));
         scene.harness.rebuild();
 
-        let corner = owner.get_visual_rect().origin();
+        let corner = owner.visual_rect().origin();
         scene.harness.pointer_down(corner.x + 5., corner.y + 5.);
         scene.harness.pointer_up(corner.x + 5., corner.y + 5.);
         scene.harness.rebuild();

@@ -128,9 +128,6 @@ pub(crate) fn request(handle: &mut WindowHandle, request: Request) {
             perform_action(handle.id, action);
             handle.process_scheduled_updates();
             handle.process_update();
-            if handle.window_state.request_paint {
-                handle.window.request_redraw();
-            }
             // The action may have changed other windows.
             Application::request_update();
         }
@@ -165,7 +162,7 @@ mod tests {
         let mut app = Application::new_headless(AppConfig::default())
             .open_window(
                 move |_| {
-                    let view = Empty::new().action(move || presses.update(|n| *n += 1));
+                    let view = Empty::new().on_click(move |_| presses.update(|n| *n += 1));
                     made.set(Some(view.id()));
                     view
                 },

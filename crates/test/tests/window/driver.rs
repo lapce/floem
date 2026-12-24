@@ -124,11 +124,29 @@ impl App {
         self.input(self.click_on(role, label));
     }
 
+    /// Clicks the middle of the node with `role` and `label` twice.
+    #[track_caller]
+    pub fn double_click(&self, role: Role, label: &str) {
+        for _ in 0..2 {
+            let click = self.click_on(role, label);
+            block_on(self.handle.input(self.window, click)).expect("the window takes input");
+        }
+        self.settle();
+    }
+
     /// [`Self::click`], for a click that ends the app, which then answers nothing more.
     #[track_caller]
     pub fn click_that_ends_the_app(&self, role: Role, label: &str) {
         let click = self.click_on(role, label);
         let _ = block_on(self.handle.input(self.window, click));
+    }
+
+    /// [`Self::click`], for a click after which the app always has work left.
+    #[cfg(target_os = "windows")]
+    #[track_caller]
+    pub fn click_that_starts_endless_work(&self, role: Role, label: &str) {
+        let click = self.click_on(role, label);
+        block_on(self.handle.input(self.window, click)).expect("the window takes input");
     }
 
     #[track_caller]
@@ -184,7 +202,7 @@ impl App {
 
     /// The middle of the node with `role` and `label`, in physical pixels.
     #[track_caller]
-    fn middle_of(&self, role: Role, label: &str) -> (f64, f64) {
+    pub fn middle_of(&self, role: Role, label: &str) -> (f64, f64) {
         let bounds = self.bounds_of(role, label);
         ((bounds.x0 + bounds.x1) / 2.0, (bounds.y0 + bounds.y1) / 2.0)
     }

@@ -887,7 +887,7 @@ fn a_dropdown_pick_reaches_the_tree() {
 fn a_checkbox_click_reaches_the_tree() {
     let root = TestRoot::new();
     let checked = RwSignal::new(false);
-    let checkbox = Checkbox::labeled_rw(checked, || "Wrap");
+    let checkbox = Checkbox::new_rw(checked).label(|| "Wrap");
     let mut harness = HeadlessHarness::new_with_size(root, checkbox, 300.0, 300.0);
     let toggled = |harness: &HeadlessHarness| {
         let tree = harness.accessibility_tree();
@@ -947,7 +947,7 @@ fn in_a_scrolled_scroll_a_nodes_transform_is_its_place_in_its_parents_space() {
 }
 
 fn window_rect(view: ViewId) -> Rect {
-    let rect = view.get_visual_rect_no_clip();
+    let rect = view.visual_rect_no_clip();
     Rect::new(rect.x0, rect.y0, rect.x1, rect.y1)
 }
 
@@ -972,7 +972,9 @@ fn every_built_in_views_composed_bounds_are_its_window_rect_scrolled_and_at_scal
         .children([
             Label::new("label").into_any(),
             Button::new().children("button").into_any(),
-            Checkbox::labeled_rw(RwSignal::new(true), || "check").into_any(),
+            Checkbox::new_rw(RwSignal::new(true))
+                .label(|| "check")
+                .into_any(),
             Slider::new_ranged(|| 30.0, 0.0..=100.0)
                 .style(|s| s.width(100.0))
                 .into_any(),

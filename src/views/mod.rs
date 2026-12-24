@@ -17,8 +17,8 @@
 //! Stack::vertical().children((
 //!     Label::new(move || format!("Value: {counter}")),
 //!     Stack::horizontal().children((
-//!         Button::new().children("Increment").action(move || counter += 1),
-//!         Button::new().children("Decrement").action(move || counter -= 1),
+//!         Button::new().children("Increment").on_click(move |_| counter += 1),
+//!         Button::new().children("Decrement").on_click(move |_| counter -= 1),
 //!     )),
 //! ));
 //! ```
@@ -31,8 +31,8 @@
 //!
 //! let counter_label = Label::new(move || format!("Value: {counter}"));
 //!
-//! let increment_button = Button::new().children("Increment").action(move || counter += 1);
-//! let decrement_button = Button::new().children("Decrement").action(move || counter -= 1);
+//! let increment_button = Button::new().children("Increment").on_click(move |_| counter += 1);
+//! let decrement_button = Button::new().children("Decrement").on_click(move |_| counter -= 1);
 //!
 //! let button_stack = Stack::horizontal().children((increment_button, decrement_button));
 //!
@@ -53,9 +53,8 @@
 //!     - can dynamically change the elements in the stack
 //!     - can lazily load the items as they appear in a [scroll view](Scroll)
 //!
-//! There is also a basic [list](List) and a [virtual list](VirtualList).
-//! Lists are like their stack counterparts but they also have built-in support for the selection of items: up and down using arrow keys, top and bottom control using the home and end keys, and for the "acceptance" of an item using the Enter key.
-//! You could build this manually yourself using stacks but it is common enough that it is built-in as a list.
+//! A list to select from is one of these with the selection in a signal of the app.
+//! [`VirtualStack`] shows how to build it.
 //!
 //! ## View Trait
 //! The [`View`](crate::View) trait is the trait that Floem uses to build and display elements.
@@ -98,14 +97,11 @@ pub use value_container::*;
 mod decorator;
 pub use decorator::*;
 
-mod list;
-pub use list::*;
+mod row_list;
+pub(crate) use row_list::{RowClass, RowList, RowListClass};
 
 mod navigation_stack;
 pub use navigation_stack::*;
-
-mod virtual_list;
-pub use virtual_list::*;
 
 mod virtual_stack;
 pub use virtual_stack::*;

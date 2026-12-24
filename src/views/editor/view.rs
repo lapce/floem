@@ -7,8 +7,8 @@ use crate::{
     Renderer,
     context::{PaintCx, UpdateCx},
     event::{
-        Event, EventPropagation, ImeEvent, LayoutChanged, PointerScrollEventExt, VisualChanged,
-        listener, listener::UpdatePhaseBoxTreeCommit,
+        Event, EventPropagation, ImeEvent, LayoutChanged, VisualChanged, listener,
+        listener::UpdatePhaseBoxTreeCommit,
     },
     kurbo::{BezPath, Line, Point, Rect, Size, Vec2},
     peniko::Color,
@@ -360,7 +360,7 @@ pub struct EditorView {
 
 impl EditorView {
     /// Create a taffy layout function for editor content
-    pub fn create_editor_layout_fn(editor: RwSignal<Editor>) -> Box<MeasureFn> {
+    fn create_editor_layout_fn(editor: RwSignal<Editor>) -> Box<MeasureFn> {
         Box::new(
             move |known_dimensions, available_space, node_id, _style, measure_ctx| {
                 use taffy::*;
@@ -428,12 +428,12 @@ impl EditorView {
         )
     }
 
-    pub fn create_editor_finalize_fn(editor: RwSignal<Editor>, view_id: ViewId) -> Box<FinalizeFn> {
+    fn create_editor_finalize_fn(editor: RwSignal<Editor>, view_id: ViewId) -> Box<FinalizeFn> {
         Box::new(move |_node_id, _layout| {
             let editor = editor.get_untracked();
             // Get parent size
             if let Some(parent) = view_id.parent() {
-                let parent_size = parent.get_content_rect_local();
+                let parent_size = parent.local_content_rect();
                 if editor.parent_size.with_untracked(|ps| ps != &parent_size) {
                     editor.parent_size.set(parent_size);
                 }
@@ -1042,8 +1042,8 @@ impl View for EditorView {
     fn event(&mut self, cx: &mut crate::event::EventCx) -> EventPropagation {
         if UpdatePhaseBoxTreeCommit::extract(&cx.event).is_some() {
             let editor = self.editor.get_untracked();
-            let visual_rect = self.id.get_visual_rect();
-            let layout_rect = self.id.get_visual_rect_no_clip();
+            let visual_rect = self.id.visual_rect();
+            let layout_rect = self.id.visual_rect_no_clip();
             let viewport = Rect::from_origin_size(
                 (
                     (visual_rect.x0 - layout_rect.x0).max(0.0),
@@ -1055,7 +1055,7 @@ impl View for EditorView {
                 editor.viewport.set(viewport);
             }
             if let Some(parent) = self.id.parent() {
-                let parent_size = parent.get_content_rect_local();
+                let parent_size = parent.local_content_rect();
                 // A place that wraps the editor grows with it, and following that would never end:
                 // so not in the layout after the editor's own. An absolute view stretches none.
                 let laid_out = std::mem::take(&mut self.laid_out);
@@ -1107,7 +1107,7 @@ impl View for EditorView {
 style_class!(pub EditorViewClass);
 
 #[derive(Clone, Copy, Debug)]
-pub struct SetEditorLayout;
+struct SetEditorLayout;
 
 impl EditorView {
     #[cfg_attr(debug_assertions, track_caller)]
@@ -1271,6 +1271,7 @@ impl EditorView {
 }
 
 /// Use [`EditorView::new`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `EditorView::new(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn editor_view(
@@ -1385,10 +1386,6 @@ pub fn editor_container_view(
 /// Simply shows line numbers
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn editor_gutter(editor: RwSignal<Editor>) -> impl IntoView {
-    let ed = editor.get_untracked();
-
-    let scroll_delta = ed.scroll_delta;
-
     let gutter_rect = RwSignal::new(Rect::ZERO);
 
     EditorGutterView::new(editor)
@@ -1398,12 +1395,13 @@ pub fn editor_gutter(editor: RwSignal<Editor>) -> impl IntoView {
                 gutter_rect.set(*new_box);
             },
         )
-        .on_event_stop(listener::PointerWheel, move |_cx, pse| {
-            let line_height = ed.line_height(0) as f64;
-            let view_size = ed.viewport.get_untracked().size();
-            let delta =
-                pse.resolve_to_points(Some(Size::new(line_height, line_height)), Some(view_size));
-            scroll_delta.set(-delta);
+        .on_event(listener::PointerWheel, move |cx, _| {
+            // The text is in the scroll that `editor_content` makes.
+            let text = editor.get_untracked().editor_view_id.get_untracked();
+            match text.and_then(|text| text.parent()) {
+                Some(scroll) => cx.pass_to(scroll),
+                None => EventPropagation::Continue,
+            }
         })
 }
 
@@ -1801,7 +1799,10 @@ mod tests {
         let laid_out = |(harness, editor): &mut (HeadlessHarness, Editor)| {
             harness.settle().unwrap();
             let view = editor.editor_view_id.get_untracked().unwrap();
-            (view.get_layout_rect(), editor.viewport.get_untracked())
+            (
+                view.layout_rect_in_parent(),
+                editor.viewport.get_untracked(),
+            )
         };
         for lines in [3, 30] {
             for beyond in [false, true] {
@@ -1823,6 +1824,39 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// As [`an_editor_follows_the_size_of_its_place`], for a view that is not absolutely
+    /// positioned.
+    #[test]
+    fn a_bare_editor_view_follows_a_place_of_its_own_size_there_and_back() {
+        let size = RwSignal::new((200.0, 100.0));
+        let made = Rc::new(Cell::new(None));
+        let kept = made.clone();
+        let mut harness = HeadlessHarness::open(
+            move |_| {
+                let cx = Scope::current();
+                let doc = Rc::new(TextDocument::new(cx, "a line\n".repeat(3)));
+                let editor = Editor::new(cx, doc, Rc::new(SimpleStyling::new()), false);
+                let view = EditorView::new(RwSignal::new(editor), |_| true);
+                kept.set(Some(view.id()));
+                Stack::vertical()
+                    .children(view)
+                    .style(move |s| s.width(size.get().0).height(size.get().1))
+            },
+            (600.0, 600.0),
+        );
+        let mut laid_out = |to| {
+            size.set(to);
+            harness.settle().unwrap();
+            made.get().unwrap().layout_rect_in_parent().size()
+        };
+        let opened = laid_out((200.0, 100.0));
+        for to in [(200.0, 300.0), (400.0, 100.0)] {
+            let followed = laid_out(to);
+            assert_eq!((followed.width, followed.height), to);
+            assert_eq!(laid_out((200.0, 100.0)), opened, "back from {to:?}");
         }
     }
 
@@ -1892,7 +1926,7 @@ mod tests {
                 );
                 harness.settle().unwrap();
                 if !beyond && matches!(kind, Bare | Padded | Bordered) {
-                    let size = editor.take().unwrap().get_layout_rect().size();
+                    let size = editor.take().unwrap().layout_rect_in_parent().size();
                     assert_eq!(size, *bare.get_or_insert(size), "{kind:?}");
                 }
             }
@@ -1911,10 +1945,10 @@ mod tests {
                     let panel = RwSignal::new(0.0);
                     let view = TextEditor::new("a line\n".repeat(3))
                         .editor_style(move |s| s.scroll_beyond_last_line(beyond))
-                        .style(|s| s.width_full().flex_grow(1.0_f32).min_height(0));
+                        .style(|s| s.width_full().flex_grow(1.0).min_height(0));
                     made.replace(Some(view.editor().clone()));
                     let above = Empty::new()
-                        .style(move |s| s.width_full().height(panel.get()).flex_shrink(0.0_f32));
+                        .style(move |s| s.width_full().height(panel.get()).flex_shrink(0.0));
                     Stack::vertical()
                         .children((above, view))
                         .style(|s| s.size_full())
@@ -1929,7 +1963,10 @@ mod tests {
         let laid_out = |(harness, editor): &mut (HeadlessHarness, Editor)| {
             harness.settle().unwrap();
             let view = editor.editor_view_id.get_untracked().unwrap();
-            (view.get_layout_rect(), editor.viewport.get_untracked())
+            (
+                view.layout_rect_in_parent(),
+                editor.viewport.get_untracked(),
+            )
         };
         for beyond in [false, true] {
             for (from, to) in [(200.0, 400.0), (400.0, 200.0)] {
@@ -1984,14 +2021,14 @@ mod tests {
                 _ => 0.0,
             };
             for _ in 0..3 {
-                let before = place.get_layout_rect().height();
+                let before = place.layout_rect_in_parent().height();
                 editor.doc().edit_single(
                     Selection::caret(0, CursorAffinity::Backward),
                     "x",
                     EditType::InsertChars,
                 );
                 harness.settle().unwrap();
-                let grown = place.get_layout_rect().height() - before;
+                let grown = place.layout_rect_in_parent().height() - before;
                 assert!(
                     grown <= once,
                     "scroll_beyond_last_line {beyond}, beside another {beside}: {grown} for {once}"

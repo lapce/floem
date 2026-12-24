@@ -499,6 +499,7 @@ impl_from_to_ptr! {
 
 macro_rules! impl_try_from {
     ($lhs:ty) => {
+        #[allow(clippy::try_from_instead_of_from_str)]
         impl TryFrom<$lhs> for CharBuffer {
             type Error = CharBufferTryFromError;
 

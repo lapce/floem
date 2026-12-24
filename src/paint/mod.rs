@@ -2,7 +2,6 @@
 //!
 //! This module contains the types used during the paint phase:
 //! - [`PaintCx`] - Context for painting views
-//! - [`PaintState`] - State for the renderer (pending or initialized)
 
 #[doc(hidden)]
 pub mod border_path_iter;
@@ -36,6 +35,8 @@ use crate::view::{paint_bg, paint_border, paint_outline};
 use crate::window::state::WindowState;
 
 std::thread_local! {
+    /// Whether a window of this thread paints its views now.
+    static PAINTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Holds the ID of a View being painted very briefly if it is being rendered as
     /// a moving drag image.  Since that is a relatively unusual thing to need, it
     /// makes more sense to use a thread local for it and avoid cluttering the fields
@@ -43,6 +44,26 @@ std::thread_local! {
     /// This is ephemerally set before paint calls that are painting the view in a
     /// location other than its natural one for purposes of drag and drop.
     pub(crate) static CURRENT_DRAG_PAINTING_ID : std::cell::Cell<Option<ElementId>> = const { std::cell::Cell::new(None) };
+}
+
+/// While it lives the views of this thread are being painted.
+pub(crate) struct Painting(());
+
+impl Painting {
+    pub(crate) fn begin() -> Self {
+        PAINTING.set(true);
+        Self(())
+    }
+
+    pub(crate) fn is_on() -> bool {
+        PAINTING.get()
+    }
+}
+
+impl Drop for Painting {
+    fn drop(&mut self) {
+        PAINTING.set(false);
+    }
 }
 
 /// What every view of a paint pass shares.
@@ -183,7 +204,7 @@ impl GlobalPaintCx<'_> {
     }
     /// Paint entire tree using explicit traversal
     pub(crate) fn paint_with_traversal(&mut self, root_id: ViewId) {
-        let root_element_id = root_id.get_element_id();
+        let root_element_id = root_id.element_id();
         let mut box_tree = self.window_state.box_tree.borrow_mut();
         let paint_order = self.build_paint_order(root_element_id, &mut box_tree);
         drop(box_tree);
@@ -305,7 +326,7 @@ impl PaintCx<'_> {
     // Views that previously used save/restore should use clip/clear_clip instead
 }
 
-// TODO: should this be private?
+#[doc(hidden)]
 pub enum PaintState {
     /// The renderer is not yet initialized. This state is used to wait for the GPU resources to be acquired.
     PendingGpuResources {

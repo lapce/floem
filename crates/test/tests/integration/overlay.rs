@@ -183,14 +183,14 @@ fn test_overlay_receives_events_before_high_z_index() {
         .children((
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-                .action(move || {
+                .on_click(move |_| {
                     clicked_regular_clone.set(true);
                 }),
             Overlay::new()
                 .children(
                     Empty::new()
                         .style(|s| s.absolute().inset(0.0).size_full().z_index(1))
-                        .action(move || {
+                        .on_click(move |_| {
                             clicked_overlay_clone.set(true);
                         }),
                 )
@@ -241,7 +241,7 @@ fn test_multiple_overlays_respect_z_index() {
                 .children(
                     Empty::new()
                         .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                        .action(move || {
+                        .on_click(move |_| {
                             clicked1_clone.set(true);
                         }),
                 )
@@ -251,7 +251,7 @@ fn test_multiple_overlays_respect_z_index() {
                 .children(
                     Empty::new()
                         .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                        .action(move || {
+                        .on_click(move |_| {
                             clicked2_clone.set(true);
                         }),
                 )
@@ -299,7 +299,7 @@ fn test_overlay_dom_order_tiebreaker() {
                 .children(
                     Empty::new()
                         .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                        .action(move || {
+                        .on_click(move |_| {
                             clicked1_clone.set(true);
                         }),
                 )
@@ -308,7 +308,7 @@ fn test_overlay_dom_order_tiebreaker() {
                 .children(
                     Empty::new()
                         .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                        .action(move || {
+                        .on_click(move |_| {
                             clicked2_clone.set(true);
                         }),
                 )
@@ -357,7 +357,7 @@ fn test_nested_overlay_escapes_parent_z_index() {
                     Overlay::new().children(
                         Empty::new()
                             .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                            .action(move || {
+                            .on_click(move |_| {
                                 overlay_clone.set(true);
                             }),
                     ),
@@ -366,7 +366,7 @@ fn test_nested_overlay_escapes_parent_z_index() {
             // Sibling with high z-index
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(100))
-                .action(move || {
+                .on_click(move |_| {
                     sibling_clone.set(true);
                 }),
         ))
@@ -408,7 +408,7 @@ fn test_hidden_overlay_does_not_block_events() {
         .children((
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                .action(move || {
+                .on_click(move |_| {
                     regular_clone.set(true);
                 }),
             Overlay::new().children(
@@ -419,7 +419,7 @@ fn test_hidden_overlay_does_not_block_events() {
                             .size(100.0, 100.0)
                             .display(floem::taffy::Display::None)
                     })
-                    .action(move || {
+                    .on_click(move |_| {
                         overlay_clone.set(true);
                     }),
             ),
@@ -686,7 +686,7 @@ fn test_overlay_escapes_parent_clip() {
                     Overlay::new().children(
                         Empty::new()
                             .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                            .action(move || {
+                            .on_click(move |_| {
                                 overlay_clone.set(true);
                             }),
                     ),
@@ -695,7 +695,7 @@ fn test_overlay_escapes_parent_clip() {
             // Background that would receive click if overlay didn't escape clip
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(-1))
-                .action(move || {
+                .on_click(move |_| {
                     bg_clone.set(true);
                 }),
         ))
@@ -785,7 +785,7 @@ fn test_overlay_escapes_nested_clips() {
                             Overlay::new().children(
                                 Empty::new()
                                     .style(|s| s.absolute().size(100.0, 100.0))
-                                    .action(move || {
+                                    .on_click(move |_| {
                                         overlay_clone.set(true);
                                     }),
                             ),
@@ -796,7 +796,7 @@ fn test_overlay_escapes_nested_clips() {
             // Background
             Empty::new()
                 .style(|s| s.absolute().size(100.0, 100.0).z_index(1))
-                .action(move || {
+                .on_click(move |_| {
                     bg_clone.set(true);
                 }),
         ))
@@ -963,7 +963,7 @@ fn test_clip_affects_events() {
                 .children(
                     Empty::new()
                         .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                        .action(move || {
+                        .on_click(move |_| {
                             child_clone.set(true);
                         }),
                 ) // apply clip parent
@@ -971,7 +971,7 @@ fn test_clip_affects_events() {
             // Background
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0).z_index(-1))
-                .action(move || {
+                .on_click(move |_| {
                     bg_clone.set(true);
                 }),
         ))

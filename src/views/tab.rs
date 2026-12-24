@@ -50,17 +50,18 @@ impl<T: 'static> Tab<T> {
     /// let tabs = RwSignal::new(vec!["tab1, tab2, tab3"]);
     /// let active_tab = RwSignal::new(0);
     ///
-    /// let side_bar = List::new(tabs.get().into_iter().enumerate().map(move |(idx, item)| {
-    ///     item.style(move |s| {
-    ///         s.height(36.)
-    ///             .apply_if(idx != active_tab.get(), |s| s.theme_hover())
-    ///     })
-    /// }))
-    /// .on_select(move |idx| {
-    ///         if let Some(idx) = idx {
-    ///             active_tab.set(idx);
-    ///         }
-    /// });
+    /// let side_bar = Stack::vertical().children(tabs.get().into_iter().enumerate().map(
+    ///     move |(idx, item)| {
+    ///         Label::new(item)
+    ///             .style(move |s| {
+    ///                 s.height(36.)
+    ///                     .theme_hover()
+    ///                     .theme_selected()
+    ///                     .set_selected(idx == active_tab.get())
+    ///             })
+    ///             .on_event_stop(listener::Click, move |_, _| active_tab.set(idx))
+    ///     },
+    /// ).collect::<Vec<_>>());
     ///
     /// let static_tabs = Tab::new(
     ///     move || Some(active_tab.get()),
@@ -128,7 +129,7 @@ impl<T: 'static> Tab<T> {
     ///                     .height(36.0)
     ///                     .apply_if(active_tab.get() == Some(idx), |s| s.font_bold())
     ///             })
-    ///             .on_event_stop(listener::Click, move |_cx, _| active_tab.set(Some(idx)))
+    ///             .on_click(move |_| active_tab.set(Some(idx)))
     ///     },
     /// ))
     /// .style(|s| s.width(140.).height_full().padding(5.0));
@@ -153,10 +154,10 @@ impl<T: 'static> Tab<T> {
     /// );
     ///
     /// let controls = Stack::new().children((
-    ///     Button::new().children("Add tab").on_event_stop(listener::Click, move |_cx, _| {
+    ///     Button::new().children("Add tab").on_click(move |_| {
     ///         tab_action.set(Action::Add)
     ///     }),
-    ///     Button::new().children("Remove tab").on_event_stop(listener::Click, move |_cx, _| {
+    ///     Button::new().children("Remove tab").on_click(move |_| {
     ///         tab_action.set(Action::Remove)
     ///     }),
     /// ));
@@ -229,6 +230,7 @@ impl<T: 'static> Tab<T> {
 }
 
 /// Use [`Tab::new`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Tab::new(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn tab<IF, I, T, KF, K, VF, V>(

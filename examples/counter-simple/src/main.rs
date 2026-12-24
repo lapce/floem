@@ -11,11 +11,11 @@ fn counter_view() -> impl IntoView {
         .children((
             Button::new()
                 .children("Increment")
-                .action(move || counter += 1),
+                .on_click(move |_| counter += 1),
             Label::new(move || format!("Value: {counter}")),
             Button::new()
                 .children("Decrement")
-                .action(move || counter -= 1),
+                .on_click(move |_| counter -= 1),
         ))
         .style(|s| s.size_full().items_center().justify_center().gap(10))
 }

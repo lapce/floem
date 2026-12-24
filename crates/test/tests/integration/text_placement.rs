@@ -68,7 +68,7 @@ fn wrapped_label_lines(scale: f64) -> (Rect, Vec<Vec<RecordedGlyph>>) {
     harness.set_scale(scale);
     harness.rebuild();
     let lines = lines_of(&harness.paint_record(), id);
-    (harness.get_content_rect(id), lines)
+    (harness.content_rect_in_parent(id), lines)
 }
 
 #[test]
@@ -112,7 +112,10 @@ fn first_glyph_x(align: Alignment) -> (f64, f64) {
     harness.rebuild();
     let lines = lines_of(&harness.paint_record(), id);
     assert_eq!(lines.len(), 1, "{align:?}: one line");
-    (lines[0][0].baseline.x, harness.get_content_rect(id).x0)
+    (
+        lines[0][0].baseline.x,
+        harness.content_rect_in_parent(id).x0,
+    )
 }
 
 #[test]
@@ -163,7 +166,7 @@ fn an_empty_text_inputs_caret_is_its_font_size_high_centred_in_its_content_box()
             _ => None,
         })
         .collect();
-    let content = harness.get_content_rect(id);
+    let content = harness.content_rect_in_parent(id);
     assert_eq!(carets.len(), 1, "one caret: {carets:?}");
     assert_eq!(
         (carets[0].y0 - content.y0, carets[0].height()),
@@ -220,7 +223,7 @@ fn empty_text_measures_zero_wide_and_one_line_tall() {
         .style(|s| s.items_start());
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
-    let content = harness.get_content_rect(id);
+    let content = harness.content_rect_in_parent(id);
     // A label measures one pixel wider than its text.
     assert_eq!(
         (content.width(), content.height()),

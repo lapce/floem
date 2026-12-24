@@ -43,7 +43,7 @@ fn test_hover_triggers_transition() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Initial state: background should be WHITE
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::WHITE),
@@ -56,7 +56,7 @@ fn test_hover_triggers_transition() {
 
     // After hover, the transition should start - background should begin changing
     // The exact value depends on timing, but it should no longer be pure WHITE
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let _bg = style.get(Background);
 
     // On the first frame after hover, transition may not have started yet
@@ -96,7 +96,7 @@ fn test_transition_animates_across_frames() {
     harness.rebuild();
 
     // Verify we're in hover state with BLUE background
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -375,7 +375,7 @@ fn a_transition_is_halfway_after_half_its_duration_on_the_harness_clock() {
     wide.set(true);
     harness.rebuild();
     assert_eq!(
-        harness.get_size(id).unwrap().width,
+        harness.size(id).unwrap().width,
         100.0,
         "width as the transition starts"
     );
@@ -383,7 +383,7 @@ fn a_transition_is_halfway_after_half_its_duration_on_the_harness_clock() {
     harness.advance_clock(Duration::from_millis(100));
     harness.rebuild();
     assert_eq!(
-        harness.get_size(id).unwrap().width,
+        harness.size(id).unwrap().width,
         150.0,
         "width halfway through"
     );

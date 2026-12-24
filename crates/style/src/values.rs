@@ -649,6 +649,11 @@ impl From<f64> for StrokeWrap {
         Self(Stroke::new(value))
     }
 }
+impl From<Pt> for StrokeWrap {
+    fn from(value: Pt) -> Self {
+        Self(Stroke::new(value.0))
+    }
+}
 impl From<i32> for StrokeWrap {
     fn from(value: i32) -> Self {
         Self(Stroke::new(value.into()))

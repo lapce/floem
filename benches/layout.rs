@@ -431,7 +431,7 @@ fn bench_visual_origin_access(c: &mut Criterion) {
             harness.rebuild();
 
             b.iter(|| {
-                black_box(deepest_id.get_visual_origin());
+                black_box(deepest_id.visual_origin());
             });
         });
     }
@@ -466,7 +466,7 @@ fn bench_visual_origin_access(c: &mut Criterion) {
                 harness.rebuild();
 
                 b.iter(|| {
-                    black_box(deepest_id.get_visual_transform());
+                    black_box(deepest_id.visual_transform());
                 });
             },
         );

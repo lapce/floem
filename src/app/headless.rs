@@ -2,17 +2,20 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use floem_reactive::Runtime;
 use floem_renderer::gpu_resources::GpuResources;
-use peniko::kurbo::Size;
+use peniko::kurbo::{Point, Size};
 use winit::cursor::{CustomCursor, CustomCursorSource};
-use winit::error::{CreateWindowError, CustomCursorError};
+use winit::data_transfer::{DataTransfer, DataTransferId, TransferType, TypeHint, TypedData};
+use winit::error::{CreateWindowError, CustomCursorError, FetchError, UnknownTransfer};
 use winit::event::WindowEvent;
 use winit::event_loop::{
-    ActiveEventLoop, ControlFlow, DeviceEvents, EventLoopProxy, OwnedDisplayHandle,
+    ActiveEventLoop, AsyncRequestSerial, ControlFlow, DeviceEvents, DndAction, EventLoopProxy,
+    OwnedDisplayHandle,
 };
 use winit::monitor::MonitorHandle;
 use winit::window::{Theme, Window, WindowAttributes, WindowId};
@@ -28,8 +31,9 @@ use crate::platform::Instant;
 use crate::view::{View, ViewId};
 use crate::window::clock::Clock;
 use crate::window::current::set_current_root;
+use crate::window::file_drag::path_to_file_uri;
 use crate::window::handle::{HeadlessConfig, WindowHandle};
-use crate::window::mock::{MockDisplayHandle, MockWindow};
+use crate::window::mock::{MockWindow, NoHandle};
 
 /// A running headless app: floem's own app code, with mock platform windows and no event
 /// loop. Each step runs when the caller asks for it.
@@ -126,6 +130,7 @@ impl HeadlessApp {
     }
 
     /// `window`'s menu as its view last set it, or `None` if it has none.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn window_menu(&self, window: WindowId) -> Option<&crate::menu::items::Menu> {
         self.handle
             .window_handles
@@ -149,18 +154,85 @@ impl HeadlessApp {
         self.event_loop.exiting.get()
     }
 
-    #[cfg(test)]
-    pub(crate) fn timers(
-        &mut self,
-    ) -> &mut std::collections::HashMap<crate::Timer, crate::timer::PendingTimer> {
-        &mut self.handle.timers
-    }
-
     /// Sends a platform window event to `window`, as a real window's event loop delivers it,
     /// then runs the app's work that follows, as the event loop does before it waits.
     pub fn send_window_event(&mut self, window: WindowId, event: WindowEvent) {
         self.deliver_window_event(window, event);
         self.pump();
+    }
+
+    /// Drags the files `paths` from outside the app over `window` and drops them at `position`,
+    /// which is from the top left corner of the window's content.
+    ///
+    /// The window gets what a desktop sends it: the files come in, are moved over `position` and
+    /// are dropped, which the views there hear as
+    /// [`FileDragEnter`](crate::event::listener::FileDragEnter),
+    /// [`FileDragMove`](crate::event::listener::FileDragMove) and
+    /// [`FileDragDrop`](crate::event::listener::FileDragDrop). The files need not exist. A
+    /// relative path is taken from the current directory, as a desktop gives whole paths. With no
+    /// path nothing is dropped.
+    pub fn drop_files(
+        &mut self,
+        window: WindowId,
+        position: Point,
+        paths: impl IntoIterator<Item = impl Into<PathBuf>>,
+    ) {
+        let Some(handle) = self.window_mut(window) else {
+            return;
+        };
+        let scale = handle.window_state.effective_scale();
+        let position = winit::dpi::PhysicalPosition::new(position.x * scale, position.y * scale);
+        let uris = paths.into_iter().map(Into::into).map(|path: PathBuf| {
+            let whole = std::path::absolute(&path).unwrap_or(path);
+            path_to_file_uri(&whole)
+        });
+        let id = DataTransferId::from_raw(1);
+        self.event_loop.dragged.replace(Some(DraggedFiles {
+            id,
+            uris: uris.collect(),
+            fetched: None,
+            accepted: false,
+        }));
+
+        let entered = WindowEvent::DragEntered {
+            id,
+            position: Some(position),
+        };
+        self.send_window_event(window, entered);
+        let fetched = self.event_loop.dragged.borrow().as_ref().and_then(|files| {
+            let value = Arc::new(Uris(files.uris.clone()));
+            files.fetched.map(|serial| (serial, value))
+        });
+        if let Some((serial, value)) = fetched {
+            let received = WindowEvent::DataTransferReceived { id, serial, value };
+            self.send_window_event(window, received);
+        }
+        let is_accepted = |files: &DraggedFiles| files.accepted;
+        let accepted = self
+            .event_loop
+            .dragged
+            .borrow()
+            .as_ref()
+            .is_some_and(is_accepted);
+        let proposed_action = Some(DndAction::Copy);
+        if accepted {
+            let moved = WindowEvent::DragPosition {
+                id,
+                position,
+                proposed_action,
+            };
+            self.send_window_event(window, moved);
+            self.send_window_event(
+                window,
+                WindowEvent::DragDropped {
+                    id,
+                    proposed_action,
+                },
+            );
+        } else {
+            self.send_window_event(window, WindowEvent::DragLeft { id });
+        }
+        self.event_loop.dragged.take();
     }
 
     /// Delivers `event` to `window` without the app's work that follows, as one event of a
@@ -199,8 +271,51 @@ impl HeadlessApp {
 
     /// Moves the app's clock, which its windows, timers and animations read, forward by `by`.
     /// It stands still otherwise.
+    ///
+    /// On the way it runs the timers that fall due, and the frames of each window that wants one,
+    /// a 60th of a second apart, all in the order of their times. A window wants a frame for an
+    /// action of [`Timer::next_frame`](crate::Timer::next_frame), or while a transition or an
+    /// animation runs. The first comes at the time it was asked for.
     pub fn advance_clock(&mut self, by: Duration) {
-        self.now += by;
+        if by.is_zero() {
+            return;
+        }
+        let end = self.now + by;
+        self.take_requests();
+        while let Some(at) = self.next_due().filter(|at| *at <= end) {
+            self.set_now(at.max(self.now));
+            self.handle.handle_timer(&self.event_loop);
+            for window in self.handle.window_handles.values_mut() {
+                window.tick_if_due(self.now);
+            }
+            self.pump();
+        }
+        self.set_now(end);
+    }
+
+    /// Does what was asked before the clock moves, so that it knows the timers and frames.
+    fn take_requests(&mut self) {
+        self.pump();
+        // What the test changed since waits in the windows, and nothing has told the app of it. Its
+        // layout can ask for the first frame.
+        for window in self.handle.window_handles.values_mut() {
+            window.process_update_no_paint();
+        }
+        self.pump();
+        for window in self.handle.window_handles.values_mut() {
+            window.ask_for_frame(self.now);
+        }
+    }
+
+    /// When the next timer or frame is due.
+    fn next_due(&self) -> Option<Instant> {
+        let timers = self.handle.timers.values().map(|timer| timer.deadline);
+        let windows = self.handle.window_handles.values();
+        timers.chain(windows.filter_map(|w| w.next_tick())).min()
+    }
+
+    fn set_now(&mut self, now: Instant) {
+        self.now = now;
         self.handle.clock = Clock::Held(self.now);
         HELD_NOW.with(|held| held.set(Some(self.now)));
         self.hold_window_clocks();
@@ -285,7 +400,7 @@ impl HeadlessApp {
             .handle
             .timers
             .values()
-            .any(|timer| !timer.is_animation && timer.deadline <= now)
+            .any(|timer| timer.deadline <= now)
         {
             items.push(PendingItem::of(PendingKind::Timers));
         }
@@ -419,6 +534,57 @@ fn headless_window_handle(
 struct HeadlessEventLoop {
     exiting: Cell<bool>,
     control_flow: Cell<ControlFlow>,
+    dragged: RefCell<Option<DraggedFiles>>,
+}
+
+/// Files that [`HeadlessApp::drop_files`] drags over a window, and what the app asked of them.
+#[derive(Debug)]
+struct DraggedFiles {
+    id: DataTransferId,
+    uris: Vec<String>,
+    fetched: Option<AsyncRequestSerial>,
+    accepted: bool,
+}
+
+impl HeadlessEventLoop {
+    /// Runs `f` on the files dragged now, if `id` is theirs.
+    fn with_dragged<R>(
+        &self,
+        id: DataTransferId,
+        f: impl FnOnce(&mut DraggedFiles) -> R,
+    ) -> Result<R, UnknownTransfer> {
+        let mut dragged = self.dragged.borrow_mut();
+        let files = dragged.as_mut().filter(|files| files.id == id);
+        files.map(f).ok_or(UnknownTransfer(id))
+    }
+}
+
+/// The URIs of dragged files: what a transfer offers, and what it gives when asked.
+#[derive(Debug)]
+struct Uris(Vec<String>);
+
+impl DataTransfer for Uris {
+    fn for_each_available_type<'this>(
+        &'this self,
+        func: &mut dyn FnMut(&'this dyn TransferType) -> std::ops::ControlFlow<()>,
+    ) {
+        let _ = func(&TypeHint::UriList);
+    }
+}
+
+impl TypedData for Uris {
+    fn type_(&self) -> &dyn TransferType {
+        &TypeHint::UriList
+    }
+    fn try_read(&self) -> Option<Box<dyn std::io::BufRead>> {
+        None
+    }
+    fn try_as_uris(&self) -> std::io::Result<Vec<String>> {
+        Ok(self.0.clone())
+    }
+    fn try_as_string(&self) -> std::io::Result<String> {
+        Err(std::io::Error::other("these are URIs"))
+    }
 }
 
 impl ActiveEventLoop for HeadlessEventLoop {
@@ -470,7 +636,29 @@ impl ActiveEventLoop for HeadlessEventLoop {
         panic!("a headless app has no display")
     }
     fn rwh_06_handle(&self) -> &dyn raw_window_handle::HasDisplayHandle {
-        &MockDisplayHandle
+        &NoHandle
+    }
+    fn data_transfer(&self, id: DataTransferId) -> Result<Box<dyn DataTransfer>, UnknownTransfer> {
+        self.with_dragged(id, |files| {
+            Box::new(Uris(files.uris.clone())) as Box<dyn DataTransfer>
+        })
+    }
+    fn fetch_data_transfer(
+        &self,
+        id: DataTransferId,
+        _: &dyn TransferType,
+    ) -> Result<AsyncRequestSerial, FetchError> {
+        let serial = AsyncRequestSerial::get();
+        self.with_dragged(id, |files| files.fetched = Some(serial))
+            .map(|()| serial)
+            .map_err(|UnknownTransfer(id)| FetchError::UnknownTransfer(id))
+    }
+    fn set_valid_dnd_actions(
+        &self,
+        id: DataTransferId,
+        actions: &[DndAction],
+    ) -> Result<(), UnknownTransfer> {
+        self.with_dragged(id, |files| files.accepted = !actions.is_empty())
     }
 }
 
@@ -483,12 +671,16 @@ pub(crate) mod tests {
 
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
 
-    use super::{HeadlessApp, MockWindow, set_current_root};
+    use super::{HeadlessApp, HeadlessEventLoop, MockWindow, set_current_root};
     use crate::Timer;
+    use crate::app::UserEvent;
+    use crate::platform::Instant;
     use crate::views::{Decorators, Empty};
     use crate::window::WindowConfig;
     use crate::{AppConfig, Application};
+    use winit::application::ApplicationHandler;
     use winit::event::WindowEvent;
+    use winit::event_loop::{ActiveEventLoop, ControlFlow};
     use winit::window::{Theme, WindowId};
 
     fn app() -> Application {
@@ -505,6 +697,39 @@ pub(crate) mod tests {
         Window::open(|_| Empty::new(), None);
         app.settle().unwrap();
         assert_eq!(app.windows().len(), 3, "after Window::open");
+    }
+
+    /// In a loop of Windows' own, as while a title bar is held, no `about_to_wait` comes.
+    #[test]
+    fn a_time_asked_for_in_a_message_is_waited_for_with_no_wait_of_the_loops_own() {
+        let mut app = app();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        app.receiver = receiver;
+        #[cfg(target_os = "windows")]
+        {
+            app.handle.wake_timer = crate::platform::wake_timer::WakeTimer::new(|| {});
+        }
+        #[cfg(target_os = "windows")]
+        let wake_is_set = |app: &Application| app.handle.wake_timer.as_ref().unwrap().is_set();
+        let event_loop = HeadlessEventLoop::default();
+        let ran = Rc::new(Cell::new(false));
+        let run = ran.clone();
+        let asked = Instant::now();
+        Timer::after(Duration::from_millis(5), move || run.set(true));
+        sender.send(UserEvent::AppUpdate).unwrap();
+        app.proxy_wake_up(&event_loop);
+        let ControlFlow::WaitUntil(due) = event_loop.control_flow() else {
+            panic!("{:?}", event_loop.control_flow());
+        };
+        assert!(due >= asked + Duration::from_millis(5));
+        #[cfg(target_os = "windows")]
+        assert!(wake_is_set(&app));
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        app.proxy_wake_up(&event_loop);
+        assert!(ran.get());
+        assert_eq!(event_loop.control_flow(), ControlFlow::Wait);
+        #[cfg(target_os = "windows")]
+        assert!(!wake_is_set(&app), "no timer runs in an app at rest");
     }
 
     #[test]
@@ -1006,9 +1231,7 @@ pub(crate) mod tests {
                 |_| {
                     Empty::new()
                         .style(|s| s.size(100.0, 100.0))
-                        .on_event_stop(crate::event::listener::Click, |_, _| {
-                            Window::open(|_| Empty::new(), None)
-                        })
+                        .on_click(|_| Window::open(|_| Empty::new(), None))
                 },
                 None,
             )
@@ -2681,7 +2904,103 @@ pub(crate) mod tests {
     }
 
     fn width(made: &Made) -> f64 {
-        made.get().expect("the view").get_layout_rect().width()
+        made.get()
+            .expect("the view")
+            .layout_rect_in_parent()
+            .width()
+    }
+
+    #[test]
+    fn files_dropped_on_a_window_come_in_move_and_drop_where_they_are_let_go() {
+        use crate::event::{FileDragEvent, listener};
+        use crate::kurbo::Point;
+
+        let here = std::env::current_dir().unwrap();
+        let whole = here.join("no such file, 100% #1.txt");
+        let paths = Some(vec![whole.clone(), here.join("b.txt")]);
+        for (os_scale, app_scale) in [(1., 1.), (2., 1.), (2., 1.5)] {
+            let heard = Rc::new(RefCell::new(Vec::new()));
+            let log = heard.clone();
+            let view = move |_| {
+                Empty::new()
+                    .style(|s| s.absolute().inset(20.).size(50., 50.))
+                    .on_event_cont(listener::AnyFileDrag, move |_, event| {
+                        let kind = match event {
+                            FileDragEvent::Enter(_) => "enter",
+                            FileDragEvent::Move(_) => "move",
+                            FileDragEvent::Leave(_) => "leave",
+                            FileDragEvent::Drop(_) => "drop",
+                        };
+                        let paths = event.paths().map(|paths| paths.to_vec());
+                        log.borrow_mut().push((kind, event.logical_point(), paths));
+                    })
+            };
+            let mut app = app().open_window(view, None).run_headless();
+            let window = app.windows()[0];
+            app.send_window_event(
+                window,
+                WindowEvent::ScaleFactorChanged {
+                    scale_factor: os_scale,
+                    surface_size_writer: winit::event::SurfaceSizeWriter::new(
+                        std::sync::Weak::new(),
+                    ),
+                },
+            );
+            Window::from(window).set_scale(app_scale);
+            app.settle().unwrap();
+
+            app.drop_files(window, Point::new(30., 40.), Vec::<String>::new());
+            app.drop_files(window, Point::new(150., 40.), ["b.txt"]);
+            assert_eq!(*heard.borrow(), [], "no files, and files beside the view");
+
+            let two = [whole.clone(), "b.txt".into()];
+            app.drop_files(window, Point::new(30., 40.), two);
+            let case = format!("scales {os_scale} and {app_scale}");
+            let events = heard.take();
+            let kinds: Vec<_> = events.iter().map(|(kind, ..)| *kind).collect();
+            assert_eq!(kinds, ["move", "enter", "move", "drop"], "{case}");
+            for (kind, at, of) in events {
+                assert_eq!(of, paths, "{case}: {kind}");
+                let at = (at.x.round(), at.y.round());
+                assert_eq!(at, (10., 20.), "{case}: {kind}");
+            }
+        }
+    }
+
+    /// Each of these reaches for the platform's window on macOS, and a headless one has none.
+    fn a_window_opens_with(config: WindowConfig) {
+        let app = Application::new_headless(AppConfig::default());
+        let mut app = app
+            .open_window(|_| Empty::new(), Some(config))
+            .run_headless();
+        app.settle().unwrap();
+        assert_eq!(app.windows().len(), 1);
+    }
+
+    #[test]
+    fn a_headless_window_without_a_title_bar_opens() {
+        a_window_opens_with(WindowConfig::default().show_titlebar(false));
+    }
+
+    #[test]
+    fn a_headless_window_that_says_whether_it_moves_opens() {
+        a_window_opens_with(WindowConfig::default().mac_os_config(|mac| mac.movable(true)));
+    }
+
+    #[test]
+    fn a_headless_window_with_its_traffic_lights_moved_opens() {
+        let lights = |mac: crate::window::MacOsWindowConfig| mac.traffic_lights_offset((10.0, 8.0));
+        a_window_opens_with(WindowConfig::default().mac_os_config(lights));
+    }
+
+    #[test]
+    fn a_headless_window_has_no_handle_of_the_platforms() {
+        use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+
+        let window = MockWindow::with_size(10, 10);
+        let window: &dyn winit::window::Window = &window;
+        assert!(window.window_handle().is_err());
+        assert!(window.display_handle().is_err());
     }
 
     #[test]

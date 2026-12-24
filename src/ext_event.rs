@@ -11,12 +11,14 @@ use crossbeam::channel::Receiver;
 use std::sync::mpsc::Receiver;
 
 /// [`floem::reactive::register_ext_trigger`](floem_reactive::register_ext_trigger).
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `floem::reactive::register_ext_trigger`")]
 pub fn register_ext_trigger(trigger: ExtSendTrigger) {
     floem_reactive::register_ext_trigger(trigger);
 }
 
 /// [`Scope::create_sender`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Scope::create_sender`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn create_ext_action<T: Send + 'static>(
@@ -28,6 +30,7 @@ pub fn create_ext_action<T: Send + 'static>(
 
 /// Writes each value received on `rx` to `writer`, each in its own delivery, in arrival order,
 /// after the signal's readers have run for the one before, until the channel ends.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
     note = "use `ChannelSignal::new`, which makes its signal and ends with the scope that is current when it is made"

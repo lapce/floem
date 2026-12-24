@@ -29,7 +29,7 @@ pub fn draggable_sidebar_view() -> impl IntoView {
         s.border_right(1.0)
             .border_top(1.0)
             .border_color(Color::from_rgb8(205, 205, 205))
-            .flex_grow(1.0_f32)
+            .flex_grow(1.0)
     });
 
     let main_window = Scroll::new(
@@ -50,7 +50,8 @@ pub fn draggable_sidebar_view() -> impl IntoView {
     let dragger_color = Color::from_rgb8(205, 205, 205);
     let active_dragger_color = Color::from_rgb8(41, 98, 218);
 
-    Resizable::new((side_bar, main_window))
+    Resizable::new()
+        .children((side_bar, main_window))
         .style(|s| s.width_full().height_full())
         .custom_style(move |s| {
             s.handle_color(Brush::Solid(dragger_color))

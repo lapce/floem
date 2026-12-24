@@ -14,6 +14,8 @@ pub mod labels;
 pub mod lists;
 pub mod radio_buttons;
 pub mod rich_text;
+pub mod scrolling;
+pub mod select;
 pub mod slider;
 pub mod tabs;
 pub mod texteditor;
@@ -40,6 +42,7 @@ fn app_view(window: Window) -> impl IntoView {
         "Input",
         "Text Editor",
         "Lists",
+        "Scrolling",
         "Image",
         "Dropdown",
         "Checkbox",
@@ -65,6 +68,7 @@ fn app_view(window: Window) -> impl IntoView {
             "Input" => inputs::text_input_view().into_any(),
             "Canvas" => canvas::canvas_view().into_any(),
             "Lists" => lists::list_view().into_any(),
+            "Scrolling" => scrolling::scrolling_view().into_any(),
             "Tabs" => tabs::tab_view().into_any(),
             "Menu" => context_menu::menu_view().into_any(),
             "Rich Text" => rich_text::rich_text_view().into_any(),
@@ -85,7 +89,8 @@ fn app_view(window: Window) -> impl IntoView {
 
     let tabs = RwSignal::new(tabs);
 
-    let side_bar_list = List::new(tabs.get().into_iter().map(move |item| {
+    let active_tab = RwSignal::new(Some(0));
+    let rows = tabs.get().into_iter().map(move |item| {
         item.style(move |s| {
             s.font_size(18.)
                 .height(36.0)
@@ -101,15 +106,13 @@ fn app_view(window: Window) -> impl IntoView {
                 })
                 .hover(|s| s.cursor(CursorStyle::Pointer))
         })
-    }))
-    .style(|s| {
+    });
+    let side_bar_list = select::select_list(rows, active_tab).style(|s| {
         s.flex_col()
             .width(140.0)
-            .flex_grow(1.0_f32)
+            .flex_grow(1.0)
             .even(|s| s.background(css::PINK))
     });
-
-    let active_tab = side_bar_list.selection();
 
     let side_tab_bar = Scroll::new(side_bar_list)
         .debug_name("Side Tab Bar")
@@ -124,9 +127,9 @@ fn app_view(window: Window) -> impl IntoView {
 
     let inspector = Button::new()
         .children("Open Inspector")
-        .action(|| Window::current().open_inspector());
+        .on_click(|_| Window::current().open_inspector());
 
-    let new_window_button = Button::new().children("Open In Window").action(move || {
+    let new_window_button = Button::new().children("Open In Window").on_click(move |_| {
         let name = tabs.with(|tabs| tabs.get(active_tab.get().unwrap_or(0)).copied());
         Window::open(
             move |_| Scroll::new(create_view(name.unwrap_or_default())).style(|s| s.size_full()),
@@ -148,7 +151,7 @@ fn app_view(window: Window) -> impl IntoView {
         create_view,
     )
     .debug_name("Active Tab")
-    .style(|s| s.flex_col().flex_grow(1.0_f32).items_start());
+    .style(|s| s.flex_col().flex_grow(1.0).items_start());
 
     let tab = Scroll::new(tab).style(|s| s.size_full());
 

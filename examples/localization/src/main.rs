@@ -21,7 +21,7 @@ fn counter_view() -> impl IntoView {
             "System Default"
                 .class(TabSelectorClass)
                 .style(move |s| s.apply_if(langauge.get().is_none(), |s| s.set_selected(true)))
-                .action(move || langauge.set(None)),
+                .on_click(move |_| langauge.set(None)),
             "pl-PL"
                 .class(TabSelectorClass)
                 .style(move |s| {
@@ -29,7 +29,7 @@ fn counter_view() -> impl IntoView {
                         s.apply_if(l == "pl-PL", |s| s.set_selected(true))
                     })
                 })
-                .action(move || langauge.set(Some("pl-PL"))),
+                .on_click(move |_| langauge.set(Some("pl-PL"))),
             "en-US"
                 .class(TabSelectorClass)
                 .style(move |s| {
@@ -37,7 +37,7 @@ fn counter_view() -> impl IntoView {
                         s.apply_if(l == "en-US", |s| s.set_selected(true))
                     })
                 })
-                .action(move || langauge.set(Some("en-US"))),
+                .on_click(move |_| langauge.set(Some("en-US"))),
         ))
         .style(|s| s.width_full().padding_top(30.).justify_center().gap(10.));
 
@@ -45,13 +45,13 @@ fn counter_view() -> impl IntoView {
         .children((
             Button::new()
                 .children(L10n::new("inc").fallback(|| "increment"))
-                .action(move || counter += 1),
+                .on_click(move |_| counter += 1),
             L10n::new("val")
                 .fallback(move || format!("{counter}"))
                 .arg("counter", move || counter.get()),
             Button::new()
                 .children(L10n::new("dec").fallback(|| "decrement"))
-                .action(move || counter -= 1),
+                .on_click(move |_| counter -= 1),
         ))
         .style(|s| s.size_full().items_center().justify_center().gap(10.));
 

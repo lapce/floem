@@ -18,7 +18,7 @@ const TOLERANCE: f64 = 0.5;
 
 /// Asserts `id`'s layout rect, relative to its parent, is `(x, y, width, height)`.
 fn assert_rect(harness: &HeadlessHarness, id: ViewId, expected: (f64, f64, f64, f64), what: &str) {
-    let r = harness.get_layout_rect(id);
+    let r = harness.layout_rect_in_parent(id);
     let actual = (r.x0, r.y0, r.width(), r.height());
     let close = |a: f64, b: f64| (a - b).abs() <= TOLERANCE;
     assert!(
@@ -38,7 +38,7 @@ fn host(view: impl IntoView + 'static) -> impl IntoView {
 }
 
 fn rect(harness: &HeadlessHarness, id: ViewId) -> Rect {
-    harness.get_layout_rect(id)
+    harness.layout_rect_in_parent(id)
 }
 
 /// A 4x2 red PNG.
@@ -202,8 +202,8 @@ fn absolute_box_with_inset_zero_and_align_self_center() {
 #[serial]
 fn aspect_ratio_under_cross_axis_stretch() {
     let root = TestRoot::new();
-    let in_row = Empty::new().style(|s| s.aspect_ratio(2.0_f32));
-    let in_column = Empty::new().style(|s| s.aspect_ratio(2.0_f32));
+    let in_row = Empty::new().style(|s| s.aspect_ratio(2.0));
+    let in_column = Empty::new().style(|s| s.aspect_ratio(2.0));
     let (row_id, column_id) = (in_row.view_id(), in_column.view_id());
     let row = Stack::horizontal()
         .children((in_row,))
@@ -244,7 +244,7 @@ fn grid_item_with_a_full_width_child() {
     let second_id = second.view_id();
     let grid = Stack::new().children((first, second)).style(|s| {
         s.grid()
-            .grid_template_columns([fr(1.0_f32), fr(1.0_f32)])
+            .grid_template_columns([fr(1.0), fr(1.0)])
             .width(400.0)
             .gap(10.0)
     });

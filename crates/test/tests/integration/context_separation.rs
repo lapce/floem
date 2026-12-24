@@ -64,7 +64,7 @@ fn test_class_styling_doesnt_break_inherited_props() {
     let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Child should have RED from inherited prop, not affected by class
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::RED),
@@ -97,7 +97,7 @@ fn test_class_on_sibling_doesnt_affect_inherited() {
     let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Class child should be PURPLE from class
-    let style = harness.get_computed_style(class_child_id);
+    let style = harness.computed_style(class_child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::PURPLE),
@@ -106,7 +106,7 @@ fn test_class_on_sibling_doesnt_affect_inherited() {
     );
 
     // Inherited child should be GREEN from inherited prop
-    let style = harness.get_computed_style(inherited_child_id);
+    let style = harness.computed_style(inherited_child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GREEN),
@@ -138,7 +138,7 @@ fn test_inherited_change_doesnt_affect_class_child() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Initial: class child should be CYAN
-    let style = harness.get_computed_style(class_child_id);
+    let style = harness.computed_style(class_child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::CYAN),
@@ -151,7 +151,7 @@ fn test_inherited_change_doesnt_affect_class_child() {
     harness.rebuild();
 
     // Class child should STILL be CYAN (not affected by inherited change)
-    let style = harness.get_computed_style(class_child_id);
+    let style = harness.computed_style(class_child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::CYAN),
@@ -195,10 +195,10 @@ fn test_both_inherited_and_class_change_together() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Initial state
-    let style = harness.get_computed_style(inherited_child_id);
+    let style = harness.computed_style(inherited_child_id);
     assert!(matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::RED));
 
-    let style = harness.get_computed_style(class_child_id);
+    let style = harness.computed_style(class_child_id);
     assert!(matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::PURPLE));
 
     // Change BOTH at once
@@ -207,13 +207,13 @@ fn test_both_inherited_and_class_change_together() {
     harness.rebuild();
 
     // Both should update correctly
-    let style = harness.get_computed_style(inherited_child_id);
+    let style = harness.computed_style(inherited_child_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::GREEN),
         "Inherited child should be GREEN"
     );
 
-    let style = harness.get_computed_style(class_child_id);
+    let style = harness.computed_style(class_child_id);
     assert!(
         matches!(style.get(Background), Some(Brush::Solid(c)) if c == palette::css::ORANGE),
         "Class child should be ORANGE"
@@ -243,7 +243,7 @@ fn test_class_child_no_parent_class_styling() {
     let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Child should have its own GRAY background (no class styling from parent)
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GRAY),
@@ -267,7 +267,7 @@ fn test_inherited_only_no_class() {
 
     let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::MAGENTA),
@@ -291,7 +291,7 @@ fn test_class_only_no_inherited() {
 
     let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::TEAL),
@@ -331,7 +331,7 @@ fn test_deep_nesting_mixed_inherited_and_class() {
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
 
     // Both should receive their respective styles through nesting
-    let style = harness.get_computed_style(inherited_leaf_id);
+    let style = harness.computed_style(inherited_leaf_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::CORAL),
@@ -339,7 +339,7 @@ fn test_deep_nesting_mixed_inherited_and_class() {
         bg
     );
 
-    let style = harness.get_computed_style(class_leaf_id);
+    let style = harness.computed_style(class_leaf_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::NAVY),
@@ -371,7 +371,7 @@ fn test_view_uses_both_inherited_and_class() {
 
     let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
 
     // Should have BLUE background from class
     let bg = style.get(Background);

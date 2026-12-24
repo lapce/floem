@@ -56,6 +56,7 @@ impl ParentView for DragResizeWindowArea {}
 ///
 /// - **macOS:** Not supported.
 /// - **iOS / Android / Web / Orbital:** Not supported.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
     note = "use `DragResizeWindowArea::new(direction).children(..)`"

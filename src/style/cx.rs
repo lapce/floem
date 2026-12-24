@@ -9,15 +9,11 @@ use floem_reactive::Scope;
 use smallvec::SmallVec;
 use understory_box_tree::NodeFlags;
 
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
-
 use crate::{
     ElementId,
     animate::{AnimStateKind, RepeatMode},
     inspector::CaptureState,
+    platform::Instant,
     style::{
         StyleClassRef,
         recalc::{StyleReason, StyleReasonFlags},
@@ -78,7 +74,11 @@ pub struct StyleCx<'a> {
 }
 
 impl<'a> StyleCx<'a> {
-    pub fn new(window_state: &'a mut WindowState, view_id: ViewId, reason: StyleReason) -> Self {
+    pub(crate) fn new(
+        window_state: &'a mut WindowState,
+        view_id: ViewId,
+        reason: StyleReason,
+    ) -> Self {
         // Get the style parent: either custom style_cx_parent or DOM parent
         let style_parent = view_id
             .state()
@@ -133,8 +133,7 @@ impl<'a> StyleCx<'a> {
         }
         if !reason_for_children.is_empty() {
             for child in view_id.children() {
-                window_state
-                    .mark_style_dirty_with(child.get_element_id(), reason_for_children.clone());
+                window_state.mark_style_dirty_with(child.element_id(), reason_for_children.clone());
             }
         }
 
@@ -186,7 +185,7 @@ impl<'a> StyleCx<'a> {
     /// - Limiting recalc to immediate children vs entire subtrees
     ///
     /// See `StyleRecalcChange` for details on the propagation model.
-    pub fn style_view(&mut self) {
+    pub(crate) fn style_view(&mut self) {
         let view_id = self.current_view;
         let view = view_id.view();
         let view_state = view_id.state();
@@ -320,7 +319,7 @@ impl<'a> StyleCx<'a> {
             // ─────────────────────────────────────────────────────────────────────
             if inherited_changed || class_context_changed {
                 for child in view_id.children() {
-                    let element_id = child.get_element_id();
+                    let element_id = child.element_id();
                     if inherited_changed {
                         self.window_state
                             .mark_style_dirty_with(element_id, StyleReason::inherited());
@@ -411,7 +410,7 @@ impl<'a> StyleCx<'a> {
         if old_interact_state.hidden != self.view_interact_state.is_hidden {
             for child in view_id.children() {
                 self.window_state
-                    .mark_style_dirty_with(child.get_element_id(), StyleReason::visibility());
+                    .mark_style_dirty_with(child.element_id(), StyleReason::visibility());
             }
             view_id.request_layout();
         }
@@ -651,7 +650,7 @@ impl<'a> StyleCx<'a> {
     }
 
     pub fn request_transition(&mut self) {
-        self.request_transition_for(self.current_view.get_element_id());
+        self.request_transition_for(self.current_view.element_id());
     }
 
     /// Request a transition-driven style update for a specific style target.
@@ -818,7 +817,7 @@ fn animations_on_create(id: ViewId) {
 pub trait PropExtractorExt: PropExtractor {
     /// Reads the current view's style. Returns whether any value changed.
     fn read(&mut self, cx: &mut StyleCx) -> bool {
-        self.read_for(cx, cx.current_view().get_element_id())
+        self.read_for(cx, cx.current_view().element_id())
     }
 
     /// Reads the current view's style, requesting any transition for `target`.
@@ -833,7 +832,7 @@ pub trait PropExtractorExt: PropExtractor {
 
     /// Reads `style`. Returns whether any value changed.
     fn read_style(&mut self, cx: &mut StyleCx, style: &Style) -> bool {
-        self.read_style_for(cx, style, cx.current_view().get_element_id())
+        self.read_style_for(cx, style, cx.current_view().element_id())
     }
 
     /// Reads `style`, requesting any transition for `target`.

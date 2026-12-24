@@ -12,6 +12,7 @@ pub struct DynamicView {
 }
 
 /// A container for a dynamically updating View
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
     note = "use `Stack::new().children(..)` with a closure"
@@ -105,7 +106,7 @@ mod tests {
             "the rebuilt child belongs to the dyn_view's window"
         );
         harness.rebuild();
-        let rect = harness.get_layout_rect(child);
+        let rect = harness.layout_rect_in_parent(child);
         assert_eq!(
             (rect.width(), rect.height()),
             (size, size),

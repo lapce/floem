@@ -8,7 +8,7 @@ use floem::{
         },
         id::EditorId,
         layout::TextLayoutLine,
-        text::{default_dark_color, Document, SimpleStylingBuilder, Styling, WrapMethod},
+        text::{Document, SimpleStylingBuilder, Styling, WrapMethod},
         EditorStyle,
     },
 };
@@ -209,7 +209,7 @@ mod tests {
     style.set_doc(editor.doc().clone());
     let editor = editor
         .styling(style)
-        .editor_style(default_dark_color)
+        .editor_style(|s| s.dark_theme())
         .editor_style(move |s| s.hide_gutter(hide_gutter.get()))
         .style(|s| s.size_full());
 
@@ -220,14 +220,14 @@ mod tests {
             editor,
             Stack::new()
                 .children((
-                    Button::new().children("Clear").action(move || {
+                    Button::new().children("Clear").on_click(move |_| {
                         doc.edit_single(
                             Selection::region(0, doc.text().len(), CursorAffinity::Backward),
                             "",
                             EditType::DeleteSelection,
                         );
                     }),
-                    Button::new().children("Gutter").action(move || {
+                    Button::new().children("Gutter").on_click(move |_| {
                         hide_gutter.update(|hide| *hide = !*hide);
                     }),
                 ))

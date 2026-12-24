@@ -44,7 +44,7 @@ fn test_inherited_prop_flows_to_child() {
     let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Child should have RED background from inherited prop
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::RED),
@@ -73,7 +73,7 @@ fn test_child_can_override_inherited_prop() {
     let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Child should have BLUE background (overridden)
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),
@@ -101,7 +101,7 @@ fn test_deeply_nested_inheritance() {
     let harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Grandchild should inherit GREEN from grandparent
-    let style = harness.get_computed_style(grandchild_id);
+    let style = harness.computed_style(grandchild_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::GREEN),
@@ -127,7 +127,7 @@ fn test_inherited_prop_updates_propagate() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
 
     // Initial: child should be RED
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::RED),
@@ -140,7 +140,7 @@ fn test_inherited_prop_updates_propagate() {
     harness.rebuild();
 
     // Child should now be BLUE
-    let style = harness.get_computed_style(child_id);
+    let style = harness.computed_style(child_id);
     let bg = style.get(Background);
     assert!(
         matches!(bg, Some(Brush::Solid(c)) if c == palette::css::BLUE),

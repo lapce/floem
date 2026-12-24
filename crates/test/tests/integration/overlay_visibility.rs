@@ -27,14 +27,14 @@ fn test_overlay_wrapper_display_none() {
         .children((
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                .action(move || {
+                .on_click(move |_| {
                     bg_clone.set(true);
                 }),
             Overlay::new()
                 .children(
                     Empty::new()
                         .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                        .action(move || {
+                        .on_click(move |_| {
                             overlay_clone.set(true);
                         }),
                 )
@@ -91,7 +91,7 @@ fn test_overlay_content_display_none() {
         .children((
             Empty::new()
                 .style(|s| s.absolute().inset(0.0).size(100.0, 100.0))
-                .action(move || {
+                .on_click(move |_| {
                     bg_clone.set(true);
                 }),
             Overlay::new().children(
@@ -102,7 +102,7 @@ fn test_overlay_content_display_none() {
                             .size(100.0, 100.0)
                             .apply_if(!visible.get(), |s| s.display(floem::taffy::Display::None))
                     })
-                    .action(move || {
+                    .on_click(move |_| {
                         overlay_clone.set(true);
                     }),
             ),

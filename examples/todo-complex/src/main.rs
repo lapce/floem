@@ -30,7 +30,7 @@ fn app_view() -> impl IntoView {
 
     let new_button = Button::new()
         .children("New To-Do")
-        .action(|| AppCommand::NewTodo.execute())
+        .on_click(|_| AppCommand::NewTodo.execute())
         .style(|s| s.margin_horiz(10).keyboard_navigable());
 
     Stack::new()
@@ -53,7 +53,7 @@ fn app_view() -> impl IntoView {
                 .max_width_full()
                 .font_size(15.)
         })
-        .action(move || {
+        .on_click(move |_| {
             AppCommand::Escape.execute();
         })
         .on_event_stop(

@@ -5,7 +5,7 @@ use floem::{
         core::{
             command::EditCommand, cursor::CursorAffinity, editor::EditType, selection::Selection,
         },
-        text::{default_dark_color, SimpleStyling},
+        text::SimpleStyling,
     },
 };
 
@@ -21,11 +21,11 @@ fn app_view() -> impl IntoView {
     let editor_a = TextEditor::new(text)
         .styling(SimpleStyling::new())
         .style(|s| s.size_full())
-        .editor_style(default_dark_color)
+        .editor_style(|s| s.dark_theme())
         .editor_style(move |s| s.hide_gutter(hide_gutter_a.get()));
     let editor_b = editor_a
         .shared_editor()
-        .editor_style(default_dark_color)
+        .editor_style(|s| s.dark_theme())
         .editor_style(move |s| s.hide_gutter(hide_gutter_b.get()))
         .style(|s| s.size_full())
         .pre_command(|ev| {
@@ -35,7 +35,7 @@ fn app_view() -> impl IntoView {
             }
             CommandExecuted::No
         })
-        .update(|_| {
+        .on_update(|_| {
             // This hooks up to both editors!
             println!("Editor changed");
         })
@@ -48,14 +48,14 @@ fn app_view() -> impl IntoView {
             editor_b,
             Stack::new()
                 .children((
-                    Button::new().children("Clear").action(move || {
+                    Button::new().children("Clear").on_click(move |_| {
                         doc.edit_single(
                             Selection::region(0, doc.text().len(), CursorAffinity::Backward),
                             "",
                             EditType::DeleteSelection,
                         );
                     }),
-                    Button::new().children("Flip Gutter").action(move || {
+                    Button::new().children("Flip Gutter").on_click(move |_| {
                         hide_gutter_a.update(|hide| *hide = !*hide);
                         hide_gutter_b.update(|hide| *hide = !*hide);
                     }),

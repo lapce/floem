@@ -66,9 +66,8 @@ pub fn app_view() -> impl IntoView {
 
     let did_booking = RwSignal::new(false);
 
-    let mode_picker = Stack::horizontal().children(
-        FlightMode::iter().map(move |fm| RadioButton::new_labeled_rw(fm, flight_mode, fm)),
-    );
+    let mode_picker = Stack::horizontal()
+        .children(FlightMode::iter().map(move |fm| RadioButton::new_rw(fm, flight_mode).label(fm)));
 
     let start_date_input =
         TextInput::new(start_text)
@@ -90,7 +89,7 @@ pub fn app_view() -> impl IntoView {
                 !(dates_are_chronological() && start_date_is_valid() && return_date_is_valid()),
             )
         })
-        .action(move || did_booking.set(true));
+        .on_click(move |_| did_booking.set(true));
 
     let success_message = Stack::new().stateful_children(
         move || (did_booking.get(), flight_mode.get()),

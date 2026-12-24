@@ -22,7 +22,7 @@ fn layout_size<V: IntoView + 'static>(
     let child_id = child.id();
     let view = scroll(Scroll::new(child).style(|s| s.size(100.0, 100.0).padding(PADDING)));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
-    harness.get_layout_rect(child_id).size()
+    harness.layout_rect_in_parent(child_id).size()
 }
 
 #[test]
@@ -66,7 +66,7 @@ fn a_container_with_vertical_scroll_overflow_lays_out_its_child_at_its_content_w
     });
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     assert_eq!(
-        harness.get_layout_rect(child_id).width(),
+        harness.layout_rect_in_parent(child_id).width(),
         CONTENT,
         "child width in a container with overflow_y(Scroll)"
     );

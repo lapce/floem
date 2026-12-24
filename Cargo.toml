@@ -122,10 +122,10 @@ sha2 = "0.10"
 bitflags = "2.9"
 indexmap = "2"
 rustc-hash.workspace = true
+tracing = "0.1"
 smallvec = "1.15"
 educe = "0.6"
 taffy = { version = "0.16.1", features = ["grid"] }
-rfd = { version = "0.17.1", default-features = true}
 percent-encoding = "2.3"
 tokio = { version = "1", features = ["sync", "rt"], optional = true }
 raw-window-handle = { workspace = true }
@@ -174,7 +174,9 @@ understory_virtual_list = "0.1.2"
 
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 muda = { workspace = true }
-tracing = "0.1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rfd = { version = "0.17.1", default-features = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = "1"
@@ -183,19 +185,26 @@ wgpu = { workspace = true }
 [target.'cfg(target_os = "windows")'.dependencies]
 clipboard-win = "5.4"
 windows-sys = { version = "0.61", features = [
+  "Win32_Devices_Display",
   "Win32_Foundation",
+  "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_System_Performance",
+  "Win32_System_Threading",
   "Win32_UI_WindowsAndMessaging",
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", default-features = false }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFRunLoop"] }
 objc2-foundation = { version = "0.3", default-features = false }
 objc2-app-kit = { version = "0.3", features = [
   "NSApplication",
   "NSResponder",
   "NSView",
 ] }
+objc2-quartz-core = "0.3"
 dispatch2 = {version = "0.3.0"}
 
 [features]
@@ -254,7 +263,6 @@ accesskit_consumer = "0.39"
 criterion = { version = "0.8.1", features = ["html_reports"] }
 peniko = { workspace = true }
 serial_test = "3.2"
-tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
@@ -315,6 +323,10 @@ test = false
 
 [[test]]
 name = "native_menu"
+harness = false
+
+[[test]]
+name = "display_link"
 harness = false
 
 [[test]]

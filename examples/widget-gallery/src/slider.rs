@@ -9,7 +9,7 @@ pub fn slider_view() -> impl IntoView {
         |val| val.parse::<f64>().unwrap_or_default().pct(),
         |val| val.0.to_string(),
     );
-    form::form((
+    form::form([
         form_item("Input Control:", TextInput::new(input)),
         form_item(
             "Default Slider:",
@@ -46,5 +46,5 @@ pub fn slider_view() -> impl IntoView {
                 ))
                 .style(|s| s.gap(10)),
         ),
-    ))
+    ])
 }

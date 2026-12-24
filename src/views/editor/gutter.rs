@@ -73,6 +73,7 @@ impl EditorGutterView {
 }
 
 /// Use [`EditorGutterView::new`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `EditorGutterView::new(..)`")]
 pub fn editor_gutter_view(editor: RwSignal<Editor>) -> EditorGutterView {
     EditorGutterView::new(editor)

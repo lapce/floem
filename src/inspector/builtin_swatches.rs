@@ -16,7 +16,7 @@ use crate::prelude::ViewTuple;
 use crate::style::theme::*;
 use crate::style::*;
 use crate::theme::StyleThemeExt;
-use crate::view::{IntoView, ViewTupleFlat};
+use crate::view::IntoView;
 use crate::views::{Canvas, Decorators, Empty, Label, Stack, Tooltip};
 
 use super::swatches::value_swatch;
@@ -366,7 +366,7 @@ where
 
                         let item_view = value_swatch(item).unwrap_or_else(|| {
                             Label::new(format!("{:?}", item))
-                                .style(|s| s.flex_grow(1.0_f32))
+                                .style(|s| s.flex_grow(1.0))
                                 .into_any()
                         });
 
@@ -439,7 +439,7 @@ pub(crate) fn vec_swatch<T: StylePropValue + 'static>(value: &[T]) -> Option<Any
 
                         let item_view = value_swatch(item).unwrap_or_else(|| {
                             Label::new(format!("{:?}", item))
-                                .style(|s| s.flex_grow(1.0_f32))
+                                .style(|s| s.flex_grow(1.0))
                                 .into_any()
                         });
 
@@ -572,10 +572,15 @@ pub(crate) fn color_swatch(value: &Color) -> Option<AnyView> {
             Label::new(move || alpha_str.clone()),
         ));
         Stack::new()
-            .children((hex, rgba, components, color_space, alpha).flatten())
+            .children(
+                [hex, rgba, components, color_space, alpha]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>(),
+            )
             .style(|s| {
                 s.grid()
-                    .grid_template_columns([auto(), fr(1.0_f32)])
+                    .grid_template_columns([auto(), fr(1.0)])
                     .justify_center()
                     .items_center()
                     .row_gap(20)
@@ -738,7 +743,7 @@ pub(crate) fn stroke_swatch(value: &Stroke) -> Option<AnyView> {
 
         Stack::vertical().children(rows).style(|s| {
             s.grid()
-                .grid_template_columns([auto(), fr(1.0_f32)])
+                .grid_template_columns([auto(), fr(1.0)])
                 .justify_center()
                 .items_center()
                 .row_gap(12)
@@ -925,10 +930,15 @@ pub(crate) fn affine_swatch(value: &Affine) -> Option<AnyView> {
         };
 
         let components_grid = Stack::new()
-            .children((translate_row, rotate_row, scale_row).flatten())
+            .children(
+                [translate_row, rotate_row, scale_row]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>(),
+            )
             .style(|s| {
                 s.grid()
-                    .grid_template_columns([auto(), fr(1.0_f32)])
+                    .grid_template_columns([auto(), fr(1.0)])
                     .justify_center()
                     .items_center()
                     .row_gap(8)
@@ -1208,7 +1218,7 @@ pub(crate) fn design_system_swatch(value: &DesignSystem) -> Option<AnyView> {
                 .to_string()
                 .style(|s| s.font_size(14.0).font_weight(FontWeight::SEMI_BOLD)),
         ))
-        .action(move || {
+        .on_click(move |_| {
             is_expanded.update(|v| *v = !*v);
         })
         .style(|s| {
@@ -1256,8 +1266,8 @@ pub(crate) fn design_system_swatch(value: &DesignSystem) -> Option<AnyView> {
                 .border_radius(6.0)
                 .min_width(280.0)
                 .min_height(0.pct())
-                .flex_grow(0.0_f32)
-                .flex_shrink(1.0_f32)
+                .flex_grow(0.0)
+                .flex_shrink(1.0)
         });
 
     Some(content.into_any())
@@ -1497,7 +1507,7 @@ pub(crate) fn transition_swatch(transition: &Transition) -> AnyView {
 
         Stack::vertical().children(rows).style(|s| {
             s.grid()
-                .grid_template_columns([auto(), fr(1.0_f32)])
+                .grid_template_columns([auto(), fr(1.0)])
                 .justify_center()
                 .items_center()
                 .row_gap(12)

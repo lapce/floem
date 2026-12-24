@@ -392,17 +392,11 @@ fn test_scroll_by_lines() {
     let mut harness = HeadlessHarness::new_with_size(root, scroll_view, 100.0, 100.0);
 
     // Scroll by 3 lines down (negative because scroll view negates)
-    // LineDelta is converted: 20 pixels per line
     harness.scroll_lines(50.0, 50.0, 0.0, -3.0);
 
     let offset = scroll_tracker.last_offset().expect("Should have offset");
 
-    // 3 lines * 20 pixels = 60 pixels
-    assert!(
-        offset.y > 0.0,
-        "Should have scrolled down by lines, got y={}",
-        offset.y
-    );
+    assert_eq!(offset.y, 120.0, "3 lines of 40 pixels");
 }
 
 // =============================================================================

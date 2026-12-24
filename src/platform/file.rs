@@ -68,7 +68,7 @@ impl FileInfo {
 /// use floem::{FileDialog, FileSpec};
 ///
 /// fn open_button(name: RwSignal<String>) -> Button {
-///     Button::new().children("Open").action(move || {
+///     Button::new().children("Open").on_click(move |_| {
 ///         FileDialog::new()
 ///             .title("Open a note")
 ///             .allowed_types(vec![FileSpec {

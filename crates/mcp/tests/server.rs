@@ -412,7 +412,7 @@ fn counter_styled(still: bool) -> (impl IntoView, floem::ViewId) {
     let presses = RwSignal::new(0);
     let button = Button::new()
         .children("Press")
-        .action(move || presses.update(|n| *n += 1))
+        .on_click(move |_| presses.update(|n| *n += 1))
         .style(move |s| {
             let s = s.size(80.0, 30.0);
             if still {
@@ -849,7 +849,7 @@ fn in_a_scrolled_list_snapshot_bounds_and_offscreen_marks_are_the_window_rects()
         (65.0, true),
     ];
     for (row, (y, offscreen)) in row_ids.iter().zip(expected) {
-        let rect = row.get_visual_rect_no_clip();
+        let rect = row.visual_rect_no_clip();
         assert_eq!((rect.x0, rect.y0), (0.0, y), "the row's window rect");
         let marker = format!("#{}", row.accesskit_id().0);
         let line = snapshot
@@ -870,10 +870,10 @@ fn an_action_on_a_disabled_or_removed_node_is_a_tool_error() {
     let runs = Rc::new(Cell::new(0));
     let (a, b) = (runs.clone(), runs.clone());
     let disabled = Empty::new()
-        .action(move || a.set(a.get() + 1))
+        .on_click(move |_| a.set(a.get() + 1))
         .style(|s| s.size(40.0, 20.0).set_disabled(true));
     let removed = Empty::new()
-        .action(move || b.set(b.get() + 1))
+        .on_click(move |_| b.set(b.get() + 1))
         .style(|s| s.size(40.0, 20.0));
     let (disabled_id, removed_id) = (disabled.id(), removed.id());
     let mut harness = HeadlessHarness::new_with_size(

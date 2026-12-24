@@ -56,12 +56,6 @@ impl Canvas {
     }
 }
 
-/// Use [`Canvas::new`].
-#[deprecated(since = "0.3.0", note = "use `Canvas::new(..)`")]
-pub fn canvas(paint: impl Fn(&mut PaintCx, Size) + 'static) -> Canvas {
-    Canvas::new(paint)
-}
-
 impl Canvas {
     fn post_layout(&mut self, new_layout: &LayoutChanged) {
         self.size = new_layout.new_box.size();

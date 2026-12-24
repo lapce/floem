@@ -456,7 +456,7 @@ pub(crate) mod tests {
             drawn.id, laid.id,
             "the first recorded glyph is the layout's first"
         );
-        let origin = view.get_visual_rect().origin();
+        let origin = view.visual_rect().origin();
         Point::new(
             drawn.baseline.x - laid.x as f64 - origin.x,
             drawn.baseline.y - laid.y as f64 - origin.y,

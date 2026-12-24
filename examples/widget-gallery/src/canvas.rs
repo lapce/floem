@@ -1,4 +1,4 @@
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use std::{cell::RefCell, rc::Rc};
 
 use floem::{
     ViewId,
@@ -33,37 +33,36 @@ pub fn canvas_view() -> impl IntoView {
         Some(Transition::new(500.millis(), Spring::snappy())),
     )));
 
-    let border_radius_ = border_radius.clone();
-    Effect::new(move |_| {
-        let rounded = rounded.get();
-        border_radius_
-            .borrow_mut()
-            .transition_to(if rounded { 32. } else { 0. }, &Instant::now());
+    let painted_radius = border_radius.clone();
+    let canvas = Canvas::new(move |cx, size| {
+        rounded.track();
+        let id = cx.target_id.owning_id();
+        let mut radius = painted_radius.borrow_mut();
+        if radius.step(&id.now()) {
+            cx.window_state.schedule_paint(id);
+        }
+        cx.fill(
+            &Rect::ZERO.with_size(size).to_rounded_rect(radius.get()),
+            color.get(),
+            0.,
+        );
     });
 
-    form((
+    let id = canvas.id();
+    Effect::new(move |_| {
+        let radius = if rounded.get() { 32. } else { 0. };
+        border_radius.borrow_mut().transition_to(radius, &id.now());
+    });
+
+    form([
         form_item(
             "Simple Canvas:",
             Stack::horizontal()
                 .children((
-                    Canvas::new(move |cx, size| {
-                        rounded.track();
-                        let now = Instant::now();
-                        if border_radius.borrow_mut().step(&now) {
-                            cx.window_state.schedule_paint(cx.target_id.owning_id());
-                        }
-                        cx.fill(
-                            &Rect::ZERO
-                                .with_size(size)
-                                .to_rounded_rect(border_radius.borrow().get()),
-                            color.get(),
-                            0.,
-                        );
-                    })
-                    .style(|s| s.size(300, 100)),
+                    canvas.style(|s| s.size(300, 100)),
                     Button::new()
                         .children("toggle rounded corners")
-                        .action(move || rounded.update(|s| *s = !*s))
+                        .on_click(move |_| rounded.update(|s| *s = !*s))
                         .style(|s| s.height(30)),
                 ))
                 .style(|s| s.gap(10).items_center()),
@@ -72,7 +71,7 @@ pub fn canvas_view() -> impl IntoView {
             "Complex Canvas:",
             color_picker(color).style(|s| s.size(500, 500)),
         ),
-    ))
+    ])
 }
 
 fn color_picker(color: RwSignal<Color>) -> impl IntoView {
@@ -99,12 +98,7 @@ fn color_picker(color: RwSignal<Color>) -> impl IntoView {
 
                 cx.fill(&rect_path, base_color, 0.);
             })
-            .style(move |s| {
-                s.height_full()
-                    .aspect_ratio(1.0_f32)
-                    .border(1)
-                    .border_radius(8)
-            })
+            .style(move |s| s.height_full().aspect_ratio(1.0).border(1).border_radius(8))
             .debug_name("final color"),
             hue_opocity,
         ))
@@ -123,7 +117,7 @@ fn color_picker(color: RwSignal<Color>) -> impl IntoView {
 fn two_d_picker(color: RwSignal<Color>) -> impl IntoView {
     SatValuePicker::new(move || color.get())
         .on_change(move |c| color.set(c))
-        .style(|s| s.width_full().aspect_ratio(3. / 2.0_f32))
+        .style(|s| s.width_full().aspect_ratio(3.0 / 2.0))
         .debug_name("2d picker")
 }
 

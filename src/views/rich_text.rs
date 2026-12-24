@@ -21,6 +21,21 @@ crate::prop_extractor! {
     }
 }
 
+/// Text whose parts look different, by an [`AttrsList`].
+///
+/// ```rust
+/// use floem::prelude::*;
+/// use floem::text::{Attrs, AttrsList, FontWeight};
+///
+/// fn greeting(name: RwSignal<String>) -> impl IntoView {
+///     RichText::new(move || {
+///         let text = format!("Hello {}", name.get());
+///         let mut attrs = AttrsList::new(Attrs::new());
+///         attrs.add_span(6..text.len(), Attrs::new().weight(FontWeight::BOLD));
+///         (text, attrs)
+///     })
+/// }
+/// ```
 pub struct RichText {
     id: ViewId,
     /// Layout data containing text layouts and overflow handling logic
@@ -31,6 +46,7 @@ pub struct RichText {
 }
 
 impl RichText {
+    /// Shows a text with its attributes, or what a closure gives, which it follows.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<M>(text: impl IntoValue<(String, AttrsList), M>) -> Self {
         let id = ViewId::new();
@@ -64,6 +80,7 @@ impl RichText {
 }
 
 /// Use [`RichText::new`].
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `RichText::new(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn rich_text(
@@ -177,7 +194,7 @@ impl View for RichText {
 
         let text_loc = self
             .id
-            .get_content_rect_relative(text_node, parent_node)
+            .content_rect_relative(text_node, parent_node)
             .unwrap_or_default()
             .origin();
 
@@ -560,10 +577,14 @@ mod tests {
         harness.paint();
         harness.clear_paint_request();
 
-        let before = harness.get_layout_rect(rich_id).size();
+        let before = harness.layout_rect_in_parent(rich_id).size();
         text.set("9".into());
         harness.process_update_no_paint();
-        assert_eq!(harness.get_layout_rect(rich_id).size(), before, "same size");
+        assert_eq!(
+            harness.layout_rect_in_parent(rich_id).size(),
+            before,
+            "same size"
+        );
         assert!(harness.paint_requested(), "the new text requested no paint");
     }
 }

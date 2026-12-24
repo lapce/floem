@@ -8,10 +8,9 @@ use crate::{
     prop, style_class, style_debug_group,
     views::{
         ButtonClass, CheckboxClass, LabelClass, LabelCustomExprStyle, LabelCustomStyle,
-        LabeledCheckboxClass, LabeledRadioButtonClass, ListClass, ListItemClass,
-        PlaceholderTextClass, RadioButtonClass, RadioButtonDotClass, SvgClass, TabSelectorClass,
-        TextInputClass, ToggleButtonCircleRad, ToggleButtonClass, ToggleButtonInset, TooltipClass,
-        dropdown,
+        LabeledCheckboxClass, LabeledRadioButtonClass, PlaceholderTextClass, RadioButtonClass,
+        RadioButtonDotClass, RowClass, RowListClass, SvgClass, TabSelectorClass, TextInputClass,
+        ToggleButtonCircleRad, ToggleButtonClass, ToggleButtonInset, TooltipClass, dropdown,
         resizable::{ResizableCustomExprStyle, ResizableCustomStyle},
         scroll,
         slider::{SliderClass, SliderCustomExprStyle, SliderCustomStyle},
@@ -415,6 +414,15 @@ fn focus_ring() -> Style {
         .focus_visible(|_| focus_visible_applied_style.clone())
 }
 
+/// A row of a list to select from.
+fn row() -> Style {
+    Style::new()
+        .theme_hover()
+        .theme_selected()
+        .with_theme(|s, t| s.border_radius(t.border_radius()).padding_left(t.padding()))
+        .items_center()
+}
+
 fn border(with_radius: bool) -> Style {
     Style::new()
         .with_theme(move |s, t| {
@@ -507,7 +515,7 @@ fn default_behaviour() -> Style {
         })
         .class(ToggleButtonClass, tab_stop)
         .class(SliderClass, tab_stop)
-        .class(ListClass, tab_stop)
+        .class(RowListClass, tab_stop)
         .class(TextInputClass, tab_stop)
         .class(TabSelectorClass, |s| {
             s.keyboard_navigable()
@@ -613,7 +621,7 @@ fn default_look(system: DesignSystem) -> Style {
         .transition(Background, Transition::linear(100.millis()))
         .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_overlay()))))
         .border_radius(100.pct())
-        .flex_shrink(0.0_f32)
+        .flex_shrink(0.0)
         .apply(border(false))
         .apply(focus_ring());
 
@@ -656,7 +664,7 @@ fn default_look(system: DesignSystem) -> Style {
                 })
                 .hover(|s| s.background(t.bg_overlay()))
         })
-        .aspect_ratio(2.0_f32)
+        .aspect_ratio(2.0)
         // .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_overlay()))))
         .border_radius(50.pct())
         .set(ToggleButtonCircleRad, 75.pct())
@@ -739,19 +747,8 @@ fn default_look(system: DesignSystem) -> Style {
                 )
             })
         })
-        .class(ListClass, |s| {
-            s.apply(focus_ring()).class(ListItemClass, |s| {
-                s.with_theme(|s, t| {
-                    s.hover(|s| s.background(t.bg_elevated())).selected(|s| {
-                        s.background(t.primary())
-                            .color(t.bg_base())
-                            .hover(|s| s.background(t.primary_muted()))
-                            .transition_background(Transition::linear(100.millis()))
-                    })
-                })
-                .with_theme(|s, t| s.border_radius(t.border_radius()).padding_left(t.padding()))
-                .items_center()
-            })
+        .class(RowListClass, |s| {
+            s.apply(focus_ring()).class(RowClass, |s| s.apply(row()))
         })
         .class(CheckboxClass, |_| checkbox_style)
         .class(LabeledCheckboxClass, |_| labeled_checkbox_style)
@@ -766,7 +763,7 @@ fn default_look(system: DesignSystem) -> Style {
                 .handle_rounded(false)
                 .apply_if(cfg!(target_os = "macos"), |s| s.handle_rounded(true))
         })
-        .class(scroll::Handle, |s| {
+        .class(scroll::ScrollHandleClass, |s| {
             s.with_theme(|s, t| {
                 s.background(t.border())
                     .active(|s| s.background(t.text_muted()))
@@ -774,7 +771,7 @@ fn default_look(system: DesignSystem) -> Style {
             })
             .transition_background(Transition::ease_in_out(Duration::from_millis(300)))
         })
-        .class(scroll::Track, |s| {
+        .class(scroll::ScrollTrackClass, |s| {
             s.with_theme(|s, t| s.hover(|s| s.background(t.map(|t| t.border().with_alpha(0.3)))))
                 .background(css::TRANSPARENT)
                 .transition_background(Transition::ease_in_out(Duration::from_millis(300)))
@@ -826,15 +823,9 @@ fn default_look(system: DesignSystem) -> Style {
                         .padding_vert(3)
                         .theme_overlay()
                         .items_center()
-                        .class(ListItemClass, move |s| {
-                            s.padding(6).with_theme(|s, t| {
-                                s.hover(|s| {
-                                    s.background(t.bg_elevated())
-                                        .selected(|s| s.background(t.primary_muted()))
-                                })
-                            })
-                        })
                 })
+                .class(dropdown::DropdownListClass, |s| s.apply(focus_ring()))
+                .class(dropdown::DropdownItemClass, |s| s.padding(6).apply(row()))
         })
         .class(ResizableClass, |s| s.padding_right(3))
         .class(ResizableHandleClass, |s| {
@@ -877,8 +868,8 @@ mod tests {
         reactive::{RwSignal, SignalGet, SignalUpdate},
         style::StyleKeyInfo,
         views::{
-            Button, Checkbox, Decorators, Empty, Label, List, RadioButton, Stack, TextInput,
-            ToggleButton, ToggleChanged, VirtualList,
+            Button, Checkbox, Decorators, Empty, Label, RadioButton, RowList, Stack, TextInput,
+            ToggleButton, ToggleButtonChanged,
             dropdown::{Dropdown, DropdownOpenChanged},
             slider::{Slider, SliderChanged},
         },
@@ -981,7 +972,7 @@ mod tests {
         fn looks(&self) -> Vec<String> {
             let mut found = Vec::new();
             for (class, view) in &self.views {
-                let style = self.harness.get_computed_style(*view);
+                let style = self.harness.computed_style(*view);
                 looks(&style, &format!("{class}: "), &mut found);
                 let state = view.state();
                 looks(
@@ -1009,7 +1000,7 @@ mod tests {
         let behaviour = |applied: bool| -> Vec<_> {
             let classes = Classes::open(applied, OsTheme::Light);
             let of = |(class, view): &(String, ViewId)| {
-                let style = classes.harness.get_computed_style(*view);
+                let style = classes.harness.computed_style(*view);
                 (class.clone(), style.get(Selectable), style.get(Focusable))
             };
             classes.views.iter().map(of).collect()
@@ -1049,7 +1040,7 @@ mod tests {
     #[test]
     fn a_window_without_the_default_theme_keeps_the_design_system_of_its_theme() {
         let background = |harness: &HeadlessHarness, view: ViewId| {
-            let style = harness.get_computed_style(view);
+            let style = harness.computed_style(view);
             (style.get(Background), style.get(TextColor))
         };
         let expected =
@@ -1112,7 +1103,7 @@ mod tests {
                 Stack::new().children(all).into_any()
             });
             for (of, label) in labels.take() {
-                let selectable = harness.get_computed_style(label).get(Selectable);
+                let selectable = harness.computed_style(label).get(Selectable);
                 assert_eq!(
                     selectable,
                     of.is_none(),
@@ -1132,7 +1123,7 @@ mod tests {
                 *view.borrow_mut() = Some(empty.id());
                 empty.into_any()
             });
-            let style = harness.get_computed_style(made.take().unwrap());
+            let style = harness.computed_style(made.take().unwrap());
             for group in [
                 BorderDebugGroup::key(),
                 BorderColorDebugGroup::key(),
@@ -1221,7 +1212,7 @@ mod tests {
         // Past the end of a transition.
         harness.advance_clock(Duration::from_secs(1));
         harness.settle().unwrap();
-        Look::of(&harness.get_computed_style(made.take().unwrap()))
+        Look::of(&harness.computed_style(made.take().unwrap()))
     }
 
     #[test]
@@ -1372,7 +1363,7 @@ mod tests {
             widget("button", vec![ENTER, space()], |worked| {
                 Button::new()
                     .children("button")
-                    .action(move || worked.set(true))
+                    .on_click(move |_| worked.set(true))
                     .into_any()
             }),
             widget("checkbox", vec![ENTER, space()], |worked| {
@@ -1381,7 +1372,8 @@ mod tests {
                     .into_any()
             }),
             widget("labeled checkbox", vec![ENTER, space()], |worked| {
-                Checkbox::labeled(false, "label")
+                Checkbox::new(false)
+                    .label("label")
                     .on_change(move |_| worked.set(true))
                     .into_any()
             }),
@@ -1391,13 +1383,16 @@ mod tests {
                     .into_any()
             }),
             widget("labeled radio button", vec![ENTER, space()], |worked| {
-                RadioButton::new_labeled(1, 0, "label")
+                RadioButton::new(1, 0)
+                    .label("label")
                     .on_change(move |_| worked.set(true))
                     .into_any()
             }),
             widget("toggle button", vec![ENTER, space()], |worked| {
                 ToggleButton::new(false)
-                    .on_event_stop(ToggleChanged::listener(), move |_, _| worked.set(true))
+                    .on_event_stop(ToggleButtonChanged::listener(), move |_, _| {
+                        worked.set(true)
+                    })
                     .into_any()
             }),
             widget("slider", vec![RIGHT], |worked| {
@@ -1411,19 +1406,11 @@ mod tests {
                     .into_any()
             }),
             widget("list", vec![DOWN], |worked| {
-                let list = List::new(["a", "b"]);
-                let selection = list.selection();
-                list.on_event_cont(listener::KeyUp, move |_, _| {
-                    worked.set(selection.get_untracked() == Some(1))
-                })
-                .into_any()
-            }),
-            widget("virtual list", vec![DOWN], |worked| {
-                let list = VirtualList::new(|| 0..3usize);
-                let selection = list.selection();
-                list.style(|s| s.flex_col().size(50.0, 50.0))
+                let selection = RwSignal::new(Some(0));
+                let list = RowList::new(["a", "b"], selection, |_| {});
+                list.class(RowListClass)
                     .on_event_cont(listener::KeyUp, move |_, _| {
-                        worked.set(selection.get_untracked() == Some(0))
+                        worked.set(selection.get_untracked() == Some(1))
                     })
                     .into_any()
             }),
@@ -1448,7 +1435,7 @@ mod tests {
             make: Box::new(move |worked| {
                 let view = Empty::new().style(|s| s.size(20.0, 20.0));
                 view.id().add_class(class);
-                view.action(move || worked.set(true)).into_any()
+                view.on_click(move |_| worked.set(true)).into_any()
             }),
             keys: vec![ENTER, space()],
         }));
@@ -1581,7 +1568,7 @@ mod tests {
                     .into_any()
             });
             let label = made.take().unwrap();
-            let size = harness.get_layout_rect(label).size();
+            let size = harness.layout_rect_in_parent(label).size();
             let y = size.height / 2.0;
             let copy = |harness: &mut HeadlessHarness| {
                 let ctrl = if cfg!(target_os = "macos") {

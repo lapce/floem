@@ -2250,7 +2250,7 @@ mod tests {
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
         harness.rebuild();
         harness.pointer_move(10.0, 10.0);
-        let child_element = child_id.get_element_id();
+        let child_element = child_id.element_id();
         assert_eq!(harness.element_id_at(10.0, 10.0), Some(child_element));
 
         let box_tree = child_id.box_tree();
@@ -2288,9 +2288,9 @@ mod tests {
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
         harness.rebuild();
-        assert_eq!(child_id.get_visual_origin(), Point::new(10.0, 10.0));
+        assert_eq!(child_id.visual_origin(), Point::new(10.0, 10.0));
 
-        let node = child_id.get_element_id().0;
+        let node = child_id.element_id().0;
         let box_tree = child_id.box_tree();
         let placed = box_tree
             .borrow_mut()
@@ -2303,7 +2303,7 @@ mod tests {
 
         harness.rebuild();
         assert_eq!(
-            child_id.get_visual_origin(),
+            child_id.visual_origin(),
             Point::new(50.0, 60.0),
             "the next frame applies the placement"
         );

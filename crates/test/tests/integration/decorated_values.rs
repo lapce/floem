@@ -19,9 +19,9 @@ fn styled(s: floem::style::Style) -> floem::style::Style {
 
 /// The text, font size and layout rect of `id`.
 fn shown(harness: &HeadlessHarness, id: ViewId) -> (String, f64, floem::kurbo::Rect) {
-    let name = View::debug_name(&**harness.get_view(id).borrow()).to_string();
-    let size = harness.get_computed_style(id).get(FontSize);
-    (name, size, harness.get_layout_rect(id))
+    let name = View::debug_name(&**harness.view(id).borrow()).to_string();
+    let size = harness.computed_style(id).get(FontSize);
+    (name, size, harness.layout_rect_in_parent(id))
 }
 
 /// The views `make` returns, a decorated value and `Label::new(value).style(styled)`, side by
@@ -79,22 +79,6 @@ fn a_decorated_string_or_number_shows_as_a_label_with_the_style() {
     assert_like_label("usize", || {
         (7usize.style(styled), Label::new(7usize).style(styled))
     });
-}
-
-#[test]
-#[serial]
-#[allow(deprecated)]
-fn a_lazy_view_converts_to_a_label_on_its_own_id() {
-    let root = TestRoot::new();
-    let lazy = floem::LazyView::new("lazy");
-    let id = lazy.id;
-    let label = lazy.into_view();
-    assert_eq!(label.id(), id, "the label has the lazy view's id");
-    let harness = HeadlessHarness::new_with_size(root, label, 100.0, 50.0);
-    assert!(
-        View::debug_name(&**harness.get_view(id).borrow()).contains("lazy"),
-        "it shows the text"
-    );
 }
 
 /// A stack whose scope provides `42`, and its id.

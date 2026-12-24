@@ -48,7 +48,7 @@ fn test_font_size_from_default_theme() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = id.get_layout().expect("Layout should exist");
+    let layout = id.layout().expect("Layout should exist");
 
     // If font_size from default theme (14.0) is accessible,
     // height should be 14.0 * 2.0 = 28.0
@@ -96,7 +96,7 @@ fn test_font_size_from_explicit_parent() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
 
     eprintln!(
         "Child layout with explicit parent font_size: width={}, height={}",
@@ -135,7 +135,7 @@ fn test_font_size_deeply_nested() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = grandchild_id.get_layout().expect("Layout should exist");
+    let layout = grandchild_id.layout().expect("Layout should exist");
 
     // Height should be 16.0 * 1.5 = 24.0
     assert!(
@@ -169,7 +169,7 @@ fn test_toggle_button_height_from_theme_font_size() {
     let mut harness = HeadlessHarness::new_with_size(root, toggle, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = toggle_id.get_layout().expect("Layout should exist");
+    let layout = toggle_id.layout().expect("Layout should exist");
 
     eprintln!(
         "Toggle button layout: width={}, height={}",
@@ -215,7 +215,7 @@ fn test_toggle_button_height_with_explicit_font_size() {
     let mut harness = HeadlessHarness::new_with_size(root, container, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = toggle_id.get_layout().expect("Layout should exist");
+    let layout = toggle_id.layout().expect("Layout should exist");
 
     eprintln!(
         "Toggle with explicit font_size: width={}, height={}",
@@ -259,7 +259,7 @@ fn test_toggle_button_in_grid() {
     let mut harness = HeadlessHarness::new_with_size(root, grid, 400.0, 200.0);
     harness.rebuild();
 
-    let layout = toggle_id.get_layout().expect("Layout should exist");
+    let layout = toggle_id.layout().expect("Layout should exist");
 
     eprintln!(
         "Toggle in grid: width={}, height={}, x={}, y={}",
@@ -302,7 +302,7 @@ fn test_toggle_button_in_grid_with_font_size() {
     let mut harness = HeadlessHarness::new_with_size(root, grid, 400.0, 200.0);
     harness.rebuild();
 
-    let layout = toggle_id.get_layout().expect("Layout should exist");
+    let layout = toggle_id.layout().expect("Layout should exist");
 
     eprintln!(
         "Toggle in grid (with font_size): width={}, height={}",
@@ -453,7 +453,7 @@ fn test_class_style_context_mappings_stripped() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
 
     eprintln!(
         "Child with class context mapping: width={}, height={}",
@@ -492,7 +492,7 @@ fn test_view_own_context_mappings_work() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 200.0, 200.0);
     harness.rebuild();
 
-    let layout = child_id.get_layout().expect("Layout should exist");
+    let layout = child_id.layout().expect("Layout should exist");
 
     eprintln!(
         "Child with own context mapping: width={}, height={}",

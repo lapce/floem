@@ -200,7 +200,10 @@ pub enum UpdateMessage {
     },
     WindowScale(f64),
     RequestPaint,
+    /// Lays the window out, and paints it whether anything moved or not.
     RequestLayout,
+    /// Lays the window out, and paints it if anything moved.
+    RequestQuietLayout,
     /// Request that the box tree be updated from the layout tree (full walk) and committed
     RequestBoxTreeUpdate,
     /// Request that a specific view's box tree node be updated and committed
@@ -311,6 +314,7 @@ impl UpdateMessage {
             | Self::WindowScale(_)
             | Self::RequestPaint
             | Self::RequestLayout
+            | Self::RequestQuietLayout
             | Self::RequestBoxTreeUpdate
             | Self::RequestBoxTreeCommit
             | Self::ToggleWindowMaximized
@@ -415,10 +419,10 @@ mod tests {
         let other = Empty::new().view_id();
         central();
         hold_window_requests(ViewId::new(), &[waiting]);
-        assert!(hold_if_waiting(UpdateMessage::Focus(waiting.get_element_id())).is_none());
+        assert!(hold_if_waiting(UpdateMessage::Focus(waiting.element_id())).is_none());
         assert!(hold_if_waiting(UpdateMessage::ClearFocus { on: Some(waiting) }).is_none());
         assert!(
-            hold_if_waiting(UpdateMessage::Focus(other.get_element_id())).is_some(),
+            hold_if_waiting(UpdateMessage::Focus(other.element_id())).is_some(),
             "a request on another view acts"
         );
         other.add_update_message(UpdateMessage::RequestPaint);
@@ -437,7 +441,7 @@ mod tests {
         let waiting = Empty::new().view_id();
         central();
         hold_window_requests(ViewId::new(), &[waiting]);
-        assert!(hold_if_waiting(UpdateMessage::Focus(waiting.get_element_id())).is_none());
+        assert!(hold_if_waiting(UpdateMessage::Focus(waiting.element_id())).is_none());
         release_window_requests(&[waiting]);
 
         assert!(hold_if_waiting(UpdateMessage::ClearFocus { on: Some(waiting) }).is_none());
@@ -456,12 +460,12 @@ mod tests {
         let waiting = Empty::new().view_id();
         central();
         hold_window_requests(ViewId::new(), &[waiting]);
-        assert!(hold_if_waiting(UpdateMessage::Focus(waiting.get_element_id())).is_none());
+        assert!(hold_if_waiting(UpdateMessage::Focus(waiting.element_id())).is_none());
         drop_window_requests(waiting);
         release_window_requests(&[waiting]);
         assert_eq!(central(), vec![]);
         assert!(
-            hold_if_waiting(UpdateMessage::Focus(waiting.get_element_id())).is_some(),
+            hold_if_waiting(UpdateMessage::Focus(waiting.element_id())).is_some(),
             "no longer held"
         );
     }
@@ -585,21 +589,6 @@ mod leaving_tests {
         ("children", |n, child| {
             Stack::new().children(move || child(n.get())).into_any()
         }),
-        ("derived_child", |n, child| {
-            Stack::new()
-                .derived_child(move || child(n.get()))
-                .into_any()
-        }),
-        ("derived_children", |n, child| {
-            Stack::new()
-                .derived_children(move || vec![child(n.get())])
-                .into_any()
-        }),
-        ("stateful_child", |n, child| {
-            Stack::new()
-                .stateful_child(move || n.get(), move |n| child(n))
-                .into_any()
-        }),
         ("stateful_children", |n, child| {
             Stack::new()
                 .stateful_children(move || n.get(), move |n| vec![child(n)])
@@ -643,7 +632,7 @@ mod leaving_tests {
     /// action for each of `ids`, whose parent is `parent`. The first has the focus.
     fn tell(parent: ViewId, ids: [ViewId; 2]) {
         for id in ids {
-            let target = id.get_element_id();
+            let target = id.element_id();
             id.route_event(Event::new_custom(Told), RouteKind::target(target));
             id.route_event(
                 Event::new_custom(Told),
@@ -667,7 +656,7 @@ mod leaving_tests {
                 phases: Phases::STANDARD,
             },
             RouteKind::Subtree {
-                target: parent.get_element_id(),
+                target: parent.element_id(),
                 respect_propagation: false,
             },
             RouteKind::Broadcast {
@@ -746,15 +735,8 @@ mod leaving_tests {
     #[test]
     fn children_a_leaving_view_has_yet_to_build_are_never_built() {
         type Give = fn(Stack, Rc<dyn Fn() -> AnyView>) -> Stack;
-        let ways: [(&str, Give); 6] = [
+        let ways: [(&str, Give); 3] = [
             ("children", |s, child| s.children(move || child())),
-            ("derived_child", |s, child| s.derived_child(move || child())),
-            ("derived_children", |s, child| {
-                s.derived_children(move || vec![child()])
-            }),
-            ("stateful_child", |s, child| {
-                s.stateful_child(|| (), move |()| child())
-            }),
             ("stateful_children", |s, child| {
                 s.stateful_children(|| (), move |()| vec![child()])
             }),
@@ -803,7 +785,7 @@ mod leaving_tests {
                 let clicked = clicked.clone();
                 child(n, &l, &b)
                     .animation(|a| a.run_on_remove(true).duration(100.millis()))
-                    .action(move || clicked.borrow_mut().push(n))
+                    .on_click(move |_| clicked.borrow_mut().push(n))
             },
         );
         let id = view.view_id();
@@ -857,7 +839,7 @@ mod leaving_tests {
             let setter = Setter(ViewId::new(), n);
             let first = setter.0;
             let view = Stack::new()
-                .child(setter)
+                .children(setter)
                 .stateful_children(move || n.get(), move |n| child(n, &l, &b));
             let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
             harness.settle().unwrap();
@@ -887,7 +869,7 @@ mod leaving_tests {
         let tell = || {
             let target = built.borrow()[0][0];
             let route = RouteKind::Directed {
-                target: target.get_element_id(),
+                target: target.element_id(),
                 phases: Phases::STANDARD,
             };
             target.route_event(Event::new_custom(Told), route);
@@ -938,7 +920,7 @@ mod leaving_tests {
         child.route_event(
             Event::new_custom(Told),
             RouteKind::Directed {
-                target: id.get_element_id(),
+                target: id.element_id(),
                 phases: Phases::TARGET,
             },
         );

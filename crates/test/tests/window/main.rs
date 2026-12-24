@@ -25,7 +25,17 @@
 //!   grants, the work done at start-up, font metrics.
 //! - Say so if only one backend can run it ([`Test::only_in`]). The other reports it as ignored.
 
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+#[path = "../../../../src/platform/display_calls.rs"]
+mod display_calls;
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+#[path = "../../../../src/platform/display_link.rs"]
+mod display_link;
 mod driver;
+#[cfg(target_os = "windows")]
+mod held;
 mod runner;
 mod tests;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -46,6 +56,8 @@ pub struct Test {
     config: fn(AppConfig) -> AppConfig,
     /// The one backend that can run it, if only one can.
     only_in: Option<Backend>,
+    /// Whether it opens a real window whichever backend is asked for.
+    in_a_window: bool,
     /// Whether it needs a build that raises diagnostics.
     needs_diagnostics: bool,
     /// Whether it needs a GPU.
@@ -86,6 +98,7 @@ impl Test {
             run,
             config: |config| config,
             only_in: None,
+            in_a_window: false,
             needs_diagnostics: false,
             needs_gpu: false,
             env: &[],
@@ -103,6 +116,22 @@ impl Test {
     pub const fn only_in(mut self, backend: Backend) -> Test {
         self.only_in = Some(backend);
         self
+    }
+
+    /// Opens a real window even where the backend asked for is the headless one, as in CI.
+    #[cfg(target_os = "windows")]
+    pub const fn in_a_window(mut self) -> Test {
+        self.in_a_window = true;
+        self
+    }
+
+    /// The backend it runs in where `asked` is asked for.
+    fn backend(&self, asked: Backend) -> Backend {
+        if self.in_a_window {
+            Backend::Window
+        } else {
+            asked
+        }
     }
 
     pub const fn needs_diagnostics(mut self) -> Test {
@@ -134,7 +163,10 @@ impl Test {
 
     /// Why `backend` leaves this test out, if it does.
     fn ignored_in(&self, backend: Backend) -> Option<&'static str> {
-        if self.only_in.is_some_and(|only| only != backend) {
+        if self
+            .only_in
+            .is_some_and(|only| only != self.backend(backend))
+        {
             Some("runs only in the other backend")
         } else if self.needs_diagnostics && !cfg!(debug_assertions) {
             Some("release builds raise no diagnostics")

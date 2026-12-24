@@ -50,7 +50,7 @@ pub fn tab_view() -> impl IntoView {
                 move || tabs.get(),
                 |tab| tab.idx,
                 move |tab| {
-                    tab_side_item(tab.clone(), active_tab).action(move || {
+                    tab_side_item(tab.clone(), active_tab).on_click(move |_| {
                         active_tab.update(|a| {
                             *a = Some(tab.idx);
                         });
@@ -59,7 +59,7 @@ pub fn tab_view() -> impl IntoView {
             )
             .style(|s| s.flex_col().width_full().row_gap(5.)),
     )
-    .action(move || {
+    .on_click(move |_| {
         if active_tab.with_untracked(|act| act.is_some()) {
             active_tab.set(None)
         }
@@ -88,12 +88,12 @@ pub fn tab_view() -> impl IntoView {
                 .children((
                     Stack::horizontal()
                         .children((
-                            Button::new().children("add tab").action(move || {
+                            Button::new().children("add tab").on_click(move |_| {
                                 tab_action.update(|a| {
                                     *a = Action::Add;
                                 })
                             }),
-                            Button::new().children("remove tab").action(move || {
+                            Button::new().children("remove tab").on_click(move |_| {
                                 tab_action.update(|a| {
                                     *a = Action::Remove;
                                 })

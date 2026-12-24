@@ -57,7 +57,7 @@ fn img_from_path_lays_out_at_the_size_of_the_image_in_the_file() {
     harness.rebuild();
     std::fs::remove_file(&path).unwrap();
 
-    let rect = img_id.get_content_rect_local();
+    let rect = img_id.local_content_rect();
     assert_eq!((rect.width(), rect.height()), (6.0, 4.0));
 }
 
@@ -83,7 +83,7 @@ fn img_size_before_and_after(
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
     let size = || {
-        let rect = img_id.get_content_rect_local();
+        let rect = img_id.local_content_rect();
         (rect.width(), rect.height())
     };
     let before = size();
@@ -135,14 +135,12 @@ fn img_from_path_with_a_closure_takes_the_new_image_s_size_when_its_source_chang
 
 #[test]
 #[allow(deprecated)]
-fn value_container_new_holds_its_child_and_reports_source_changes_to_on_update() {
-    use floem::views::ValueContainer;
-
+fn value_container_holds_its_child_and_reports_source_changes_to_on_update() {
     let root = TestRoot::new();
     let source = RwSignal::new(1);
     let reported = Rc::new(RefCell::new(Vec::new()));
     let sink = reported.clone();
-    let container = ValueContainer::new(sized(30.0, 20.0), move || source.get())
+    let container = value_container(sized(30.0, 20.0), move || source.get())
         .on_update(move |v| sink.borrow_mut().push(v));
     let container_id = container.view_id();
     let view = Stack::new()
@@ -151,7 +149,7 @@ fn value_container_new_holds_its_child_and_reports_source_changes_to_on_update()
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 
     assert_eq!(container_id.children().len(), 1);
-    let rect = harness.get_layout_rect(container_id);
+    let rect = harness.layout_rect_in_parent(container_id);
     assert_eq!((rect.width(), rect.height()), (30.0, 20.0));
 
     source.set(2);
@@ -172,7 +170,7 @@ fn tooltip_new_holds_its_child_and_has_the_container_class() {
     let harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
 
     assert_eq!(tooltip_id.children().len(), 1);
-    let rect = harness.get_layout_rect(tooltip_id);
+    let rect = harness.layout_rect_in_parent(tooltip_id);
     assert_eq!((rect.width(), rect.height()), (60.0, 60.0));
 }
 

@@ -1,8 +1,9 @@
 use floem::peniko::Brush;
 use floem::prelude::*;
 use floem::style::{Background, NthChild};
-use floem::views::List;
+use floem::views::dropdown::Dropdown;
 use floem_test::prelude::*;
+use std::{cell::RefCell, rc::Rc};
 
 #[test]
 fn test_first_child_selector_applies() {
@@ -29,9 +30,9 @@ fn test_first_child_selector_applies() {
     let view = Stack::new().children((child1, child2, child3));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 30.0);
 
-    let s1 = harness.get_computed_style(id1);
-    let s2 = harness.get_computed_style(id2);
-    let s3 = harness.get_computed_style(id3);
+    let s1 = harness.computed_style(id1);
+    let s2 = harness.computed_style(id2);
+    let s3 = harness.computed_style(id3);
     assert!(matches!(s1.get(Background), Some(Brush::Solid(c)) if c == palette::css::RED));
     assert!(matches!(s2.get(Background), Some(Brush::Solid(c)) if c == palette::css::GRAY));
     assert!(matches!(s3.get(Background), Some(Brush::Solid(c)) if c == palette::css::GRAY));
@@ -62,9 +63,9 @@ fn test_last_child_selector_applies() {
     let view = Stack::new().children((child1, child2, child3));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 30.0);
 
-    let s1 = harness.get_computed_style(id1);
-    let s2 = harness.get_computed_style(id2);
-    let s3 = harness.get_computed_style(id3);
+    let s1 = harness.computed_style(id1);
+    let s2 = harness.computed_style(id2);
+    let s3 = harness.computed_style(id3);
     assert!(matches!(s1.get(Background), Some(Brush::Solid(c)) if c == palette::css::GRAY));
     assert!(matches!(s2.get(Background), Some(Brush::Solid(c)) if c == palette::css::GRAY));
     assert!(matches!(s3.get(Background), Some(Brush::Solid(c)) if c == palette::css::BLUE));
@@ -95,46 +96,43 @@ fn test_nth_child_selector_applies() {
     let view = Stack::new().children((child1, child2, child3));
     let harness = HeadlessHarness::new_with_size(root, view, 100.0, 30.0);
 
-    let s1 = harness.get_computed_style(id1);
-    let s2 = harness.get_computed_style(id2);
-    let s3 = harness.get_computed_style(id3);
+    let s1 = harness.computed_style(id1);
+    let s2 = harness.computed_style(id2);
+    let s3 = harness.computed_style(id3);
     assert!(matches!(s1.get(Background), Some(Brush::Solid(c)) if c == palette::css::GREEN));
     assert!(matches!(s2.get(Background), Some(Brush::Solid(c)) if c == palette::css::GRAY));
     assert!(matches!(s3.get(Background), Some(Brush::Solid(c)) if c == palette::css::GREEN));
 }
 
 #[test]
-fn test_even_selector_applies_in_list_items() {
+fn test_even_selector_applies_in_dropdown_items() {
     let root = TestRoot::new();
-    let list_view = List::new((0..4).map(|_| {
-        Empty::new().style(|s| {
-            s.size(20.0, 20.0)
-                .background(palette::css::GRAY)
-                .even(|s| s.background(palette::css::GREEN))
-        })
-    }));
-    let list_id = list_view.view_id();
+    let rows = Rc::new(RefCell::new(Vec::new()));
+    let made = rows.clone();
+    let view = Dropdown::custom(
+        0,
+        |item: i32| Label::new(item).into_any(),
+        0..4,
+        move |_| {
+            let row = Empty::new().style(|s| {
+                s.size(20.0, 20.0)
+                    .background(palette::css::GRAY)
+                    .even(|s| s.background(palette::css::GREEN))
+            });
+            made.borrow_mut().push(row.view_id());
+            row.into_any()
+        },
+    )
+    .show_list(|| true);
+    let mut harness = HeadlessHarness::new_with_size(root, view, 120.0, 120.0);
+    harness.rebuild();
+    let row_ids = rows.take();
+    assert_eq!(row_ids.len(), 4);
 
-    let harness = HeadlessHarness::new_with_size(root, list_view, 120.0, 120.0);
-
-    let item_ids = list_id.children();
-    assert_eq!(item_ids.len(), 4);
-
-    // list() wraps each item: List -> Item wrapper -> user view (ListItemClass).
-    let row_ids: Vec<_> = item_ids
-        .iter()
-        .map(|item_id| item_id.children()[0])
-        .collect();
-    let parent_ids: Vec<_> = row_ids
-        .iter()
-        .map(|row_id| row_id.parent().expect("row should have Item parent"))
-        .collect();
-    assert_eq!(parent_ids, item_ids);
-
-    let s1 = harness.get_computed_style(row_ids[0]);
-    let s2 = harness.get_computed_style(row_ids[1]);
-    let s3 = harness.get_computed_style(row_ids[2]);
-    let s4 = harness.get_computed_style(row_ids[3]);
+    let s1 = harness.computed_style(row_ids[0]);
+    let s2 = harness.computed_style(row_ids[1]);
+    let s3 = harness.computed_style(row_ids[2]);
+    let s4 = harness.computed_style(row_ids[3]);
 
     assert!(!matches!(s1.get(Background), Some(Brush::Solid(c)) if c == palette::css::GREEN));
     assert!(matches!(s2.get(Background), Some(Brush::Solid(c)) if c == palette::css::GREEN));

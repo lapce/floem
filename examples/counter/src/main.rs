@@ -22,11 +22,11 @@ fn app_view() -> impl IntoView {
                                         .background(palette::css::DARK_GREEN)
                                 })
                         })
-                        .action(move || {
+                        .on_click(move |_| {
                             counter.update(|value| *value += 1);
                         }),
                     "Decrement"
-                        .action(move || {
+                        .on_click(move |_| {
                             counter.update(|value| *value -= 1);
                         })
                         .style(|s| {
@@ -43,7 +43,7 @@ fn app_view() -> impl IntoView {
                                 })
                         }),
                     "Reset to 0"
-                        .action(move || {
+                        .on_click(move |_| {
                             println!("Reset counter pressed"); // will not fire if button is disabled
                             counter.update(|value| *value = 0);
                         })

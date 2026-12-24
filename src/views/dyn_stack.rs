@@ -81,6 +81,7 @@ where
 /// );
 /// ```
 ///
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `Stack::new().keyed_children(..)`")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn dyn_stack<IF, I, T, KF, K, VF, V>(each_fn: IF, key_fn: KF, view_fn: VF) -> DynStack<T>
@@ -156,6 +157,7 @@ impl<T> View for DynStack<T> {
 }
 
 #[derive(Debug)]
+#[doc(hidden)]
 pub struct Diff<V> {
     pub(crate) removed: SmallVec<[DiffOpRemove; 8]>,
     pub(crate) moved: SmallVec<[DiffOpMove; 8]>,
@@ -181,19 +183,19 @@ impl<V> Diff<V> {
 }
 
 #[derive(Debug)]
-pub struct DiffOpMove {
+pub(crate) struct DiffOpMove {
     pub(crate) from: usize,
     pub(crate) to: usize,
 }
 
 #[derive(Debug)]
-pub struct DiffOpAdd<V> {
+pub(crate) struct DiffOpAdd<V> {
     pub(crate) at: usize,
     pub(crate) view: Option<V>,
 }
 
 #[derive(Debug)]
-pub struct DiffOpRemove {
+pub(crate) struct DiffOpRemove {
     pub(crate) at: usize,
 }
 
@@ -376,8 +378,8 @@ mod tests {
     use super::dyn_stack;
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::style::{Background, FontSize, NthChild, Style, TextColor};
-    use crate::view::{View, ViewId};
-    use crate::views::{Decorators, Empty};
+    use crate::view::{ParentView, View, ViewId};
+    use crate::views::{Decorators, Empty, Stack};
     use crate::{HasViewId, IntoView, style_class};
 
     style_class!(Item);
@@ -440,7 +442,7 @@ mod tests {
         step: &str,
     ) {
         for (i, item) in items.iter().enumerate() {
-            let style = harness.get_computed_style(ids[item]);
+            let style = harness.computed_style(ids[item]);
             let first = i == 0;
             let last = i + 1 == items.len();
             let even = (i + 1) % 2 == 0;
@@ -499,6 +501,59 @@ mod tests {
     #[test]
     fn structural_rules_under_an_active_selector_follow_list_changes() {
         run_steps(false, true);
+    }
+
+    /// Replaces a list's row twice before the next update, so that the second row goes before
+    /// its children are attached, and compares the children built with those cleaned up.
+    fn replace_a_row_twice(row: impl Fn(Rc<dyn Fn() -> Empty>) -> Stack + 'static) {
+        let root = TestRoot::new();
+        let items = RwSignal::new(vec![1]);
+        let (built, cleaned) = (Rc::new(RefCell::new(vec![])), Rc::new(RefCell::new(vec![])));
+        let (b, c) = (built.clone(), cleaned.clone());
+        let view = dyn_stack(
+            move || items.get(),
+            |item| *item,
+            move |item| {
+                let (b, c) = (b.clone(), c.clone());
+                row(Rc::new(move || {
+                    let c = c.clone();
+                    let child = Empty::new().on_cleanup(move || c.borrow_mut().push(item));
+                    b.borrow_mut().push((item, child.view_id()));
+                    child
+                }))
+            },
+        )
+        .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        items.set(vec![2]);
+        items.set(vec![3]);
+        harness.rebuild();
+        let (left, there): (Vec<_>, Vec<_>) =
+            built.borrow().iter().partition(|(item, _)| *item != 3);
+        let left_items: Vec<_> = left.iter().map(|(item, _)| *item).collect();
+        assert_eq!(*cleaned.borrow(), left_items);
+        assert!(
+            left.iter().all(|(_, id)| !id.is_valid()),
+            "views stay stored"
+        );
+        assert!(there.len() == 1 && there[0].1.is_valid());
+        let leaving = crate::view::VIEW_STORAGE.with_borrow(|s| s.leaving.len());
+        assert_eq!(leaving, 0, "removed views are still leaving");
+    }
+
+    #[test]
+    fn a_row_replaced_before_its_children_are_attached_is_cleaned_up() {
+        replace_a_row_twice(|child| Stack::new().children(child()));
+        replace_a_row_twice(|child| Stack::new().children(Stack::new().children(child())));
+    }
+
+    #[test]
+    fn a_row_replaced_before_its_reactive_children_are_built_leaves_none() {
+        replace_a_row_twice(|child| Stack::new().children(move || child()));
+        replace_a_row_twice(|child| Stack::new().stateful_children(|| (), move |_| [child()]));
+        replace_a_row_twice(|child| {
+            Stack::new().keyed_children(|| [0], |key| *key, move |_| child())
+        });
     }
 
     /// A view that counts its style passes.
@@ -581,7 +636,7 @@ mod tests {
 
     fn is_red(harness: &HeadlessHarness, id: ViewId) -> bool {
         matches!(
-            harness.get_computed_style(id).get(Background),
+            harness.computed_style(id).get(Background),
             Some(Brush::Solid(c)) if c == palette::css::RED
         )
     }
@@ -648,10 +703,7 @@ mod tests {
     }
 
     fn rects(ids: &HashMap<u32, ViewId>, items: &[u32]) -> Vec<peniko::kurbo::Rect> {
-        items
-            .iter()
-            .map(|item| ids[item].get_visual_rect())
-            .collect()
+        items.iter().map(|item| ids[item].visual_rect()).collect()
     }
 
     #[test]
@@ -677,7 +729,7 @@ mod tests {
         let (mut harness, stack, ids) = column(items);
         let built = rects(&ids.borrow(), &all);
         let rows: Vec<ViewId> = all.iter().map(|item| ids.borrow()[item]).collect();
-        let row_elements: Vec<_> = rows.iter().map(|row| row.get_element_id()).collect();
+        let row_elements: Vec<_> = rows.iter().map(|row| row.element_id()).collect();
         let taffy = stack.taffy();
         let nodes_built = taffy.borrow().total_node_count();
 
@@ -718,7 +770,7 @@ mod tests {
         let items = RwSignal::new((0..20).collect::<Vec<u32>>());
         let (mut harness, stack, ids) = column(items);
         let old_elements: Vec<_> = (0..20)
-            .map(|item| ids.borrow()[&item].get_element_id())
+            .map(|item| ids.borrow()[&item].element_id())
             .collect();
         let taffy = stack.taffy();
         let nodes_built = taffy.borrow().total_node_count();
@@ -738,9 +790,9 @@ mod tests {
             "the stack's layout children are the new rows, in order"
         );
         let box_tree = stack.box_tree();
-        let new_elements: Vec<_> = new_rows.iter().map(|row| row.get_element_id().0).collect();
+        let new_elements: Vec<_> = new_rows.iter().map(|row| row.element_id().0).collect();
         assert_eq!(
-            box_tree.borrow().child_nodes(stack.get_element_id().0),
+            box_tree.borrow().child_nodes(stack.element_id().0),
             new_elements,
             "the stack's box children are the new rows, in order"
         );

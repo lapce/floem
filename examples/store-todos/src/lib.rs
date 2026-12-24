@@ -96,14 +96,16 @@ pub fn app_view(app: Store<App>) -> impl IntoView {
             TextInput::new(draft)
                 .accessible_label("New todo")
                 .style(|s| s.width(200)),
-            Button::new().children("Add").action(move || {
+            Button::new().children("Add").on_click(move |_| {
                 let title = draft.get_untracked();
                 if !title.is_empty() {
                     add(app, title);
                     draft.set(String::new());
                 }
             }),
-            Button::new().children("Reload").action(move || reload(app)),
+            Button::new()
+                .children("Reload")
+                .on_click(move |_| reload(app)),
         ))
         .style(|s| s.column_gap(6));
 
@@ -111,7 +113,7 @@ pub fn app_view(app: Store<App>) -> impl IntoView {
     let filter_button = move |label: &'static str, value: Filter| {
         Button::new()
             .children(label)
-            .action(move || filter.set(value))
+            .on_click(move |_| filter.set(value))
             .style(move |s| s.apply_if(filter.get() == value, |s| s.font_bold()))
     };
     let filters = Stack::new()
@@ -165,7 +167,7 @@ fn row(app: Store<App>, id: u32) -> impl IntoView {
         ))
         .accessible_role(floem::accesskit::Role::ListItem)
         .accessible_label(format!("todo {id}"))
-        .action(move || selected.set(Some(id)))
+        .on_click(move |_| selected.set(Some(id)))
         .style(move |s| {
             let is_selected = selected.get() == Some(id);
             let done = todo.done().get();
@@ -197,10 +199,10 @@ fn detail(app: Store<App>) -> impl IntoView {
                             .children((
                                 Button::new()
                                     .children("Rename")
-                                    .action(move || todo.title().set(draft.get_untracked())),
+                                    .on_click(move |_| todo.title().set(draft.get_untracked())),
                                 Button::new()
                                     .children("Delete")
-                                    .action(move || delete_selected(app)),
+                                    .on_click(move |_| delete_selected(app)),
                             ))
                             .style(|s| s.column_gap(6)),
                     ))

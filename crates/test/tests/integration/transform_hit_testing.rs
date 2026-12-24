@@ -110,7 +110,7 @@ fn test_scale_down_still_clickable_in_original_area() {
     // 100x100 view scaled to 50%
     let view = Empty::new()
         .style(|s| s.size(100.0, 100.0).scale(Pct(50.0)))
-        .action(move || {
+        .on_click(move |_| {
             clicked_clone.set(true);
         });
 
@@ -328,7 +328,7 @@ fn test_scaled_view_receives_correct_local_coordinates() {
 
     let view = Empty::new()
         .style(|s| s.size(100.0, 100.0).scale(Pct(200.0)))
-        .on_event_stop(floem::event::listener::Click, move |cx, _| {
+        .on_click(move |cx| {
             let pointer_up = cx.triggered_by.unwrap();
             let pointer_up_point = pointer_up.clone().transform(cx.world_transform).point();
             received_point_clone.set(pointer_up_point);
@@ -360,14 +360,13 @@ fn test_nested_transformed_view_receives_correct_local_coordinates() {
     let received_point = Rc::new(Cell::new(Option::<Point>::None));
     let received_point_clone = received_point.clone();
 
-    let inner = Empty::new().style(|s| s.size(40.0, 40.0)).on_event_stop(
-        floem::event::listener::Click,
-        move |cx, _| {
+    let inner = Empty::new()
+        .style(|s| s.size(40.0, 40.0))
+        .on_click(move |cx| {
             let pointer_up = cx.triggered_by.unwrap();
             let pointer_up_point = pointer_up.clone().transform(cx.world_transform).point();
             received_point_clone.set(pointer_up_point);
-        },
-    );
+        });
 
     // Nest with padding: outer padding 30, middle padding 20, inner padding 10
     // Inner view starts at (60, 60) in window coords

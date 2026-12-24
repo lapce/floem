@@ -49,8 +49,8 @@
 //!
 use std::sync::Arc;
 
-use floem_renderer::Img;
 use floem_renderer::gpu_resources::GpuResources;
+use floem_renderer::{FinishedFrame, Img};
 #[cfg(feature = "skia")]
 use floem_skia_renderer::SkiaRenderer as ActiveRenderer;
 use floem_tiny_skia_renderer::TinySkiaRenderer;
@@ -477,11 +477,11 @@ impl floem_renderer::Renderer for Renderer {
         }
     }
 
-    fn finish(&mut self) -> Option<peniko::ImageBrush> {
+    fn finish(&mut self, pre_present: impl FnOnce()) -> FinishedFrame {
         match self {
-            Renderer::Active(r) => r.finish(),
-            Renderer::TinySkia(r) => r.finish(),
-            Renderer::Uninitialized { .. } | Renderer::Recording(_) => None,
+            Renderer::Active(r) => r.finish(pre_present),
+            Renderer::TinySkia(r) => r.finish(pre_present),
+            Renderer::Uninitialized { .. } | Renderer::Recording(_) => FinishedFrame::Dropped,
         }
     }
 }

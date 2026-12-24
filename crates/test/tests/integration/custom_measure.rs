@@ -6,7 +6,7 @@ use std::{cell::RefCell, rc::Rc};
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::taffy;
 use floem::view::{
-    BaselineFn, FinalizeFn, LayoutNodeCx, LayoutTree, MeasureCx, MeasureFn, View, ViewId,
+    BaselineFn, FinalizeFn, LayoutNodeCx, LayoutTree, MeasureFn, MeasureFnCx, View, ViewId,
 };
 use floem::views::{Decorators, Empty, Stack};
 use floem::{HasViewId, IntoView};
@@ -35,7 +35,7 @@ impl Measured {
                   available: taffy::Size<taffy::AvailableSpace>,
                   node,
                   _style: &taffy::Style,
-                  cx: &mut MeasureCx| {
+                  cx: &mut MeasureFnCx| {
                 cx.needs_finalization(node);
                 let mut seen = measure_seen.borrow_mut();
                 let input = cx.leaf_input();
@@ -99,7 +99,7 @@ fn laid_out_size<V: View + 'static>(build: impl FnOnce() -> V) -> (f64, f64) {
         .style(|s| s.items_start().size(300.0, 300.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
-    let rect = harness.get_layout_rect(id);
+    let rect = harness.layout_rect_in_parent(id);
     (rect.width(), rect.height())
 }
 
@@ -180,8 +180,8 @@ fn the_baseline_function_puts_the_view_on_a_baseline_row_s_line() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
     let ys = (
-        harness.get_layout_rect(measured_id).y0,
-        harness.get_layout_rect(block_id).y0,
+        harness.layout_rect_in_parent(measured_id).y0,
+        harness.layout_rect_in_parent(block_id).y0,
     );
     assert_eq!(
         ys,

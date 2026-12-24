@@ -38,8 +38,8 @@ fn test_visual_rect_origin_at_window_origin() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.rebuild();
 
-    let window_origin = inner_id.get_visual_origin();
-    let visual_rect = inner_id.get_visual_rect();
+    let window_origin = inner_id.visual_origin();
+    let visual_rect = inner_id.visual_rect();
 
     assert!(
         (visual_rect.x0 - window_origin.x).abs() < 0.1,
@@ -69,8 +69,8 @@ fn test_visual_rect_includes_children() {
     let mut harness = HeadlessHarness::new_with_size(root, parent, 200.0, 200.0);
     harness.rebuild();
 
-    let parent_rect = parent_id.get_visual_rect();
-    let child_rect = child_id.get_visual_rect();
+    let parent_rect = parent_id.visual_rect();
+    let child_rect = child_id.visual_rect();
 
     // Parent's rect should contain child's rect
     assert!(
@@ -102,7 +102,7 @@ fn test_visual_rect_size_matches_view_size() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.rebuild();
 
-    let visual_rect = id.get_visual_rect();
+    let visual_rect = id.visual_rect();
 
     assert!(
         (visual_rect.width() - 75.0).abs() < 0.1,
@@ -140,7 +140,7 @@ fn test_deeply_nested_positions_accumulate() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let window_origin = deep_id.get_visual_origin();
+    let window_origin = deep_id.visual_origin();
     let expected = 10.0 + 25.0 + 15.0; // Total padding
 
     assert!(
@@ -176,8 +176,8 @@ fn test_sibling_positions_independent() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.rebuild();
 
-    let pos1 = child1_id.get_visual_origin();
-    let pos2 = child2_id.get_visual_origin();
+    let pos1 = child1_id.visual_origin();
+    let pos2 = child2_id.visual_origin();
 
     // child1 should be at y=0
     assert!(
@@ -210,5 +210,5 @@ fn test_transform_is_identity_without_css_transforms() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.rebuild();
 
-    assert!(id.get_visual_rect() == floem::kurbo::Rect::from_origin_size(Point::ZERO, size));
+    assert!(id.visual_rect() == floem::kurbo::Rect::from_origin_size(Point::ZERO, size));
 }

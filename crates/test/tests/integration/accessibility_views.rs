@@ -1,12 +1,15 @@
 //! What floem's built-in views report in the semantics tree, and the actions they take.
 
+use std::time::Duration;
+
+use floem::event::{ScrollDelta, ScrollPhase, ScrollSource};
 use floem::text::{Attrs, AttrsList};
 use floem::unit::Pct;
 use floem::views::dropdown::Dropdown;
 use floem::views::slider::{Slider, SliderChanged, SliderState};
 use floem::views::{
-    Button, Checkbox, Img, Label, List, RadioButton, RichText, Svg, TextEditor, TextInput,
-    ToggleButton, VirtualList, VirtualStack,
+    Button, Checkbox, Img, Label, RadioButton, RichText, Svg, TextEditor, TextInput, ToggleButton,
+    VirtualStack,
 };
 use floem_test::accesskit::{
     Action, ActionData, ActionRequest, Point, Role, ScrollUnit, Toggled, TreeId,
@@ -135,8 +138,8 @@ fn every_checkbox_constructor_reports_its_checked_state() {
     let view = Stack::new().children((
         Checkbox::new(|| true),
         Checkbox::new_rw(rw),
-        Checkbox::labeled(|| false, || "Closure"),
-        Checkbox::labeled_rw(labeled_rw, || "Signal"),
+        Checkbox::new(|| false).label(|| "Closure"),
+        Checkbox::new_rw(labeled_rw).label(|| "Signal"),
     ));
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
 
@@ -161,7 +164,7 @@ fn a_checkbox_node_is_the_one_that_takes_focus() {
     let root = TestRoot::new();
     let view = Stack::new().children((
         Checkbox::new_rw(RwSignal::new(false)),
-        Checkbox::labeled_rw(RwSignal::new(false), || "Wrap"),
+        Checkbox::new_rw(RwSignal::new(false)).label(|| "Wrap"),
     ));
     let harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
 
@@ -185,7 +188,7 @@ fn click_on_a_checkbox_toggles_it() {
     let checked = RwSignal::new(false);
     let mut harness = HeadlessHarness::new_with_size(
         root,
-        Checkbox::labeled_rw(checked, || "Wrap"),
+        Checkbox::new_rw(checked).label(|| "Wrap"),
         400.0,
         400.0,
     );
@@ -210,16 +213,16 @@ fn an_apps_label_on_an_unlabelled_checkbox_names_it_and_changes_nothing_else() {
 
 #[test]
 #[serial]
-fn every_radio_button_constructor_reports_whether_it_is_selected() {
+fn a_radio_button_reports_whether_it_is_selected() {
     let root = TestRoot::new();
     let rw = RwSignal::new(2);
     let view = Stack::new().children((
         RadioButton::new(1, || 1),
-        RadioButton::new_get(1, rw),
+        RadioButton::new(1, move || rw.get()),
         RadioButton::new_rw(2, rw),
-        RadioButton::new_labeled(1, || 2, || "Closure"),
-        RadioButton::new_labeled_get(2, rw, || "Get"),
-        RadioButton::new_labeled_rw(3, rw, || "Signal"),
+        RadioButton::new(1, || 2).label(|| "Closure"),
+        RadioButton::new(2, move || rw.get()).label(|| "Get"),
+        RadioButton::new_rw(3, rw).label(|| "Signal"),
     ));
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
 
@@ -257,8 +260,8 @@ fn a_labelled_radio_button_is_named_by_its_label_and_click_selects_it() {
     let root = TestRoot::new();
     let value = RwSignal::new(1);
     let view = Stack::new().children((
-        RadioButton::new_labeled_rw(1, value, || "One"),
-        RadioButton::new_labeled_rw(2, value, || "Two"),
+        RadioButton::new_rw(1, value).label(|| "One"),
+        RadioButton::new_rw(2, value).label(|| "Two"),
     ));
     let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
 
@@ -686,92 +689,6 @@ fn click_toggles_a_dropdown_and_a_row_click_picks_its_item() {
     );
 }
 
-fn selected_rows(harness: &HeadlessHarness) -> Vec<Option<bool>> {
-    let tree = harness.accessibility_tree();
-    tree.get_all_by_role(Role::ListBoxOption)
-        .map(|n| n.data().is_selected())
-        .collect()
-}
-
-#[test]
-#[serial]
-fn a_list_is_a_list_box_whose_rows_report_and_take_selection() {
-    let root = TestRoot::new();
-    let view = List::new(["x", "y", "z"].map(Label::new)).style(|s| s.width(100.0));
-    let selection = view.selection();
-    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
-
-    let tree = harness.accessibility_tree();
-    tree.get_by_role(Role::ListBox);
-    drop(tree);
-    assert_eq!(
-        selected_rows(&harness),
-        vec![Some(true), Some(false), Some(false)]
-    );
-
-    selection.set(Some(1));
-    harness.rebuild();
-    assert_eq!(
-        selected_rows(&harness),
-        vec![Some(false), Some(true), Some(false)]
-    );
-
-    let third = harness
-        .accessibility_tree()
-        .get_all_by_role(Role::ListBoxOption)
-        .nth(2)
-        .unwrap()
-        .locate()
-        .0;
-    assert!(harness.perform_action(ActionRequest {
-        action: Action::Click,
-        target_tree: TreeId::ROOT,
-        target_node: third,
-        data: None,
-    }));
-    assert_eq!(selection.get_untracked(), Some(2));
-    assert_eq!(
-        selected_rows(&harness),
-        vec![Some(false), Some(false), Some(true)]
-    );
-}
-
-#[test]
-#[serial]
-fn a_virtual_list_is_a_list_box_whose_rows_report_and_take_selection() {
-    let root = TestRoot::new();
-    let view = VirtualList::with_view(
-        || 0..4usize,
-        |i: usize| Label::new(i).style(|s| s.height(20.0)),
-    );
-    let selection = view.selection();
-    let view = Scroll::new(view.style(|s| s.flex_col())).style(|s| s.size(100.0, 200.0));
-    let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
-    harness.rebuild();
-
-    harness.accessibility_tree().get_by_role(Role::ListBox);
-    assert_eq!(selected_rows(&harness), vec![Some(false); 4]);
-
-    let second = harness
-        .accessibility_tree()
-        .get_all_by_role(Role::ListBoxOption)
-        .nth(1)
-        .unwrap()
-        .locate()
-        .0;
-    assert!(harness.perform_action(ActionRequest {
-        action: Action::Click,
-        target_tree: TreeId::ROOT,
-        target_node: second,
-        data: None,
-    }));
-    assert_eq!(selection.get_untracked(), Some(1));
-    assert_eq!(
-        selected_rows(&harness),
-        vec![Some(false), Some(true), Some(false), Some(false)]
-    );
-}
-
 // Scroll
 
 fn scroll_view() -> impl IntoView {
@@ -782,6 +699,23 @@ fn offsets(harness: &HeadlessHarness) -> (Option<f64>, Option<f64>) {
     let tree = harness.accessibility_tree();
     let node = tree.get_by_role(Role::ScrollView);
     (node.data().scroll_x(), node.data().scroll_y())
+}
+
+#[test]
+#[serial]
+fn a_step_in_a_wheels_glide_counts_from_where_the_glide_ends() {
+    let root = TestRoot::new();
+    let mut harness = HeadlessHarness::new_with_size(root, scroll_view(), 400.0, 400.0);
+    let (delta, source) = (ScrollDelta::LineDelta(0.0, -5.0), ScrollSource::Wheel);
+    harness.wheel(50.0, 50.0, delta, ScrollPhase::Moved, source);
+    harness.advance_clock(Duration::from_millis(1));
+    let at = offsets(&harness).1.unwrap();
+    assert!((1.0..199.0).contains(&at), "it is on its way: {at}");
+    act_on_role(&mut harness, Role::ScrollView, Action::ScrollDown, None);
+    assert_eq!(offsets(&harness), (Some(0.0), Some(240.0)));
+    act_on_role(&mut harness, Role::ScrollView, Action::ScrollUp, None);
+    harness.advance_clock(Duration::from_secs(1));
+    assert_eq!(offsets(&harness), (Some(0.0), Some(200.0)));
 }
 
 #[test]
@@ -817,21 +751,21 @@ fn scroll_actions_move_by_a_line_or_a_page_and_clamp() {
     let page = Some(ActionData::ScrollUnit(ScrollUnit::Page));
 
     act_on_role(&mut harness, Role::ScrollView, Action::ScrollDown, None);
-    assert_eq!(offsets(&harness), (Some(0.0), Some(20.0)), "a wheel line");
+    assert_eq!(offsets(&harness), (Some(0.0), Some(40.0)), "a wheel line");
     act_on_role(
         &mut harness,
         Role::ScrollView,
         Action::ScrollDown,
         page.clone(),
     );
-    assert_eq!(offsets(&harness), (Some(0.0), Some(120.0)), "a viewport");
+    assert_eq!(offsets(&harness), (Some(0.0), Some(140.0)), "a viewport");
     act_on_role(
         &mut harness,
         Role::ScrollView,
         Action::ScrollRight,
         Some(ActionData::ScrollUnit(ScrollUnit::Item)),
     );
-    assert_eq!(offsets(&harness), (Some(20.0), Some(120.0)));
+    assert_eq!(offsets(&harness), (Some(40.0), Some(140.0)));
     act_on_role(
         &mut harness,
         Role::ScrollView,
@@ -846,7 +780,7 @@ fn scroll_actions_move_by_a_line_or_a_page_and_clamp() {
     );
     assert_eq!(
         offsets(&harness),
-        (Some(200.0), Some(120.0)),
+        (Some(200.0), Some(140.0)),
         "clamped at the right"
     );
     act_on_role(
@@ -867,7 +801,7 @@ fn scroll_actions_move_by_a_line_or_a_page_and_clamp() {
         "clamped at the top"
     );
     act_on_role(&mut harness, Role::ScrollView, Action::ScrollLeft, None);
-    assert_eq!(offsets(&harness), (Some(180.0), Some(0.0)));
+    assert_eq!(offsets(&harness), (Some(160.0), Some(0.0)));
 }
 
 #[test]

@@ -34,7 +34,7 @@ fn probe<T>(_: &T) -> CopyProbe<T> {
 }
 
 fn click_middle(harness: &mut HeadlessHarness, id: ViewId) {
-    let middle = harness.get_layout_rect(id).center();
+    let middle = harness.layout_rect_in_parent(id).center();
     harness.click(middle.x, middle.y);
 }
 

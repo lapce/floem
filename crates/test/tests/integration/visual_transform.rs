@@ -30,8 +30,8 @@ fn test_visual_transform_at_origin() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let transform = id.get_visual_transform();
-    let visual_origin = id.get_visual_origin();
+    let transform = id.visual_transform();
+    let visual_origin = id.visual_origin();
 
     // At origin, transform should be identity (or just the small offset if any)
     assert!(
@@ -68,8 +68,8 @@ fn test_visual_transform_with_padding() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let transform = inner_id.get_visual_transform();
-    let visual_origin = inner_id.get_visual_origin();
+    let transform = inner_id.visual_transform();
+    let visual_origin = inner_id.visual_origin();
 
     // Inner view should be at (30, 30) due to parent padding
     assert!(
@@ -117,8 +117,8 @@ fn test_visual_transform_nested_accumulates() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let transform = deep_id.get_visual_transform();
-    let visual_origin = deep_id.get_visual_origin();
+    let transform = deep_id.visual_transform();
+    let visual_origin = deep_id.visual_origin();
 
     // Total offset: 10 + 20 + 30 = 60
     assert!(
@@ -150,8 +150,8 @@ fn test_visual_transform_with_scale() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
     harness.rebuild();
 
-    let transform = id.get_visual_transform();
-    let css_transform = id.get_visual_transform();
+    let transform = id.visual_transform();
+    let css_transform = id.visual_transform();
 
     // CSS transform should have scale
     let css_coeffs = css_transform.as_coeffs();
@@ -181,8 +181,8 @@ fn test_visual_transform_with_translate() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let transform = id.get_visual_transform();
-    let visual_origin = id.get_visual_origin();
+    let transform = id.visual_transform();
+    let visual_origin = id.visual_origin();
 
     // CSS translate affects visual_origin
     // visual_origin should include the translate
@@ -219,8 +219,8 @@ fn test_visual_transform_with_rotation() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let transform = id.get_visual_transform();
-    let css_transform = id.get_visual_transform();
+    let transform = id.visual_transform();
+    let css_transform = id.visual_transform();
 
     // CSS transform should have rotation
     // For 90 degree rotation: [cos, sin, -sin, cos, tx, ty] = [0, 1, -1, 0, tx, ty]
@@ -261,8 +261,8 @@ fn test_visual_transform_combined_transforms() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let transform = inner_id.get_visual_transform();
-    let visual_origin = inner_id.get_visual_origin();
+    let transform = inner_id.visual_transform();
+    let visual_origin = inner_id.visual_origin();
 
     // Transform should have scale 1.5
     let coeffs = transform.as_coeffs();
@@ -324,7 +324,7 @@ fn test_visual_transform_point_conversion() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let transform = inner_id.get_visual_transform();
+    let transform = inner_id.visual_transform();
 
     // Local point (0, 0) should map to window point (50, 50)
     let local_origin = Point::new(0.0, 0.0);
@@ -365,7 +365,7 @@ fn test_root_to_local_point_conversion() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let transform = inner_id.get_visual_transform();
+    let transform = inner_id.visual_transform();
     let inverse = transform.inverse();
 
     // Window point (50, 50) should map to local (0, 0)
@@ -403,7 +403,7 @@ fn test_point_conversion_with_scale() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
     harness.rebuild();
 
-    let transform = id.get_visual_transform();
+    let transform = id.visual_transform();
 
     // With 2x scale, local (10, 10) should map to window (20, 20) + any offset
     let local_point = Point::new(10.0, 10.0);
@@ -449,8 +449,8 @@ fn test_nested_transforms_parent_rotation_child_scale() {
     let mut harness = HeadlessHarness::new_with_size(root, outer, 200.0, 200.0);
     harness.rebuild();
 
-    let outer_transform = outer_id.get_visual_transform();
-    let inner_transform = inner_id.get_visual_transform();
+    let outer_transform = outer_id.visual_transform();
+    let inner_transform = inner_id.visual_transform();
 
     // Outer's transform should have rotation (45 degrees)
     let outer_coeffs = outer_transform.as_coeffs();

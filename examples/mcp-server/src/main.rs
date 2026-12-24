@@ -13,7 +13,7 @@ fn app_view() -> impl IntoView {
         .children((
             Button::new()
                 .children("Press")
-                .action(move || presses.update(|n| *n += 1))
+                .on_click(move |_| presses.update(|n| *n += 1))
                 .on_event_cont(listener::PointerDown, move |_, e| {
                     if e.button == Some(PointerButton::Auxiliary) {
                         middle.update(|(down, _)| *down += 1);
@@ -35,7 +35,7 @@ fn app_view() -> impl IntoView {
                 .style(|s| s.width(200.0)),
             Button::new()
                 .children("Open window")
-                .action(|| Window::open(|_| app_view(), None)),
+                .on_click(|_| Window::open(|_| app_view(), None)),
         ))
         .style(|s| s.flex_col().gap(16.0).padding(24.0))
 }

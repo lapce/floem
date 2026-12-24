@@ -1,6 +1,8 @@
 //! # Floem
 //! Floem is a cross-platform GUI library for Rust. It aims to be extremely performant while providing world-class developer ergonomics.
 //!
+//! An app on Floem 0.2 has some changes to make: [Upgrading to 0.3](https://github.com/lapce/floem/blob/main/docs/upgrading-to-0.3.md) goes through them.
+//!
 //! The following is a simple example to demonstrate Floem's API and capabilities.
 //!
 //! ## Example: Counter
@@ -12,8 +14,8 @@
 //! Stack::vertical().children((
 //!     Label::new(move || format!("Value: {counter}")),
 //!     Stack::horizontal().children((
-//!         Button::new().children("Increment").action(move || counter += 1),
-//!         Button::new().children("Decrement").action(move || counter -= 1),
+//!         Button::new().children("Increment").on_click(move |_| counter += 1),
+//!         Button::new().children("Decrement").on_click(move |_| counter -= 1),
 //!     )),
 //! ));
 //! ```
@@ -76,7 +78,7 @@
 //!
 //!     let label_view = Label::new(move || text.get());
 //!
-//!     let button = Button::new().children("Change Text").action(move || text.set("Hello, Floem!".to_string()));
+//!     let button = Button::new().children("Change Text").on_click(move |_| text.set("Hello, Floem!".to_string()));
 //!
 //!     Stack::vertical().children((button, label_view))
 //! }
@@ -228,6 +230,7 @@ pub use app::{AppConfig, AppEvent, Application, HeadlessApp};
 #[allow(deprecated)]
 #[doc(hidden)]
 pub use app::{launch, quit_app};
+pub use dpi;
 pub use floem_renderer::Renderer;
 pub use floem_renderer::Svg as RendererSvg;
 pub use floem_renderer::gpu_resources::GpuResources;
@@ -237,15 +240,13 @@ pub use imbl;
 pub use layout::ScreenLayout;
 pub use peniko;
 pub use peniko::kurbo;
+pub use platform::time::Instant;
 pub use platform::{Clipboard, ClipboardError, FileDialog, FileInfo, FileSpec};
 pub use platform::{Menu, Submenu};
 pub use taffy;
 pub use timer::Timer;
 pub use ui_events;
-#[allow(deprecated)]
-pub use view::LazyView;
 pub use view::{AnyView, HasViewId, IntoView, ParentView, View};
-pub use view::{Stack, StackOffset};
 pub use view::{ViewId, ViewRef};
 pub use window::{Urgency, Window, WindowState};
 #[allow(deprecated)]
@@ -266,7 +267,9 @@ pub mod prelude {
     pub use crate::view::ViewTuple;
     pub use crate::views::*;
     pub use crate::{Application, HasViewId, IntoView, ParentView, Timer, View, ViewRef, Window};
-    pub use floem_reactive::{RwSignal, SignalGet, SignalTrack, SignalUpdate, SignalWith};
+    pub use floem_reactive::{
+        Effect, Memo, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate, SignalWith,
+    };
     #[allow(deprecated)]
     #[doc(hidden)]
     pub use floem_reactive::{create_rw_signal, create_signal};
@@ -282,3 +285,7 @@ pub mod prelude {
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Readme;
+
+#[cfg(doctest)]
+#[doc = include_str!("../docs/upgrading-to-0.3.md")]
+struct UpgradeGuide;

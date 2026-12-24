@@ -45,6 +45,7 @@ impl ParentView for DragWindowArea {}
 /// A view that will move the window when the mouse is dragged.
 ///
 /// This can be used to allow dragging the window when the title bar is disabled.
+#[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `DragWindowArea::new().children(..)`")]
 pub fn drag_window_area<V: IntoView + 'static>(child: V) -> DragWindowArea {
     DragWindowArea::new().children(child)

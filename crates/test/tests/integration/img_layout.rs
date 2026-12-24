@@ -40,7 +40,7 @@ fn layout_rect(
         .style(move |s| s.items_start().size(container_size.0, container_size.1));
     let mut harness = HeadlessHarness::new_with_size(root, container, 300.0, 300.0);
     harness.rebuild();
-    img_id.get_content_rect_local()
+    img_id.local_content_rect()
 }
 
 fn assert_rect(actual: Rect, expected: Rect) {

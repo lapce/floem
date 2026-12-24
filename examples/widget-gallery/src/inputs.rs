@@ -21,7 +21,7 @@ pub fn text_input_view() -> impl IntoView {
     const LIGHT_GRAY_BG_HOVER: Color = LIGHT_GRAY_224.with_alpha(0.2);
     const SKY_BLUE_FOCUS: Color = SKY_BLUE.with_alpha(0.8);
 
-    form((
+    form([
         form_item(
             "Simple Input:",
             TextInput::new(text)
@@ -63,5 +63,5 @@ pub fn text_input_view() -> impl IntoView {
                 .placeholder("Disabled input")
                 .style(|s| s.set_disabled(true).width(250.0)),
         ),
-    ))
+    ])
 }

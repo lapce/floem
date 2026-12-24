@@ -48,7 +48,7 @@ fn press_alt_arrow(harness: &mut HeadlessHarness, key: NamedKey, code: Code) {
 }
 
 fn background_is(harness: &HeadlessHarness, id: ViewId, color: floem::peniko::Color) -> bool {
-    let style = harness.get_computed_style(id);
+    let style = harness.computed_style(id);
     matches!(style.get(Background), Some(Brush::Solid(c)) if c == color)
 }
 
@@ -324,21 +324,21 @@ fn explicit_focus_order_metadata_roundtrip_on_view_elements() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 40.0);
 
     assert!(left_id.set_focus_nav_meta_for_element(
-        left_id.get_element_id(),
+        left_id.element_id(),
         FocusNavMeta {
             order: Some(20),
             ..Default::default()
         },
     ));
     assert!(middle_id.set_focus_nav_meta_for_element(
-        middle_id.get_element_id(),
+        middle_id.element_id(),
         FocusNavMeta {
             order: Some(30),
             ..Default::default()
         },
     ));
     assert!(right_id.set_focus_nav_meta_for_element(
-        right_id.get_element_id(),
+        right_id.element_id(),
         FocusNavMeta {
             order: Some(10),
             ..Default::default()
@@ -347,10 +347,10 @@ fn explicit_focus_order_metadata_roundtrip_on_view_elements() {
     harness.process_update_no_paint();
 
     let left_meta = left_id
-        .focus_nav_meta_for_element(left_id.get_element_id())
+        .focus_nav_meta_for_element(left_id.element_id())
         .expect("left metadata should exist");
     let right_meta = right_id
-        .focus_nav_meta_for_element(right_id.get_element_id())
+        .focus_nav_meta_for_element(right_id.element_id())
         .expect("right metadata should exist");
     assert_eq!(left_meta.order, Some(20));
     assert_eq!(right_meta.order, Some(10));
@@ -460,7 +460,7 @@ fn group_metadata_roundtrip_on_element() {
     let mut harness = HeadlessHarness::new_with_size(root, view, 80.0, 40.0);
     harness.rebuild();
 
-    let element = a_id.get_element_id();
+    let element = a_id.element_id();
     assert!(a_id.set_focus_group_for_element(element, Some(GROUP_A)));
     let meta = a_id
         .focus_nav_meta_for_element(element)
@@ -487,10 +487,10 @@ fn tab_group_preference_moves_within_group_first() {
         .style(|s| s.size(280.0, 40.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 280.0, 40.0);
 
-    assert!(a1_id.set_focus_group_for_element(a1_id.get_element_id(), Some(GROUP_A)));
-    assert!(a2_id.set_focus_group_for_element(a2_id.get_element_id(), Some(GROUP_A)));
-    assert!(b1_id.set_focus_group_for_element(b1_id.get_element_id(), Some(GROUP_B)));
-    assert!(b2_id.set_focus_group_for_element(b2_id.get_element_id(), Some(GROUP_B)));
+    assert!(a1_id.set_focus_group_for_element(a1_id.element_id(), Some(GROUP_A)));
+    assert!(a2_id.set_focus_group_for_element(a2_id.element_id(), Some(GROUP_A)));
+    assert!(b1_id.set_focus_group_for_element(b1_id.element_id(), Some(GROUP_B)));
+    assert!(b2_id.set_focus_group_for_element(b2_id.element_id(), Some(GROUP_B)));
     harness.process_update_no_paint();
 
     harness.click(35.0, 20.0);
@@ -521,10 +521,10 @@ fn arrow_group_preference_moves_within_group_first() {
         .style(|s| s.size(280.0, 40.0));
     let mut harness = HeadlessHarness::new_with_size(root, view, 280.0, 40.0);
 
-    assert!(a1_id.set_focus_group_for_element(a1_id.get_element_id(), Some(GROUP_A)));
-    assert!(a2_id.set_focus_group_for_element(a2_id.get_element_id(), Some(GROUP_A)));
-    assert!(b1_id.set_focus_group_for_element(b1_id.get_element_id(), Some(GROUP_B)));
-    assert!(b2_id.set_focus_group_for_element(b2_id.get_element_id(), Some(GROUP_B)));
+    assert!(a1_id.set_focus_group_for_element(a1_id.element_id(), Some(GROUP_A)));
+    assert!(a2_id.set_focus_group_for_element(a2_id.element_id(), Some(GROUP_A)));
+    assert!(b1_id.set_focus_group_for_element(b1_id.element_id(), Some(GROUP_B)));
+    assert!(b2_id.set_focus_group_for_element(b2_id.element_id(), Some(GROUP_B)));
     harness.process_update_no_paint();
 
     harness.click(35.0, 20.0);

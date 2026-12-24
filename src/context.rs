@@ -23,7 +23,6 @@ pub(crate) type CleanupListeners = Vec<Rc<dyn Fn()>>;
 pub(crate) enum FrameUpdate {
     Style(ElementId, StyleReason),
     Layout,
-    BoxTreeCommit,
     Paint(ViewId),
 }
 
@@ -33,6 +32,8 @@ pub use crate::event::EventCx;
 // Re-export style context types from style module for backward compatibility
 pub use crate::style::{InteractionState, StyleCx};
 // Re-export paint context types from paint module for backward compatibility
-pub use crate::paint::{PaintCx, PaintState};
+pub use crate::paint::PaintCx;
+#[doc(hidden)]
+pub use crate::paint::PaintState;
 // Re-export update context types from message module for backward compatibility
 pub use crate::message::UpdateCx;
