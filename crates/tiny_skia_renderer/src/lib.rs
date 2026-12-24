@@ -1444,9 +1444,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
             None => return,
         };
         let font_blob_id = font.data.id();
-        let skew = props
-            .glyph_transform
-            .map(|transform| transform.as_coeffs()[0].atan().to_degrees() as f32);
+        let skew = props.slant_degrees();
         let instance = FONT_INSTANCES.with_borrow_mut(|fi| fi.get(props.normalized_coords));
 
         for glyph in glyphs {

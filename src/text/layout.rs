@@ -1188,6 +1188,7 @@ impl TextLayout {
 mod tests {
     use std::sync::Once;
 
+    use floem_renderer::Renderer as _;
     use floem_renderer::text::{Attrs, AttrsList, FamilyOwned, LineHeightValue};
     use parley::{Affinity, TextWrapMode};
     use peniko::kurbo::{Point, Size};
@@ -2550,6 +2551,83 @@ mod tests {
         assert!(
             ends[0] == 9 && ends.len() > 2 && ends.iter().all(|&end| end >= 9),
             "line ends {ends:?}: the first word whole on one line, the second broken"
+        );
+    }
+
+    /// "I" in the italic of Fira Sans, which has no italic face, at 40 px, and its frame from
+    /// tiny-skia, drawn at [`I_ORIGIN`].
+    fn drawn_slanted_i() -> (TextLayout, peniko::ImageData) {
+        register_fonts();
+        let family = families("Fira Sans");
+        let attrs = Attrs::new()
+            .family(&family)
+            .font_size(40.0)
+            .font_style(parley::FontStyle::Italic);
+        let layout = TextLayout::new_with_text("I", AttrsList::new(attrs), None);
+        let mut renderer = Renderer::TinySkia(
+            floem_tiny_skia_renderer::TinySkiaRenderer::new_offscreen(120, 120, 1.0, 0.0)
+                .expect("a renderer"),
+        );
+        renderer.begin(true);
+        layout.draw(&mut renderer, I_ORIGIN);
+        let frame = renderer.finish(|| {});
+        let image = frame.captured().expect("a frame").image;
+        (layout, image)
+    }
+
+    const I_ORIGIN: Point = Point::new(20.0, 20.0);
+
+    fn alpha(image: &peniko::ImageData, x: u32, y: u32) -> u8 {
+        image.data.data()[((y * image.width + x) * 4 + 3) as usize]
+    }
+
+    /// How far the drawn "I" leans to the right, in degrees: between the middle of its ink a
+    /// quarter of the way down and three quarters of the way down.
+    fn lean(image: &peniko::ImageData) -> f64 {
+        let middle = |y: u32| {
+            let (mut ink, mut moment) = (0.0, 0.0);
+            for x in 0..image.width {
+                let alpha = f64::from(alpha(image, x, y));
+                ink += alpha;
+                moment += alpha * f64::from(x);
+            }
+            (ink > 0.0).then_some(moment / ink)
+        };
+        let rows: Vec<u32> = (0..image.height).filter(|&y| middle(y).is_some()).collect();
+        assert!(rows.len() > 20, "the I is drawn over rows {rows:?}");
+        let (upper, lower) = (rows[rows.len() / 4], rows[rows.len() * 3 / 4]);
+        let run = middle(upper).unwrap() - middle(lower).unwrap();
+        run.atan2(f64::from(lower - upper)).to_degrees()
+    }
+
+    #[test]
+    fn italic_text_in_a_font_without_an_italic_leans_right_by_the_synthesised_angle() {
+        let (layout, image) = drawn_slanted_i();
+        let line = layout.layout.lines().next().expect("a line");
+        let run = line.runs().next().expect("a run");
+        let angle = run.synthesis().skew().expect("a synthesised slant");
+        let lean = lean(&image);
+        assert!(
+            angle > 0.0 && (lean - f64::from(angle)).abs() < 1.0,
+            "an I slanted by {angle} degrees leans {lean} degrees to the right"
+        );
+    }
+
+    #[test]
+    fn slanted_text_stays_inside_its_selection() {
+        let (layout, image) = drawn_slanted_i();
+        let mut selection = None;
+        layout.selection_geometry_with_line_metrics(
+            &layout.selection_from_byte_range(0, 1),
+            |x0, _, x1, _| selection = Some((x0 + I_ORIGIN.x, x1 + I_ORIGIN.x)),
+        );
+        let (left, right) = selection.expect("a selected line");
+        let inked = |x: &u32| (0..image.height).any(|y| alpha(&image, *x, y) > 0);
+        let first = (0..image.width).find(inked).expect("ink");
+        let last = (0..image.width).rev().find(inked).expect("ink");
+        assert!(
+            f64::from(first) >= left.floor() && f64::from(last) < right.ceil(),
+            "ink in columns {first} to {last}, selected from {left} to {right}"
         );
     }
 }

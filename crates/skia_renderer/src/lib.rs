@@ -497,7 +497,10 @@ impl Renderer for SkiaRenderer {
             brush: props.brush.to_owned(),
             brush_alpha: props.brush_alpha,
             transform,
-            glyph_transform: props.glyph_transform,
+            // anyrender applies it with y pointing down.
+            glyph_transform: props
+                .glyph_transform
+                .map(|transform| Affine::FLIP_Y * transform * Affine::FLIP_Y),
             glyphs: glyphs
                 .map(|glyph| anyrender::Glyph {
                     id: glyph.id,
@@ -669,6 +672,11 @@ mod tests {
 
     /// "H" shaped with the test font at 40 px, drawn with its baseline at `y = 60`.
     fn draw_text(renderer: &mut SkiaRenderer) {
+        draw_slanted(renderer, "H", None);
+    }
+
+    /// As [`draw_text`], for `text` with `glyph_transform`.
+    fn draw_slanted(renderer: &mut SkiaRenderer, text: &str, glyph_transform: Option<Affine>) {
         let mut font_cx = FontContext::new();
         let families = font_cx
             .collection
@@ -679,12 +687,12 @@ mod tests {
             .expect("the test font has a family name")
             .to_string();
         let mut layout_cx = LayoutContext::<peniko::Brush>::new();
-        let mut builder = layout_cx.ranged_builder(&mut font_cx, "H", 1.0, true);
+        let mut builder = layout_cx.ranged_builder(&mut font_cx, text, 1.0, true);
         builder.push_default(StyleProperty::FontFamily(parley::FontFamily::from(
             family.as_str(),
         )));
         builder.push_default(StyleProperty::FontSize(40.0));
-        let mut layout = builder.build("H");
+        let mut layout = builder.build(text);
         layout.break_all_lines(None);
 
         for line in layout.lines() {
@@ -693,7 +701,9 @@ mod tests {
                     continue;
                 };
                 let font: FontData = run.run().font().clone();
-                let props = GlyphRunProps::new(&font).font_size(run.run().font_size());
+                let props = GlyphRunProps::new(&font)
+                    .font_size(run.run().font_size())
+                    .glyph_transform(glyph_transform);
                 renderer.draw_glyphs(
                     Point::new(10.0, 60.0 - run.baseline() as f64),
                     &props,
@@ -790,5 +800,37 @@ mod tests {
             at_two as f64 >= 1.6 * at_one as f64,
             "blur reach {at_one} px at scale 1, {at_two} px at scale 2"
         );
+    }
+
+    /// How far the drawn "I" leans to the right, in degrees: between the middle of its ink a
+    /// quarter of the way down and three quarters of the way down.
+    fn lean(frame: &Frame) -> f64 {
+        let middle = |y: u32| {
+            let (mut ink, mut moment) = (0.0, 0.0);
+            for x in 0..frame.width {
+                let alpha = f64::from(frame.pixel(x, y)[3]);
+                ink += alpha;
+                moment += alpha * f64::from(x);
+            }
+            (ink > 0.0).then_some(moment / ink)
+        };
+        let rows: Vec<u32> = (0..frame.height).filter(|&y| middle(y).is_some()).collect();
+        assert!(rows.len() > 20, "the I is drawn over rows {rows:?}");
+        let (upper, lower) = (rows[rows.len() / 4], rows[rows.len() * 3 / 4]);
+        let run = middle(upper).unwrap() - middle(lower).unwrap();
+        run.atan2(f64::from(lower - upper)).to_degrees()
+    }
+
+    #[test]
+    fn slanted_text_leans_right_by_its_angle() {
+        for degrees in [0.0_f64, 14.0] {
+            let slant = Affine::skew(degrees.to_radians().tan(), 0.0);
+            let frame = capture(0.0, |r| draw_slanted(r, "I", Some(slant)));
+            let lean = lean(&frame);
+            assert!(
+                (lean - degrees).abs() < 1.0,
+                "an I slanted by {degrees} degrees leans {lean} degrees to the right"
+            );
+        }
     }
 }
