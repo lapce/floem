@@ -1035,6 +1035,9 @@ fn a_macos_window_has_the_frames_of_its_display_and_none_at_rest(app: &App) {
 #[cfg(target_os = "macos")]
 fn a_run_loop_inside_a_handler_only_holds_the_frames_up(app: &App) {
     app.click(Role::Button, "work 3");
+    app.until("the loop is on its way", || {
+        FRAMES.lock().unwrap().0.len() > 3
+    });
     app.click(Role::Button, "nested");
     assert!(!FRAMES.lock().unwrap().1, "the loop is over too soon");
     app.until("the loop ends", || FRAMES.lock().unwrap().1);
