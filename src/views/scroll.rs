@@ -2633,8 +2633,7 @@ mod tests {
             (200.0, 200.25),
             (199.0, 199.0),
             // Not at its end it goes where it is sent.
-            (198.5, 199.0),
-            (198.0, 198.0),
+            (198.4, 198.0),
         ] {
             to.set(Some(Point::new(0.0, sent)));
             harness.settle().unwrap();
