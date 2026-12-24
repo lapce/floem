@@ -3,8 +3,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use dpi::PhysicalPosition;
 use floem::context::EventCx;
+use floem::dpi::PhysicalPosition;
 use floem::event::listener::{self, EventListenerTrait};
 use floem::event::{
     EventCallbackConfig, EventPropagation, Phases, PointerWheelEvent, ScrollDelta, ScrollPhase,

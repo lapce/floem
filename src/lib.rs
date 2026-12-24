@@ -228,6 +228,7 @@ pub use app::{AppConfig, AppEvent, Application, HeadlessApp};
 #[allow(deprecated)]
 #[doc(hidden)]
 pub use app::{launch, quit_app};
+pub use dpi;
 pub use floem_renderer::Renderer;
 pub use floem_renderer::Svg as RendererSvg;
 pub use floem_renderer::gpu_resources::GpuResources;

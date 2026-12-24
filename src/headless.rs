@@ -833,6 +833,7 @@ impl HeadlessHarness {
     /// lines, not notches of a wheel.
     ///
     /// ```
+    /// use floem::dpi::PhysicalPosition;
     /// use floem::event::{ScrollDelta, ScrollPhase, ScrollSource};
     /// use floem::headless::HeadlessHarness;
     /// use floem::prelude::*;
@@ -841,6 +842,8 @@ impl HeadlessHarness {
     /// let mut harness = HeadlessHarness::open(|_| list(), (100.0, 100.0));
     /// let line = ScrollDelta::LineDelta(0.0, -1.0);
     /// harness.wheel(50.0, 50.0, line, ScrollPhase::Moved, ScrollSource::Wheel);
+    /// let pixels = ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -12.5));
+    /// harness.wheel(50.0, 50.0, pixels, ScrollPhase::Started, ScrollSource::Touchpad);
     /// ```
     pub fn wheel(
         &mut self,
