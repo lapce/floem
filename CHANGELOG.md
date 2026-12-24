@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- `Style::flex_grow`, `flex_shrink`, `aspect_ratio` and `opacity` take any plain number: `1`, `1.0` or an `f32`. Rust 1.100 warned of `flex_grow(1.0)`. Breaking for a function of an app that passes its own `impl Into<f32>` on to one of them: it takes `impl Into<f64>` too.
+- Breaking: an angle says its unit, `rotate(45.deg())` or `rotate(0.5.rad())`. A bare number was taken for radians, in floem 0.2.0 too, so `rotate(x)` there is `rotate(x.rad())`.
+- `border` and its sides, and `outline`, take points as well as a plain number: `border(1.pt())`.
 - `View::measure` gives a view that draws something of its own the size of it: text that wraps, an icon, a chart. Layout asks for it, and adds the padding and the border. `MeasureCx` says which width and height are settled and how much room there is.
 - `ViewId::now` is the time of the view's window, which a headless test moves. `floem::Instant` is its type, on the web too.
 - The docs of `floem::view` build a small view from start to end, and the new `rating` example is that view with its tests.

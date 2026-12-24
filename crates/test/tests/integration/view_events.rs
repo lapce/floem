@@ -332,12 +332,12 @@ fn a_layout_event_is_of_the_views_own_box_and_a_visual_one_of_where_it_shows() {
         .style(move |s| {
             s.items_start()
                 .size(200.0, 200.0)
-                .flex_shrink(0.0_f32)
+                .flex_shrink(0.0)
                 .translate_x(move_above.get())
                 .scale(changed(scale_above.get()))
                 .rotate(turn_above.get().deg())
         });
-    let end = Empty::new().style(|s| s.size(10.0, 1000.0).flex_shrink(0.0_f32));
+    let end = Empty::new().style(|s| s.size(10.0, 1000.0).flex_shrink(0.0));
     let column = Stack::vertical().children((spacer(above), parent, end));
 
     let view = Scroll::new(column).style(|s| s.size_full());
@@ -395,11 +395,11 @@ fn a_view_scrolled_half_out_is_told_what_shows_and_where_its_corner_is() {
     let visual = Log::<VisualChanged>::default();
     let hear = visual.clone();
     let watched = Empty::new()
-        .style(|s| s.size(40.0, 40.0).flex_shrink(0.0_f32))
+        .style(|s| s.size(40.0, 40.0).flex_shrink(0.0))
         .on_event_cont(listener::VisualChanged, move |_, event| {
             hear.borrow_mut().push(("", *event))
         });
-    let end = Empty::new().style(|s| s.size(10.0, 1000.0).flex_shrink(0.0_f32));
+    let end = Empty::new().style(|s| s.size(10.0, 1000.0).flex_shrink(0.0));
     let view = Scroll::new(Stack::vertical().children((watched, end))).style(|s| s.size_full());
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
     harness.settle().unwrap();

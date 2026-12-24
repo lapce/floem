@@ -1948,10 +1948,10 @@ mod tests {
                     let panel = RwSignal::new(0.0);
                     let view = TextEditor::new("a line\n".repeat(3))
                         .editor_style(move |s| s.scroll_beyond_last_line(beyond))
-                        .style(|s| s.width_full().flex_grow(1.0_f32).min_height(0));
+                        .style(|s| s.width_full().flex_grow(1.0).min_height(0));
                     made.replace(Some(view.editor().clone()));
                     let above = Empty::new()
-                        .style(move |s| s.width_full().height(panel.get()).flex_shrink(0.0_f32));
+                        .style(move |s| s.width_full().height(panel.get()).flex_shrink(0.0));
                     Stack::vertical()
                         .children((above, view))
                         .style(|s| s.size_full())

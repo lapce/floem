@@ -1001,7 +1001,7 @@ mod tests {
             made.set(Some(view.id()));
             Stack::vertical()
                 .children((
-                    Empty::new().style(|s| s.size(50.0, 551.0).flex_shrink(0.0_f32)),
+                    Empty::new().style(|s| s.size(50.0, 551.0).flex_shrink(0.0)),
                     view,
                 ))
                 .style(|s| s.height(WINDOW))
@@ -1029,7 +1029,7 @@ mod tests {
                     };
                     Stack::vertical()
                         .children((
-                            Empty::new().style(move |s| s.size(50.0, taken).flex_shrink(0.0_f32)),
+                            Empty::new().style(move |s| s.size(50.0, taken).flex_shrink(0.0)),
                             VirtualStack::with_view(move || 0..rows, row)
                                 .style(|s| s.flex_col().min_size(0.0, 0.0)),
                         ))
@@ -1082,8 +1082,8 @@ mod tests {
                                 Room::Squeezed => view.style(|s| s.min_size(0.0, 0.0)).into_any(),
                             };
                             let taken = WINDOW - left;
-                            let beside = Empty::new()
-                                .style(move |s| s.size(taken, taken).flex_shrink(0.0_f32));
+                            let beside =
+                                Empty::new().style(move |s| s.size(taken, taken).flex_shrink(0.0));
                             Stack::new()
                                 .children((beside, view))
                                 .style(move |s| set_other(set).style(s).size_full())
@@ -1157,7 +1157,7 @@ mod tests {
             };
             let row = move |index| {
                 let view = Empty::new().style(move |s| {
-                    let (s, length) = (s.flex_shrink(0.0_f32), length_of(index));
+                    let (s, length) = (s.flex_shrink(0.0), length_of(index));
                     if set.is_row() {
                         s.size(length, 30.0)
                     } else {
@@ -1183,7 +1183,7 @@ mod tests {
                 let set = if is_virtual { set } else { set_other(set) };
                 in_a_scroll(stack.style(move |s| {
                     // As long as the view it is in, also with too few rows for it.
-                    let s = set.style(s).padding(padding).flex_shrink(0.0_f32);
+                    let s = set.style(s).padding(padding).flex_shrink(0.0);
                     if set.is_row() {
                         s.min_width_full()
                     } else {
@@ -1303,7 +1303,7 @@ mod tests {
                     let row = Size::new(200.0, 20.0);
                     let (view, list) = list(10, row, sizing, 0.0, move || set);
                     *kept.borrow_mut() = Some(list);
-                    let space = || Empty::new().style(|s| s.size(20.0, 500.0).flex_shrink(0.0_f32));
+                    let space = || Empty::new().style(|s| s.size(20.0, 500.0).flex_shrink(0.0));
                     in_a_scroll(Stack::vertical().children((space(), view, space())))
                 });
                 let list = made.take().unwrap();
@@ -1328,7 +1328,7 @@ mod tests {
             let (mut harness, _) = open("a list that is hidden", 100, move || {
                 let row = |index: usize| {
                     let height = [20.0, 35.0, 15.0][index % 3];
-                    Empty::new().style(move |s| s.size(50.0, height).flex_shrink(0.0_f32))
+                    Empty::new().style(move |s| s.size(50.0, height).flex_shrink(0.0))
                 };
                 let list = VirtualStack::with_view(|| 0..40usize, row);
                 kept.set(Some(list.id()));
@@ -1357,7 +1357,7 @@ mod tests {
             let kept = made.clone();
             let (mut harness, _) = open("a list", 100, move || {
                 let view = move |index: usize| {
-                    Empty::new().style(move |s| s.height(sizes.get()[index]).flex_shrink(0.0_f32))
+                    Empty::new().style(move |s| s.height(sizes.get()[index]).flex_shrink(0.0))
                 };
                 let list = if of_the_items {
                     VirtualStack::full(
@@ -1409,7 +1409,7 @@ mod tests {
                 move |index| {
                     let size = size.clone();
                     let view =
-                        Empty::new().style(move |s| s.size(50.0, size(index)).flex_shrink(0.0_f32));
+                        Empty::new().style(move |s| s.size(50.0, size(index)).flex_shrink(0.0));
                     views.borrow_mut().insert(view.id(), index);
                     view
                 },
@@ -1502,7 +1502,7 @@ mod tests {
         let kept = made.clone();
         let (mut harness, _) = open("rows and one more", 100, move || {
             let row =
-                move |_| Empty::new().style(move |s| s.size(50.0, size.get()).flex_shrink(0.0_f32));
+                move |_| Empty::new().style(move |s| s.size(50.0, size.get()).flex_shrink(0.0));
             let list = VirtualStack::with_view(move || first.get()..40, row);
             kept.set(Some(list.id()));
             in_a_scroll(list)
@@ -1524,7 +1524,7 @@ mod tests {
         let made = Rc::new(Cell::new(None));
         let kept = made.clone();
         let (mut harness, _) = open("items that go", 100, move || {
-            let row = |_| Empty::new().style(|s| s.size(50.0, 20.0).flex_shrink(0.0_f32));
+            let row = |_| Empty::new().style(|s| s.size(50.0, 20.0).flex_shrink(0.0));
             let list = VirtualStack::with_view(move || items, row).item_size_fn(|_| 20.0);
             kept.set(Some((list.id(), list.scroll_offset)));
             in_a_scroll(list)
@@ -1564,8 +1564,7 @@ mod tests {
         let (mut harness, _) = open("files", 100, move || {
             let row = move |(index, _)| {
                 let lines = move || files.with(|files| files.get(index).copied().unwrap_or(0));
-                Empty::new()
-                    .style(move |s| s.size(50.0, 20.0 * lines() as f64).flex_shrink(0.0_f32))
+                Empty::new().style(move |s| s.size(50.0, 20.0 * lines() as f64).flex_shrink(0.0))
             };
             let list = VirtualStack::full(move || Files(files), |(index, _)| *index, row)
                 .item_size_fn(|(_, lines)| 20.0 * *lines as f64);
@@ -1588,7 +1587,7 @@ mod tests {
         let reads = Rc::new(Cell::new(0));
         let read = reads.clone();
         let (mut harness, _) = open("files", 100, move || {
-            let row = |_| Empty::new().style(|s| s.size(50.0, 60.0).flex_shrink(0.0_f32));
+            let row = |_| Empty::new().style(|s| s.size(50.0, 60.0).flex_shrink(0.0));
             let list = VirtualStack::full(move || Files(files), |(index, _)| *index, row)
                 .item_size_fn(move |(_, lines)| {
                     read.set(read.get() + 1);
@@ -1612,7 +1611,7 @@ mod tests {
             let made = Rc::new(Cell::new(None));
             let kept = made.clone();
             let (mut harness, _) = open("items of a cell", 100, move || {
-                let row = |_| Empty::new().style(|s| s.size(50.0, 20.0).flex_shrink(0.0_f32));
+                let row = |_| Empty::new().style(|s| s.size(50.0, 20.0).flex_shrink(0.0));
                 let list = VirtualStack::with_view(move || 0..items.get(), row);
                 let list = match sizing {
                     Sizing::Measured => list,
@@ -1648,7 +1647,7 @@ mod tests {
                         Label::new(index).style(move |s| {
                             let over = Transition::linear(std::time::Duration::from_millis(200));
                             s.font_size(font.get())
-                                .flex_shrink(0.0_f32)
+                                .flex_shrink(0.0)
                                 .transition(FontSize, over)
                         })
                     };
@@ -1696,7 +1695,7 @@ mod tests {
                         15 | 16 if unfolded.get() => 60.0,
                         _ => 20.0,
                     };
-                    s.size(50.0, height).flex_shrink(0.0_f32)
+                    s.size(50.0, height).flex_shrink(0.0)
                 })
             };
             let list = VirtualStack::with_view(|| 0..100usize, row);
@@ -1725,7 +1724,7 @@ mod tests {
             let row = move |index| {
                 Empty::new().style(move |s| {
                     let height = row_size.get() * if index == 0 { 2.0 } else { 1.0 };
-                    s.size(50.0, height).flex_shrink(0.0_f32)
+                    s.size(50.0, height).flex_shrink(0.0)
                 })
             };
             let list = VirtualStack::with_view(|| 0..100usize, row);
@@ -1818,7 +1817,7 @@ mod tests {
             let row = Size::new(31.0, 20.0);
             let (view, list) = list(4, row, Sizing::Fixed, 0.0, || Set::Column);
             *kept.borrow_mut() = Some(list);
-            let after = Empty::new().style(|s| s.size(31.0, 300.0).flex_shrink(0.0_f32));
+            let after = Empty::new().style(|s| s.size(31.0, 300.0).flex_shrink(0.0));
             in_a_scroll(Stack::vertical().children((view, after)))
         });
         let list = made.take().unwrap();
@@ -1867,7 +1866,7 @@ mod tests {
             let view = move |index| {
                 let length = length_of(sizing, index);
                 let view = Empty::new().style(move |s| {
-                    let s = s.flex_shrink(0.0_f32);
+                    let s = s.flex_shrink(0.0);
                     match set.is_row() {
                         true => s.size(length, 150.0),
                         false => s.size(150.0, length),
@@ -2102,9 +2101,8 @@ mod tests {
             let made = Rc::new(Cell::new(None));
             let kept = made.clone();
             let (mut harness, _) = open("a list", 100, move || {
-                let row = move |_| {
-                    Empty::new().style(move |s| s.size(50.0, size.get()).flex_shrink(0.0_f32))
-                };
+                let row =
+                    move |_| Empty::new().style(move |s| s.size(50.0, size.get()).flex_shrink(0.0));
                 let list = VirtualStack::with_view(move || first.get()..200usize, row);
                 let list = match sizing {
                     Sizing::Measured => list,
@@ -2139,12 +2137,12 @@ mod tests {
         let made = Rc::new(Cell::new(None));
         let kept = made.clone();
         let (mut harness, _) = open("a list and a view after it", 100, move || {
-            let row = |_| Empty::new().style(|s| s.size(200.0, 20.0).flex_shrink(0.0_f32));
+            let row = |_| Empty::new().style(|s| s.size(200.0, 20.0).flex_shrink(0.0));
             let list = VirtualStack::with_view(|| 0..10usize, row)
                 .item_size_fixed(|| 20.0)
                 .scroll_to_item(move || item.get());
             kept.set(Some(list.id()));
-            let after = Empty::new().style(|s| s.size(200.0, 500.0).flex_shrink(0.0_f32));
+            let after = Empty::new().style(|s| s.size(200.0, 500.0).flex_shrink(0.0));
             Scroll::new(Stack::vertical().children((list, after)))
                 .style(|s| s.size(ROOM, ROOM).margin(150.0))
                 .into_any()
@@ -2171,9 +2169,7 @@ mod tests {
             let (mut harness, _) = open("a list", 100, move || {
                 let list = VirtualStack::with_view(
                     || 0..ITEMS,
-                    move |_| {
-                        Empty::new().style(move |s| s.size(50.0, size.get()).flex_shrink(0.0_f32))
-                    },
+                    move |_| Empty::new().style(move |s| s.size(50.0, size.get()).flex_shrink(0.0)),
                 );
                 let list = if fixed {
                     list.item_size_fixed(move || size.get())

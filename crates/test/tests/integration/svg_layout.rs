@@ -82,7 +82,7 @@ fn svg_style_width_and_height_override_marked_size() {
 #[test]
 fn svg_style_width_and_aspect_ratio_override_height() {
     let size = layout_for_svg(svg_markup("0 0 24 24", None, None), |s| {
-        s.width(100.0).aspect_ratio(2.0_f32)
+        s.width(100.0).aspect_ratio(2.0)
     });
     assert_size(size, (100.0, 50.0));
 }
@@ -90,7 +90,7 @@ fn svg_style_width_and_aspect_ratio_override_height() {
 #[test]
 fn svg_style_height_and_aspect_ratio_override_width() {
     let size = layout_for_svg(svg_markup("0 0 24 24", None, None), |s| {
-        s.height(80.0).aspect_ratio(0.5_f32)
+        s.height(80.0).aspect_ratio(0.5)
     });
     assert_size(size, (40.0, 80.0));
 }
@@ -98,7 +98,7 @@ fn svg_style_height_and_aspect_ratio_override_width() {
 #[test]
 fn svg_style_width_and_height_keeps_aspect_ratio_unrelated() {
     let size = layout_for_svg(svg_markup("0 0 24 24", None, None), |s| {
-        s.width(100.0).height(60.0).aspect_ratio(0.2_f32)
+        s.width(100.0).height(60.0).aspect_ratio(0.2)
     });
     assert_size(size, (100.0, 60.0));
 }
@@ -124,7 +124,7 @@ fn svg_non_square_viewbox_height_only_uses_ratio() {
 #[test]
 fn svg_non_square_viewbox_width_only_and_aspect_ratio_override() {
     let size = layout_for_svg(svg_markup("0 0 100 50", None, None), |s| {
-        s.width(80.0).aspect_ratio(4.0_f32)
+        s.width(80.0).aspect_ratio(4.0)
     });
     assert_size(size, (80.0, 20.0));
 }

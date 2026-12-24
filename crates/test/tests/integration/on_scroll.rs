@@ -26,7 +26,7 @@ impl Scrolled {
                 let to = RwSignal::new(None);
                 signals = Some((size, to));
                 let told = told.clone();
-                Scroll::new(Empty::new().style(|s| s.size(300.0, 400.0).flex_shrink(0.0_f32)))
+                Scroll::new(Empty::new().style(|s| s.size(300.0, 400.0).flex_shrink(0.0)))
                     .scroll_to(move || to.get())
                     .on_scroll(move |part| told.borrow_mut().push(part))
                     .style(move |s| s.size(size.get().width, size.get().height))
@@ -96,7 +96,7 @@ fn the_part_that_shows_is_as_large_as_the_scroll_view_inside_its_padding() {
     let mut harness = HeadlessHarness::open(
         |_| {
             let told = told.clone();
-            Scroll::new(Empty::new().style(|s| s.size(300.0, 400.0).flex_shrink(0.0_f32)))
+            Scroll::new(Empty::new().style(|s| s.size(300.0, 400.0).flex_shrink(0.0)))
                 .on_scroll(move |part| told.borrow_mut().push(part))
                 .style(|s| s.size(100.0, 50.0).padding(5.0).border(1.0))
         },

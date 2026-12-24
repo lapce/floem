@@ -57,7 +57,7 @@ fn sortable_item(
             "drag me".style(|s| {
                 s.selectable(false)
                     .padding(2)
-                    .flex_shrink(0.0_f32)
+                    .flex_shrink(0.0)
                     .cursor(CursorStyle::RowResize)
             }),
         ))

@@ -306,12 +306,12 @@ fn box_model_layer(
                 ))
                 .style(|s| {
                     s.grid()
-                        .grid_template_columns([fr(1.0_f32), auto(), fr(1.0_f32)])
+                        .grid_template_columns([fr(1.0), auto(), fr(1.0)])
                         .width_full()
                 }),
             Stack::new().children((left, child, right)).style(move |s| {
                 s.grid()
-                    .grid_template_columns([fr(1.0_f32), auto(), fr(1.0_f32)])
+                    .grid_template_columns([fr(1.0), auto(), fr(1.0)])
                     .items_center()
                     .column_gap(side_gap)
             }),
@@ -849,13 +849,13 @@ fn selected_view(
 
             let style_list = Scroll::new(
                 style_view::style_debug_view(&style, Some(&view.direct_style))
-                    .style(|s| s.height_full().flex_grow(1.0_f32)),
+                    .style(|s| s.height_full().flex_grow(1.0)),
             )
             .style(|s| {
                 s.set(OverflowX, taffy::Overflow::Scroll)
                     .set(OverflowY, taffy::Overflow::Visible)
                     .height_full()
-                    .flex_grow(1.0_f32)
+                    .flex_grow(1.0)
             });
 
             let selected_view_info = Stack::vertical()
@@ -874,7 +874,7 @@ fn selected_view(
                             })
                         }),
                 )
-                .style(|s| s.flex_grow(1.0_f32).height_full().gap(2.0));
+                .style(|s| s.flex_grow(1.0).height_full().gap(2.0));
 
             let selected_view_summary = Scroll::new(
                 Stack::horizontal()
@@ -885,7 +885,7 @@ fn selected_view(
                     .style(|s| {
                         s.items_start()
                             .gap(16.0)
-                            .flex_grow(1.0_f32)
+                            .flex_grow(1.0)
                             .justify_between()
                             .padding_right(15)
                     }),
@@ -898,14 +898,14 @@ fn selected_view(
 
             let selected_view_panel = Stack::vertical()
                 .children((header("Selected View"), selected_view_summary))
-                .style(|s| s.width_full().min_size(0., 0.).flex_grow(1.0_f32));
+                .style(|s| s.width_full().min_size(0., 0.).flex_grow(1.0));
             let style_panel = Stack::vertical()
                 .children((header("View Style"), style_list))
-                .style(|s| s.width_full().min_size(0., 0.).flex_grow(1.0_f32));
+                .style(|s| s.width_full().min_size(0., 0.).flex_grow(1.0));
 
             Stack::vertical()
                 .children((selected_view_panel, style_panel))
-                .style(|s| s.width_full().flex_shrink(0.0_f32).gap(10).min_size(0., 0.))
+                .style(|s| s.width_full().flex_shrink(0.0).gap(10).min_size(0., 0.))
                 .into_any()
         } else {
             Label::new("No selection")

@@ -107,7 +107,7 @@ fn app_view(window: Window) -> impl IntoView {
     let side_bar_list = select::select_list(rows, active_tab).style(|s| {
         s.flex_col()
             .width(140.0)
-            .flex_grow(1.0_f32)
+            .flex_grow(1.0)
             .even(|s| s.background(css::PINK))
     });
 
@@ -148,7 +148,7 @@ fn app_view(window: Window) -> impl IntoView {
         create_view,
     )
     .debug_name("Active Tab")
-    .style(|s| s.flex_col().flex_grow(1.0_f32).items_start());
+    .style(|s| s.flex_col().flex_grow(1.0).items_start());
 
     let tab = Scroll::new(tab).style(|s| s.size_full());
 

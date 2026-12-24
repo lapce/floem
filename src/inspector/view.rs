@@ -74,7 +74,7 @@ pub fn capture(window_id: WindowId) {
                         _ => panic!(),
                     },
                 )
-                .style(|s| s.flex_basis(0.0).min_height(0.0).flex_grow(1.0_f32));
+                .style(|s| s.flex_basis(0.0).min_height(0.0).flex_grow(1.0));
 
                 let separator = Empty::new().style(move |s| {
                     s.width_full()
@@ -283,7 +283,7 @@ fn capture_view(
                         .into_any(),
                     _ => panic!(),
                 }
-                .style(|s| s.min_size(0, 0.).flex_grow(1.0_f32)),
+                .style(|s| s.min_size(0, 0.).flex_grow(1.0)),
             )
             .style(|s| {
                 s.width_full()
@@ -334,7 +334,7 @@ fn capture_view(
                 .children((
                     Scroll::new(image_view).style(|s| {
                         s.min_size(0, 0)
-                            .flex_grow(1.0_f32)
+                            .flex_grow(1.0)
                             .grid()
                             .items_center()
                             .justify_items(AlignItems::CENTER)
@@ -348,7 +348,7 @@ fn capture_view(
                         .min_size(0., 0.)
                 }),
         ))
-        .style(|s| s.min_size(0., 0.).flex_grow(1.0_f32));
+        .style(|s| s.min_size(0., 0.).flex_grow(1.0));
 
     let root = capture.root.clone();
     let tree = view_tree(capture.clone(), capture_view, datas);
@@ -425,12 +425,7 @@ fn capture_view(
             .into_view()
     };
 
-    let tree = tree.style(|s| {
-        s.height_full()
-            .min_width(0)
-            .flex_basis(0)
-            .flex_grow(1.0_f32)
-    });
+    let tree = tree.style(|s| s.height_full().min_width(0).flex_basis(0).flex_grow(1.0));
 
     Resizable::new()
         .children((left, tree))
@@ -478,7 +473,7 @@ fn view_tree(
         .class(RowListClass)
         .style(|s| {
             s.flex_col()
-                .flex_grow(1.0_f32)
+                .flex_grow(1.0)
                 .min_size(0., 0.)
                 .class(RowClass, |s| {
                     s.width_full()

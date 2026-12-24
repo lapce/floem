@@ -181,7 +181,7 @@ mod tests {
         let mut harness = HeadlessHarness::open(
             |_| {
                 let rows: Vec<_> = (0..30)
-                    .map(|_| Empty::new().style(|s| s.size(50.0, 20.0).flex_shrink(0.0_f32)))
+                    .map(|_| Empty::new().style(|s| s.size(50.0, 20.0).flex_shrink(0.0)))
                     .collect();
                 ids.extend(rows.iter().map(|row| row.view_id()));
                 let rows = RowList::new(rows, selection, |_| {}).style(|s| s.focusable());

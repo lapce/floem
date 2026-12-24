@@ -93,7 +93,7 @@ pub fn tab_navigation_view() -> impl IntoView {
                 )
                 .style(|s| s.padding(CONTENT_PADDING).padding_bottom(10.0)),
             )
-            .style(|s| s.flex_col().flex_basis(0).min_width(0).flex_grow(1.0_f32)),
+            .style(|s| s.flex_col().flex_basis(0).min_width(0).flex_grow(1.0)),
         )
         .style(|s| s.size_full());
 

@@ -19,7 +19,7 @@ pub fn img_view() -> impl IntoView {
     form([
         form_item(
             "PNG:",
-            Img::new(ferris_png.to_vec()).style(|s| s.aspect_ratio(1.5_f32)),
+            Img::new(ferris_png.to_vec()).style(|s| s.aspect_ratio(1.5)),
         ),
         form_item(
             "PNG(resized):",

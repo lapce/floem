@@ -98,12 +98,7 @@ fn color_picker(color: RwSignal<Color>) -> impl IntoView {
 
                 cx.fill(&rect_path, base_color, 0.);
             })
-            .style(move |s| {
-                s.height_full()
-                    .aspect_ratio(1.0_f32)
-                    .border(1)
-                    .border_radius(8)
-            })
+            .style(move |s| s.height_full().aspect_ratio(1.0).border(1).border_radius(8))
             .debug_name("final color"),
             hue_opocity,
         ))
@@ -122,7 +117,7 @@ fn color_picker(color: RwSignal<Color>) -> impl IntoView {
 fn two_d_picker(color: RwSignal<Color>) -> impl IntoView {
     SatValuePicker::new(move || color.get())
         .on_change(move |c| color.set(c))
-        .style(|s| s.width_full().aspect_ratio(3. / 2.0_f32))
+        .style(|s| s.width_full().aspect_ratio(3.0 / 2.0))
         .debug_name("2d picker")
 }
 

@@ -16,7 +16,7 @@ fn scrolled(rows: usize, sizing: Sizing) -> HeadlessHarness {
     let root = TestRoot::new();
     let stack = VirtualStack::with_view(
         move || 0..rows,
-        |_| Empty::new().style(|s| s.size(100.0, 20.0).flex_shrink(0.0_f32)),
+        |_| Empty::new().style(|s| s.size(100.0, 20.0).flex_shrink(0.0)),
     );
     let stack = match sizing {
         Sizing::Measured => stack,

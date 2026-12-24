@@ -22,7 +22,7 @@ pub fn clipboard_view() -> impl IntoView {
                     TextInput::new(text1).style(|s| s.width_full().min_width(150)),
                     Button::new()
                         .children("Copy")
-                        .style(|s| s.flex_shrink(0.0_f32))
+                        .style(|s| s.flex_shrink(0.0))
                         .on_click(move |_| {
                             let _ = Clipboard::set_contents(text1.get());
                         }),
