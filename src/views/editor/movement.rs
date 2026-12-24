@@ -975,11 +975,11 @@ mod tests {
         ed
     }
 
-    /// The first byte of each row that line 0 is drawn on, up to the last with something to see.
-    fn drawn_rows(ed: &Editor) -> Vec<Range<usize>> {
-        let layout = ed.text_layout(0);
+    /// The text of each row that `line` is drawn on, up to the last with something to see.
+    fn drawn_rows(ed: &Editor, line: usize) -> Vec<Range<usize>> {
+        let layout = ed.text_layout(line);
         let text = layout.text.text();
-        let last_seen = text.trim_end().len() - 1;
+        let last_seen = text.trim_end().len().saturating_sub(1);
         (0..)
             .map_while(|row| layout.text.visual_line_text_range(row))
             .take_while(|row| row.start <= last_seen)
@@ -994,7 +994,7 @@ mod tests {
             let mut alone = 0;
             for width in (100..460).step_by(12) {
                 let ed = make_wrapped(line, phantom, f64::from(width));
-                let rows = drawn_rows(&ed);
+                let rows = drawn_rows(&ed, 0);
                 let text = ed.text_layout(0).text.text().to_string();
                 alone += usize::from(rows.len() > 1 && text[rows[0].clone()].trim().is_empty());
                 let what = format!("{text:?} at {width}, rows {rows:?}");
@@ -1066,6 +1066,80 @@ mod tests {
             expected.reverse();
             assert_eq!(up, expected, "{what}: up");
         });
+    }
+
+    #[test]
+    fn the_caret_goes_through_centred_lines_one_after_another_at_each_width() {
+        let _root = TestRoot::new();
+        let text = [
+            &format!("{}Apache License", " ".repeat(33)),
+            &format!("{}Version 2.0, January 2004", " ".repeat(27)),
+            &format!("{}http://www.apache.org/licenses/", " ".repeat(24)),
+            "",
+            "   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION",
+            "plain",
+        ]
+        .join("\n");
+        let last_line = text.lines().count() - 1;
+        let ed = make_ed(&text);
+        let line_height = f64::from(ed.line_height(0));
+        let mut alone = 0;
+        // Wider and narrower in turn, so that no row may stay from the width before.
+        for width in [900, 275, 600, 200, 320, 150, 420, 275, 900] {
+            ed.viewport
+                .set(Rect::new(0.0, 0.0, f64::from(width), 2000.0));
+            let rows: Vec<_> = (0..=last_line)
+                .flat_map(|line| (0..drawn_rows(&ed, line).len()).map(move |row| (line, row)))
+                .collect();
+            alone += rows
+                .iter()
+                .filter(|(line, row)| *line < 3 && *row > 0)
+                .count();
+            assert_eq!(ed.last_vline().get() + 1, rows.len(), "{width}: rows");
+
+            // The row the caret is on, by where it is drawn: in the window and in its line.
+            let drawn_on = |offset, affinity| {
+                let line = ed.line_of_offset(offset);
+                let layout = ed.text_layout(line);
+                let y = ed.line_point_of_offset(offset, affinity).y as f32;
+                let row = (0..).find(|row| layout.text.visual_line_y(*row) == Some(y));
+                let top = ed.points_of_offset(offset, affinity).0.y;
+                let row = (line, row.expect("on a row"));
+                let expected = rows.iter().position(|shown| *shown == row).expect("a row");
+                assert_eq!(top, expected as f64 * line_height, "{width}: {offset}");
+                row
+            };
+            for start in [1, 40] {
+                let mut affinity = CursorAffinity::Forward;
+                let (mut offset, mut horiz) = (start, None);
+                let first = rows
+                    .iter()
+                    .position(|row| *row == drawn_on(offset, affinity))
+                    .unwrap();
+                let mut down = vec![drawn_on(offset, affinity)];
+                for _ in first + 1..rows.len() {
+                    let (to, x) = move_down(&ed, offset, &mut affinity, horiz, Mode::Insert, 1);
+                    (offset, horiz) = (to, Some(x));
+                    down.push(drawn_on(offset, affinity));
+                }
+                assert_eq!(down, rows[first..], "{width}: down from {start}");
+                let mut up = vec![drawn_on(offset, affinity)];
+                for _ in 1..rows.len() {
+                    let (to, x) = move_up(&ed, offset, &mut affinity, horiz, Mode::Insert, 1);
+                    (offset, horiz) = (to, Some(x));
+                    up.push(drawn_on(offset, affinity));
+                }
+                up.reverse();
+                assert_eq!(up, rows, "{width}: up again after {start}");
+            }
+            // A click on each row finds that row.
+            for (at, row) in rows.iter().enumerate() {
+                let y = (at as f64 + 0.5) * line_height;
+                let (offset, _, affinity) = ed.offset_of_point(Mode::Insert, Point::new(40.0, y));
+                assert_eq!(drawn_on(offset, affinity), *row, "{width}: a click");
+            }
+        }
+        assert!(alone > 0, "the centred lines wrapped");
     }
 
     #[test]
