@@ -1405,7 +1405,9 @@ impl WindowHandle {
         }
 
         // Paint main tree with overlays using explicit traversal
+        let painting = crate::paint::Painting::begin();
         cx.paint_with_traversal(self.id);
+        drop(painting);
 
         let root_element_id = cx.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::PaintPresent));
@@ -1743,6 +1745,10 @@ impl WindowHandle {
                         self.window_state.mark_style_dirty_with(id, reason);
                     }
                     UpdateMessage::RequestLayout => {
+                        self.window_state.needs_layout = true;
+                        self.window_state.request_paint = true;
+                    }
+                    UpdateMessage::RequestQuietLayout => {
                         self.window_state.needs_layout = true;
                     }
                     UpdateMessage::MarkViewLayoutDirty(id) => {
