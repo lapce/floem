@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 use floem::context::EventCx;
 use floem::dpi::PhysicalPosition;
@@ -20,9 +21,11 @@ type Log = Rc<RefCell<Vec<&'static str>>>;
 
 const DOWN: ScrollDelta = ScrollDelta::LineDelta(0.0, -1.0);
 
+/// Turns the wheel and lets its glide end.
 fn turn(harness: &mut HeadlessHarness, x: f64, y: f64, delta: ScrollDelta) {
     harness.wheel(x, y, delta, ScrollPhase::Moved, ScrollSource::Wheel);
     harness.rebuild();
+    harness.advance_clock(Duration::from_secs(1));
 }
 
 /// A box 50 by 50 that logs `name` for a wheel and gives back `answer`.

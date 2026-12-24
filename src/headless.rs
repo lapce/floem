@@ -912,9 +912,17 @@ impl HeadlessHarness {
     /// A line goes 40 logical pixels for a view that gives no line height of its own, on every
     /// system. It is a line, not a notch of the wheel, which is 3 lines on Linux and what the user
     /// has set on Windows.
+    ///
+    /// The content is where the wheel takes it when this returns, though it glides there in a
+    /// window. The clock does not move. After [`wheel`](Self::wheel) it glides as the clock moves.
     pub fn scroll_lines(&mut self, x: f64, y: f64, lines_x: f32, lines_y: f32) -> EventResult {
+        self.with_window(|window| window.window_state.wheel_jumps = true);
         let delta = ScrollDelta::LineDelta(lines_x, lines_y);
-        self.wheel(x, y, delta, ScrollPhase::Moved, ScrollSource::Wheel)
+        let result = self.wheel(x, y, delta, ScrollPhase::Moved, ScrollSource::Wheel);
+        if !self.is_window_closed() {
+            self.with_window(|window| window.window_state.wheel_jumps = false);
+        }
+        result
     }
 
     /// Find the visual id at the given position (hit test).

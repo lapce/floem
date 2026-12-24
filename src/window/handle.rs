@@ -1150,6 +1150,7 @@ impl WindowHandle {
         let clock = self.id.clock();
         let at = self.id.told_time().map_or(point, |told| told.max(point));
         self.id.set_clock(Clock::Held(at));
+        self.window_state.frame = self.frame_clock.frame();
 
         for action in mem::take(&mut self.frame_actions) {
             if Application::quit_asked() {

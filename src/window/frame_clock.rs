@@ -63,6 +63,10 @@ impl FrameClock {
         self.frame = frame;
     }
 
+    pub(crate) fn frame(&self) -> Duration {
+        self.frame
+    }
+
     /// What the tick asked for waits for, if one is.
     pub(crate) fn next(&self) -> Option<Next> {
         self.next
