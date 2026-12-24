@@ -288,7 +288,7 @@ fn counter(count: RwSignal<i32>) -> impl IntoView {
 - `children` takes one view, a tuple, an array, a `Vec`, or an iterator whose last step is a `map` to views. Collect any other iterator into a `Vec`. It has to own what it goes through: `items.into_iter()`, not `items.iter()`.
 - A `Stack::new()` with no direction in its style is a row.
 - `children(move || ..)` with a closure builds the children again when a signal it read changes. It is what `dyn_view` was.
-- `keyed_children(items, key, view)` is what `dyn_stack` was, and `stateful_children(state, view)` what `dyn_container` was.
+- `keyed_children(items, key, view)` is what `dyn_stack` was, and `stateful_children(state, view)` what `dyn_container` was. A keyed list reruns for the signals that `items` and `key` read, and not for what `view` reads, as before.
 - `Empty::new()` is what `()` was.
 
 A chain that wraps a view in another turns inside out:

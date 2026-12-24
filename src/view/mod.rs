@@ -288,7 +288,7 @@ pub use tuple::*;
 pub use view_ref::ViewRef;
 
 use crate::call_site::CallSite;
-use floem_reactive::{ReadSignal, RwSignal, Scope, SignalGet};
+use floem_reactive::{Effect, ReadSignal, RwSignal, Scope, SignalGet};
 use peniko::kurbo::*;
 use smallvec::SmallVec;
 use std::any::Any;
@@ -459,6 +459,9 @@ pub trait ParentView: HasViewId + Sized {
     ///
     /// When this returns `Some(scope)`, the scope is stored on the view (via `set_scope()`)
     /// so that descendants can find it via `ViewId::find_scope()`.
+    ///
+    /// A view given to it as an argument is built before it and does not find its context.
+    /// Build the view in a closure, `provider.children(move || ..)`, to have it.
     fn scope(&self) -> Option<Scope> {
         None
     }
@@ -500,8 +503,8 @@ pub trait ParentView: HasViewId + Sized {
     /// A removed child's `on_cleanup` actions, and those of its subtree, run before the scope
     /// it was built in is disposed, so signals made in that scope can still be read there.
     ///
-    /// The scope is resolved at the next update by walking up the view hierarchy to find the
-    /// nearest ancestor with a scope (via `ViewId::find_scope()`).
+    /// What a run builds is in a scope of that run, and so is what is nested in it, however deep.
+    /// All of it finds the context of the views around it.
     ///
     /// Each `ParentView` call's children keep the call's place: after the children the view
     /// already held when its first call was made, then in call order.
@@ -579,8 +582,8 @@ pub trait ParentView: HasViewId + Sized {
     /// Writes made in one floem callback rebuild these children once, when it returns, with
     /// every write applied, as [`ParentView::children`] describes.
     ///
-    /// The scope is resolved at build time by walking up the view hierarchy
-    /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
+    /// What is built for a state is in a scope of its own, and so is what is nested in it,
+    /// however deep. All of it finds the context of the views around it.
     ///
     /// ## Example
     /// ```rust,no_run
@@ -641,8 +644,11 @@ pub trait ParentView: HasViewId + Sized {
     /// Writes made in one floem callback rebuild these children once, when it returns, with
     /// every write applied, as [`ParentView::children`] describes.
     ///
-    /// The scope is resolved at build time by walking up the view hierarchy
-    /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
+    /// Each child is built in a scope of its own, and so is what is nested in it, however deep. All
+    /// of it finds the context of the views around it.
+    ///
+    /// The list reruns for the signals that `items_fn` and `key_fn` read. What `view_fn` reads
+    /// is read once: give the child a closure, or children of its own, to follow a signal.
     ///
     /// ## Arguments
     /// - `items_fn`: A function that returns an iterator of items
@@ -681,8 +687,10 @@ pub trait ParentView: HasViewId + Sized {
         let site = CallSite::caller();
         id.setup_reactive_children_deferred(move || {
             id.in_child_call_scope(call, || {
-                let view_fn = Scope::current()
+                let build = Scope::current()
                     .enter_child(move |item: T| Self::holder_of(view_fn(item).into_any()));
+                // What an item reads as it is built would rerun the whole list.
+                let view_fn = move |item| Effect::untrack(|| build(item));
                 let keyed: Rc<std::cell::RefCell<Vec<(ViewId, Scope)>>> = Rc::default();
 
                 site.effect(move |prev_hash_run: Option<HashRun<FxIndexSet<K>>>| {

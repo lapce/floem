@@ -1374,9 +1374,9 @@ impl ViewId {
 
     /// Queue a reactive children setup to run during the next update cycle.
     ///
-    /// The setup function will be called inside the view's scope (resolved via `find_scope()`)
-    /// when the message is processed. Every `ParentView` call sets up its children this way, so
-    /// they are built inside the correct scope for context access.
+    /// The setup function is called when the message is processed, in the scope this was called
+    /// in or in that of the nearest view around this one that has one, whichever is the inner.
+    /// Every `ParentView` call sets up its children this way.
     #[doc(hidden)]
     pub fn setup_reactive_children_deferred(&self, setup: impl FnOnce() + 'static) {
         self.add_update_message(UpdateMessage::SetupReactiveChildren {

@@ -353,29 +353,32 @@ pub struct UpdateCx<'a> {
 /// Deferred setup for a `ParentView` call's children.
 ///
 /// This captures all the setup logic in a closure that will be executed when the
-/// message is processed. The scope is resolved at run time by looking up the parent's
-/// scope in the view hierarchy.
+/// message is processed. The scope is resolved at run time, see [`run`](Self::run).
 pub struct DeferredReactiveSetup {
     view_id: ViewId,
+    /// The scope the call was made in.
+    made_in: Scope,
     setup: Option<Box<dyn FnOnce()>>,
 }
 
 impl DeferredReactiveSetup {
     /// Create a new deferred reactive setup.
     ///
-    /// The setup function will be called inside the view's scope (resolved via `find_scope()`)
-    /// when `run()` is invoked. It should set up the reactive effect and initial children.
+    /// The setup function will be called in the scope that [`run`](Self::run) finds, when it is
+    /// invoked. It should set up the reactive effect and initial children.
     pub fn new(view_id: ViewId, setup: impl FnOnce() + 'static) -> Self {
         Self {
             view_id,
+            made_in: Scope::current(),
             setup: Some(Box::new(setup)),
         }
     }
 
     /// Run the setup inside the view's scope.
     ///
-    /// The scope is resolved by walking up the view hierarchy to find the nearest
-    /// ancestor with a scope. If none is found, uses the current scope.
+    /// The scope is that of the nearest ancestor with one, for its context. The scope the call
+    /// was made in goes before it if it is within that one, or if there is none: an item of a
+    /// list has a scope that its view does not tell of, and what is nested in it ends with it.
     ///
     /// # Panics
     /// Panics if called more than once.
@@ -384,7 +387,10 @@ impl DeferredReactiveSetup {
             .setup
             .take()
             .expect("DeferredReactiveSetup::run called twice");
-        let scope = self.view_id.find_scope().unwrap_or_else(Scope::current);
+        let scope = match self.view_id.find_scope() {
+            Some(found) if !self.made_in.is_within(found) => found,
+            _ => self.made_in,
+        };
         scope.enter(setup)
     }
 }

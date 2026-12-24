@@ -1215,8 +1215,6 @@ fn a_capture_does_not_stop_the_frames(app: &App) {
     // window waits for the system only after a frame that painted.
     app.click(Role::Button, "burst");
     app.let_pass(Duration::from_millis(500));
-    // The views of the capture before read its signals once more.
-    app.expect_diagnostic(DiagnosticKind::DisposedReader);
     app.other().click(Role::Button, "Recapture");
     gaps_of(app, "work 0");
 }
