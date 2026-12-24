@@ -81,7 +81,7 @@ impl SvgLayoutData {
                 if let Some(width) = known_dimensions.width {
                     let height = known_dimensions
                         .height
-                        .unwrap_or_else(|| width / explicit_aspect_ratio);
+                        .unwrap_or(width / explicit_aspect_ratio);
                     return Size { width, height };
                 }
 

@@ -399,7 +399,7 @@ pub(crate) fn key_events(
                         characters = composed;
                     }
                 } else if dead_here {
-                    let accent = typed.as_ref().and_then(&dead_char);
+                    let accent = typed.as_ref().and_then(dead_char);
                     *pending = accent;
                     if ime_allowed {
                         let preedit = accent.map(String::from).unwrap_or_default();
