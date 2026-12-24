@@ -64,6 +64,22 @@ pub struct GlyphRunProps<'a> {
     /// Applied to each glyph's outline, in the font's own space: y points up from the baseline.
     /// `Affine::skew(tan, 0.0)` with a positive `tan` so leans a glyph to the right.
     pub glyph_transform: Option<Affine>,
+    /// Whether to thicken the glyphs, for bold text in a font that has no bold: each edge of a
+    /// stroke moves outward by [`synthetic_bold_strength`]. vger and tiny-skia do; skia and
+    /// vello draw the glyphs as they are.
+    pub synthetic_bold: bool,
+}
+
+/// How far synthetic bold moves each edge of a glyph's strokes outward, for a font of
+/// `font_size`, in the unit of `font_size`. A renderer gives it the size in device pixels.
+///
+/// Half of the width Skia, and so Chrome, adds: 1/24 of the size up to 9 px and 1/32 from 36 px,
+/// and in between on the line from one to the other.
+pub fn synthetic_bold_strength(font_size: f32) -> f32 {
+    const SMALL: (f32, f32) = (9.0, 1.0 / 24.0);
+    const LARGE: (f32, f32) = (36.0, 1.0 / 32.0);
+    let along = ((font_size - SMALL.0) / (LARGE.0 - SMALL.0)).clamp(0.0, 1.0);
+    font_size * (SMALL.1 + along * (LARGE.1 - SMALL.1)) / 2.0
 }
 
 impl<'a> GlyphRunProps<'a> {
@@ -78,6 +94,7 @@ impl<'a> GlyphRunProps<'a> {
             brush_alpha: 1.0,
             transform: Affine::IDENTITY,
             glyph_transform: None,
+            synthetic_bold: false,
         }
     }
 
@@ -126,6 +143,11 @@ impl<'a> GlyphRunProps<'a> {
         self
     }
 
+    pub fn synthetic_bold(mut self, synthetic_bold: bool) -> Self {
+        self.synthetic_bold = synthetic_bold;
+        self
+    }
+
     /// The angle in degrees by which [`glyph_transform`](Self::glyph_transform) leans the glyphs
     /// to the right, for a renderer that can slant a glyph but not transform it.
     pub fn slant_degrees(&self) -> Option<f32> {
@@ -165,5 +187,25 @@ mod tests {
         assert_eq!(props.brush_alpha, 1.0);
         assert_eq!(props.transform, Affine::IDENTITY);
         assert!(props.normalized_coords.is_empty());
+    }
+
+    #[test]
+    fn synthetic_bold_adds_the_width_skia_adds() {
+        // (size, the whole width added), from kStdFakeBoldInterpKeys and
+        // kStdFakeBoldInterpValues in Skia's SkTextFormatParams.h: 9 / 24, 36 / 32, 72 / 32, and
+        // at 16 px 16 * (1/24 - 7/27 * (1/24 - 1/32)).
+        for (size, width) in [
+            (4.5, 0.1875),
+            (9.0, 0.375),
+            (16.0, 0.623_457),
+            (36.0, 1.125),
+            (72.0, 2.25),
+        ] {
+            let strength = synthetic_bold_strength(size);
+            assert!(
+                (2.0 * strength - width).abs() < 1e-5,
+                "at {size} px: {strength} on each side, which should be half of {width}"
+            );
+        }
     }
 }

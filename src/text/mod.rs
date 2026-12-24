@@ -17,7 +17,7 @@ mod placement;
 
 pub use floem_renderer::text::{
     Attrs, AttrsList, AttrsOwned, DEFAULT_FAMILIES, FamilyOwned, FontStyle, FontWeight, FontWidth,
-    Glyph, GlyphRunProps, LineHeightValue, NormalizedCoord,
+    Glyph, GlyphRunProps, LineHeightValue, NormalizedCoord, synthetic_bold_strength,
 };
 pub use floem_style::TextBoxEdge;
 pub use layout::{

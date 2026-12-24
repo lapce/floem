@@ -2,7 +2,7 @@ mod recording;
 
 use anyhow::{Result, anyhow};
 use floem_renderer::Renderer;
-use floem_renderer::text::{Glyph as ParleyGlyph, GlyphRunProps};
+use floem_renderer::text::{Glyph as ParleyGlyph, GlyphRunProps, synthetic_bold_strength};
 use floem_renderer::tiny_skia::{
     self, FillRule, FilterQuality, GradientStop, IntRect, LinearGradient, Mask, MaskType, Paint,
     Path, PathBuilder, Pixmap, PixmapPaint, PremultipliedColorU8, RadialGradient, Shader,
@@ -28,8 +28,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use swash::FontRef;
 use swash::scale::image::Content;
-use swash::scale::{Render, ScaleContext, Source, StrikeWith};
-use swash::zeno::Format;
+use swash::scale::{Render, ScaleContext, Scaler, Source, StrikeWith};
+use swash::zeno::{self, Angle, Format, Vector};
 use tiny_skia::{LineCap, LineJoin};
 
 /// Cache key for rasterized glyphs, replacing cosmic-text's CacheKey.
@@ -46,6 +46,7 @@ struct GlyphCacheKey {
     /// From [`FontInstances::get`].
     instance: u64,
     embolden_bits: u32,
+    synthetic_bold: bool,
     skew_bits: u32,
 }
 
@@ -61,6 +62,7 @@ impl GlyphCacheKey {
         hint: bool,
         instance: u64,
         embolden_strength: f32,
+        synthetic_bold: bool,
         skew: Option<f32>,
     ) -> (Self, f32, f32) {
         let font_size_bits = font_size.to_bits();
@@ -84,6 +86,7 @@ impl GlyphCacheKey {
                 hint,
                 instance,
                 embolden_bits: embolden_strength.to_bits(),
+                synthetic_bold,
                 skew_bits,
             },
             x_floor + (x_bin as f32) / 4.0,
@@ -148,6 +151,48 @@ thread_local! {
     static SCALE_CONTEXT: RefCell<ScaleContext> = RefCell::new(ScaleContext::new());
 }
 
+/// What to do to a glyph's outline once it is emboldened: move it back by `bold`, the part of the
+/// strength that is synthetic bold, as swash's embolden leaves the left and lower edges where they
+/// are, then slant it.
+fn outline_transform(bold: f32, skew: Option<f32>) -> Option<zeno::Transform> {
+    if bold == 0.0 && skew.is_none() {
+        return None;
+    }
+    let mut transform =
+        zeno::Transform::skew(Angle::from_degrees(skew.unwrap_or(0.0)), Angle::ZERO);
+    transform.x = -bold * (1.0 + transform.yx);
+    transform.y = -bold;
+    Some(transform)
+}
+
+/// Renders a glyph with its edges `embolden` device pixels thicker, and `bold` more for synthetic
+/// bold. A color glyph is not thickened, and so not moved.
+fn render_glyph(
+    scaler: &mut Scaler<'_>,
+    glyph_id: u16,
+    offset: Vector,
+    embolden: f32,
+    bold: f32,
+    skew: Option<f32>,
+) -> Option<swash::scale::image::Image> {
+    let mut render = |sources: &[Source], bold: f32| {
+        Render::new(sources)
+            .format(Format::Alpha)
+            .offset(offset)
+            .embolden(embolden + bold)
+            .transform(outline_transform(bold, skew))
+            .render(scaler, glyph_id)
+    };
+    render(
+        &[
+            Source::ColorOutline(0),
+            Source::ColorBitmap(StrikeWith::BestFit),
+        ],
+        0.0,
+    )
+    .or_else(|| render(&[Source::Outline], bold))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn cache_glyph(
     cache_color: CacheColor,
@@ -158,6 +203,7 @@ fn cache_glyph(
     hint: bool,
     normalized_coords: &[i16],
     embolden_strength: f32,
+    synthetic_bold: bool,
     skew: Option<f32>,
     offset_x: f32,
     offset_y: f32,
@@ -187,26 +233,14 @@ fn cache_glyph(
             .normalized_coords(normalized_coords)
             .build();
 
-        let mut render = Render::new(&[
-            Source::ColorOutline(0),
-            Source::ColorBitmap(StrikeWith::BestFit),
-            Source::Outline,
-        ]);
-        render
-            .format(Format::Alpha)
-            // swash's offset is y-up, so moving a glyph down the screen takes a negative y.
-            .offset(swash::zeno::Vector::new(
-                offset_x.fract(),
-                -offset_y.fract(),
-            ))
-            .embolden(embolden_strength);
-        if let Some(angle) = skew {
-            render.transform(Some(swash::zeno::Transform::skew(
-                swash::zeno::Angle::from_degrees(angle),
-                swash::zeno::Angle::ZERO,
-            )));
-        }
-        render.render(&mut scaler, glyph_id)
+        let bold = if synthetic_bold {
+            synthetic_bold_strength(font_size)
+        } else {
+            0.0
+        };
+        // swash's offset is y-up, so moving a glyph down the screen takes a negative y.
+        let offset = Vector::new(offset_x.fract(), -offset_y.fract());
+        render_glyph(&mut scaler, glyph_id, offset, embolden_strength, bold, skew)
     })?;
 
     let result = if image.placement.width == 0 || image.placement.height == 0 {
@@ -1462,6 +1496,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
                 props.hint,
                 instance,
                 scaled_embolden,
+                props.synthetic_bold,
                 skew,
             );
 
@@ -1474,6 +1509,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
                 props.hint,
                 props.normalized_coords,
                 scaled_embolden,
+                props.synthetic_bold,
                 skew,
                 new_x,
                 new_y,
@@ -2396,7 +2432,7 @@ mod tests {
         let glyph_id = font_ref.charmap().map('G');
         let instance = FONT_INSTANCES.with_borrow_mut(|fi| fi.get(coords));
         let (key, x, y) = GlyphCacheKey::new(
-            1, 0, glyph_id, size, 10.0, 20.0, false, instance, embolden, None,
+            1, 0, glyph_id, size, 10.0, 20.0, false, instance, embolden, false, None,
         );
         let glyph = cache_glyph(
             cache_color,
@@ -2407,6 +2443,7 @@ mod tests {
             false,
             coords,
             embolden,
+            false,
             None,
             x,
             y,
@@ -2455,7 +2492,8 @@ mod tests {
     #[test]
     fn identical_glyph_draws_share_a_key() {
         let instance = FontInstances::default().get(&[BOLD]);
-        let key = || GlyphCacheKey::new(1, 0, 5, 24.0, 10.3, 20.7, false, instance, 0.4, None).0;
+        let key =
+            || GlyphCacheKey::new(1, 0, 5, 24.0, 10.3, 20.7, false, instance, 0.4, false, None).0;
         assert!(key() == key());
     }
 
@@ -2468,7 +2506,7 @@ mod tests {
         let font_ref = FontRef::from_index(FIRA_SANS, 0).expect("Fira Sans");
         let glyph_id = font_ref.charmap().map('H');
         let (key, bin_x, bin_y) =
-            GlyphCacheKey::new(2, 0, glyph_id, 28.0, x, y, false, 0, 0.0, None);
+            GlyphCacheKey::new(2, 0, glyph_id, 28.0, x, y, false, 0, 0.0, false, None);
         let glyph = cache_glyph(
             CacheColor(false),
             key,
@@ -2478,6 +2516,7 @@ mod tests {
             false,
             &[],
             0.0,
+            false,
             None,
             bin_x,
             bin_y,
@@ -2540,9 +2579,9 @@ mod tests {
     #[test]
     fn draws_in_one_bin_share_a_key_and_rasterise_at_the_bin_position() {
         let (first, first_x, first_y) =
-            GlyphCacheKey::new(1, 0, 5, 24.0, 10.26, 20.51, false, 0, 0.0, None);
+            GlyphCacheKey::new(1, 0, 5, 24.0, 10.26, 20.51, false, 0, 0.0, false, None);
         let (second, second_x, second_y) =
-            GlyphCacheKey::new(1, 0, 5, 24.0, 10.49, 20.74, false, 0, 0.0, None);
+            GlyphCacheKey::new(1, 0, 5, 24.0, 10.49, 20.74, false, 0, 0.0, false, None);
         assert!(first == second, "one bin, one key");
         assert_eq!(
             ((first_x, first_y), (second_x, second_y)),
@@ -2847,6 +2886,229 @@ mod tests {
         assert!(
             !Arc::ptr_eq(&first, &again),
             "after a frame that did not draw it, the svg is rasterised again"
+        );
+    }
+
+    /// How far the drawn "I" leans to the right, in degrees: between the middle of its ink a
+    /// quarter of the way down and three quarters of the way down.
+    fn lean(pixels: &[u8]) -> f64 {
+        let middle = |y: u32| {
+            let (mut ink, mut moment) = (0.0, 0.0);
+            for x in 0..SIZE {
+                let alpha = f64::from(pixels[((y * SIZE + x) * 4 + 3) as usize]);
+                ink += alpha;
+                moment += alpha * f64::from(x);
+            }
+            (ink > 0.0).then_some(moment / ink)
+        };
+        let rows: Vec<u32> = (0..SIZE).filter(|&y| middle(y).is_some()).collect();
+        assert!(rows.len() > 20, "the I is drawn over rows {rows:?}");
+        let (upper, lower) = (rows[rows.len() / 4], rows[rows.len() * 3 / 4]);
+        let run = middle(upper).unwrap() - middle(lower).unwrap();
+        run.atan2(f64::from(lower - upper)).to_degrees()
+    }
+
+    fn slanted(degrees: f64) -> Option<Affine> {
+        Some(Affine::skew(degrees.to_radians().tan(), 0.0))
+    }
+
+    /// The edges of an "I" drawn with its origin at (20, 80), from the coverage of the pixels
+    /// across its middle and down its middle. `px` is its size in device pixels.
+    #[derive(Clone, Copy, Debug)]
+    struct Stem {
+        left: f32,
+        width: f32,
+        top: f32,
+        bottom: f32,
+    }
+
+    impl Stem {
+        fn new(alpha: impl Fn(u32, u32) -> u8, px: f32) -> Self {
+            let alpha = |x, y| f32::from(alpha(x, y)) / 255.0;
+            // Half of Fira Sans' cap height up.
+            let y = 80 - (px * 0.345) as u32;
+            let first = (0..SIZE).find(|&x| alpha(x, y) > 0.0).expect("ink");
+            let width = (0..SIZE).map(|x| alpha(x, y)).sum();
+            let left = first as f32 + 1.0 - alpha(first, y);
+            let x = (left + width / 2.0) as u32;
+            let first = (0..SIZE).find(|&y| alpha(x, y) > 0.0).expect("ink");
+            let last = (0..SIZE).rev().find(|&y| alpha(x, y) > 0.0).expect("ink");
+            Self {
+                left,
+                width,
+                top: first as f32 + 1.0 - alpha(x, first) / alpha(x, y),
+                bottom: last as f32 + alpha(x, last) / alpha(x, y),
+            }
+        }
+    }
+
+    const SIZE: u32 = 100;
+
+    struct NoWindow;
+
+    impl raw_window_handle::HasWindowHandle for NoWindow {
+        fn window_handle(
+            &self,
+        ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+            Err(raw_window_handle::HandleError::Unavailable)
+        }
+    }
+
+    impl raw_window_handle::HasDisplayHandle for NoWindow {
+        fn display_handle(
+            &self,
+        ) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
+            Err(raw_window_handle::HandleError::Unavailable)
+        }
+    }
+
+    /// Fira Sans' "I" with its origin at (20, 80), as RGBA rows of a [`SIZE`] square.
+    fn drawn_i(
+        size: f32,
+        scale: f64,
+        font_embolden: f32,
+        synthetic_bold: bool,
+        glyph_transform: Option<Affine>,
+    ) -> Vec<u8> {
+        let font = peniko::FontData::new(peniko::Blob::new(Arc::new(FIRA_SANS.to_vec())), 0);
+        let font_ref = FontRef::from_index(FIRA_SANS, 0).expect("Fira Sans");
+        let props = GlyphRunProps::new(&font)
+            .font_size(size)
+            .glyph_transform(glyph_transform)
+            .synthetic_bold(synthetic_bold);
+        let glyph = ParleyGlyph {
+            id: font_ref.charmap().map('I').into(),
+            x: 0.0,
+            y: 0.0,
+            advance: 0.0,
+        };
+        let mut renderer =
+            TinySkiaRenderer::<NoWindow>::new_offscreen(SIZE, SIZE, 1.0, font_embolden)
+                .expect("a renderer");
+        renderer.begin(true);
+        renderer.set_transform(Affine::scale(scale));
+        let origin = Point::new(20.0 / scale, 80.0 / scale);
+        renderer.draw_glyphs(origin, &props, std::iter::once(glyph));
+        let frame = renderer.finish(|| {}).captured().expect("a frame");
+        frame.image.data.data().to_vec()
+    }
+
+    fn drawn_stem(size: f32, scale: f64, font_embolden: f32, synthetic_bold: bool) -> Stem {
+        let frame = drawn_i(size, scale, font_embolden, synthetic_bold, None);
+        Stem::new(
+            |x, y| frame[((y * SIZE + x) * 4 + 3) as usize],
+            size * scale as f32,
+        )
+    }
+
+    #[test]
+    fn synthetic_bold_thickens_a_stroke_by_skias_width() {
+        // The width Skia adds at each size, as in floem_renderer's own test.
+        for (size, scale, added) in [
+            (9.0, 1.0, 0.375),
+            (16.0, 1.0, 0.623_457),
+            (36.0, 1.0, 1.125),
+            (72.0, 1.0, 2.25),
+            (18.0, 2.0, 1.125),
+        ] {
+            let regular = drawn_stem(size, scale, 0.0, false);
+            let bold = drawn_stem(size, scale, 0.0, true);
+            let grown = bold.width - regular.width;
+            assert!(
+                (grown - added).abs() < 0.03,
+                "at {size} px and scale {scale} the stem grows by {grown}, not {added}"
+            );
+        }
+    }
+
+    #[test]
+    fn synthetic_bold_grows_a_glyph_alike_on_each_side() {
+        for (size, scale, each) in [(36.0, 1.0, 0.5625), (72.0, 1.0, 1.125), (18.0, 2.0, 0.5625)] {
+            let regular = drawn_stem(size, scale, 0.0, false);
+            let bold = drawn_stem(size, scale, 0.0, true);
+            let right = |stem: Stem| stem.left + stem.width;
+            let grown = [
+                regular.left - bold.left,
+                right(bold) - right(regular),
+                regular.top - bold.top,
+                bold.bottom - regular.bottom,
+            ];
+            assert!(
+                grown.iter().all(|grown| (grown - each).abs() < 0.05),
+                "at {size} px and scale {scale} the left, right, top and bottom edges move out \
+                 by {grown:?}, not {each}"
+            );
+        }
+    }
+
+    #[test]
+    fn synthetic_bold_adds_to_the_windows_embolden() {
+        let window = drawn_stem(36.0, 1.0, 0.25, false);
+        let both = drawn_stem(36.0, 1.0, 0.25, true);
+        let (left, width) = (window.left - both.left, both.width - window.width);
+        assert!(
+            (left - 0.5625).abs() < 0.05 && (width - 1.125).abs() < 0.05,
+            "in a window with an embolden of its own the stem grows by {width}, {left} of it left"
+        );
+    }
+
+    #[test]
+    fn synthetic_bold_keeps_the_slant() {
+        let lean = |bold| {
+            let frame = drawn_i(72.0, 1.0, 0.0, bold, slanted(14.0));
+            let ink: u32 = frame.chunks(4).map(|pixel| u32::from(pixel[3])).sum();
+            (lean(&frame), ink)
+        };
+        let ((regular, thin), (bold, thick)) = (lean(false), lean(true));
+        assert!(
+            (regular - 14.0).abs() < 1.0 && (bold - regular).abs() < 0.5,
+            "an I slanted by 14 degrees leans {regular}, and {bold} in bold"
+        );
+        assert!(
+            thick > thin,
+            "the bold I has {thick} of ink, the regular one {thin}"
+        );
+    }
+
+    #[test]
+    fn a_glyph_and_its_synthetic_bold_each_keep_their_pixels_whichever_draws_first() {
+        assert_draw_order_invariant(
+            || drawn_i(24.0, 1.0, 0.0, false, None),
+            || drawn_i(24.0, 1.0, 0.0, true, None),
+            "regular and synthetic bold",
+        );
+        // The same thickness in all, from two windows.
+        assert_draw_order_invariant(
+            || drawn_i(36.0, 1.0, 0.5625, false, None),
+            || drawn_i(36.0, 1.0, 0.0, true, None),
+            "a window's embolden and synthetic bold",
+        );
+    }
+
+    /// The variable test font's "G", drawn as a red color outline.
+    const COLOR_FONT: &[u8] = include_bytes!("../tests/fonts/NotoSansSubset-COLR.ttf");
+
+    #[test]
+    fn a_color_glyph_is_neither_thickened_nor_moved() {
+        let font_ref = FontRef::from_index(COLOR_FONT, 0).expect("the color test font");
+        let glyph_id = font_ref.charmap().map('G');
+        let drawn = |bold: f32| {
+            let mut context = ScaleContext::new();
+            let mut scaler = context.builder(font_ref).size(40.0).build();
+            let offset = Vector::new(0.25, 0.0);
+            let image = render_glyph(&mut scaler, glyph_id, offset, 0.0, bold, None);
+            let image = image.expect("an image");
+            let content = matches!(image.content, swash::scale::image::Content::Color);
+            assert!(content, "a color glyph");
+            let place = image.placement;
+            (
+                (place.left, place.top, place.width, place.height),
+                image.data,
+            )
+        };
+        assert!(
+            drawn(synthetic_bold_strength(40.0)) == drawn(0.0),
+            "a color glyph changes with synthetic bold"
         );
     }
 }
