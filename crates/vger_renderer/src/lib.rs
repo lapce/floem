@@ -6,7 +6,7 @@ use std::sync::mpsc::sync_channel;
 use anyhow::Result;
 use floem_renderer::gpu_resources::GpuResources;
 use floem_renderer::text::{Glyph, GlyphRunProps};
-use floem_renderer::{Img, Renderer, tiny_skia};
+use floem_renderer::{FinishedFrame, Img, Renderer, tiny_skia};
 use floem_vger_rs::{FontInstance, GlyphImage, GlyphKey, Image, PaintIndex, PixelFormat, Vger};
 use peniko::kurbo::{Size, Stroke};
 use peniko::{Blob, ImageData, LinearGradientPosition};
@@ -571,17 +571,18 @@ impl Renderer for VgerRenderer {
         apply_scissor(&mut self.vger, active);
     }
 
-    fn finish(&mut self) -> Option<peniko::ImageBrush> {
+    fn finish(&mut self, pre_present: impl FnOnce()) -> FinishedFrame {
         if self.capture {
-            self.render_image()
+            let image = self.render_image();
+            image.map_or(FinishedFrame::Dropped, FinishedFrame::Captured)
         } else {
             let frame = match self.surface.get_current_texture() {
                 Ok(frame) => frame,
                 Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
                     self.surface.configure(&self.device, &self.config);
-                    return None;
+                    return FinishedFrame::Dropped;
                 }
-                _ => return None,
+                _ => return FinishedFrame::Dropped,
             };
             let texture_view = frame
                 .texture
@@ -603,8 +604,9 @@ impl Renderer for VgerRenderer {
             };
 
             self.vger.encode(&desc);
+            pre_present();
             frame.present();
-            None
+            FinishedFrame::Presented
         }
     }
 

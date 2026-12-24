@@ -194,7 +194,7 @@ impl App {
 
     /// The middle of the node with `role` and `label`, in physical pixels.
     #[track_caller]
-    fn middle_of(&self, role: Role, label: &str) -> (f64, f64) {
+    pub fn middle_of(&self, role: Role, label: &str) -> (f64, f64) {
         let bounds = self.bounds_of(role, label);
         ((bounds.x0 + bounds.x1) / 2.0, (bounds.y0 + bounds.y1) / 2.0)
     }

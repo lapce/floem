@@ -1,4 +1,7 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use slotmap::{SecondaryMap, SlotMap};
@@ -6,6 +9,7 @@ use smallvec::SmallVec;
 use taffy::MaybeResolve;
 
 use super::{AnyView, state::ViewState};
+use crate::platform::Instant;
 use crate::window::clock::Clock;
 use crate::{BoxTree, ElementId, IntoView, view::ViewId};
 
@@ -246,6 +250,8 @@ pub(crate) struct ViewStorage {
     pub(crate) overlays: SecondaryMap<ViewId, ViewId>,
     /// Each window's clock, by its root, when it is not the system clock.
     pub(crate) clocks: SecondaryMap<ViewId, Clock>,
+    /// The last time each window on the system's clock was told.
+    pub(crate) told: SecondaryMap<ViewId, Cell<Instant>>,
     /// The views whose cleanup has run, and whose scope may be gone, that are still there until
     /// the message that removes them is handled.
     pub(crate) leaving: FxHashSet<ViewId>,
@@ -297,6 +303,7 @@ impl ViewStorage {
             )),
             overlays: Default::default(),
             clocks: Default::default(),
+            told: Default::default(),
             leaving: Default::default(),
             taffy_to_view: FxHashMap::default(),
         }

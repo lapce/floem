@@ -401,6 +401,10 @@ impl HeadlessHarness {
 
     /// Moves the time animations and style transitions read forward by `by`, for every window
     /// of the thread's harnesses. That time stands still otherwise, however long the test takes.
+    ///
+    /// On the way it runs the timers that fall due and the frames each window asks for, a 60th of
+    /// a second apart, in the order of their times, as
+    /// [`HeadlessApp::advance_clock`](crate::HeadlessApp::advance_clock) says.
     pub fn advance_clock(&mut self, by: Duration) {
         with_app(|app| app.advance_clock(by));
     }

@@ -36,7 +36,7 @@ use crate::{
     inspector::{Capture, profiler::Profile},
     message::{UpdateMessage, tell_window},
     platform::clipboard::Clipboard,
-    timer::{PendingTimer, Timer},
+    timer::{FrameAction, PendingTimer, Timer},
     view::IntoView,
     view::ViewId,
     window::{
@@ -298,8 +298,8 @@ pub(crate) enum AppUpdateEvent {
     RequestTimer {
         timer: PendingTimer,
     },
-    RequestAnimationTimer {
-        timer: PendingTimer,
+    RequestFrame {
+        action: FrameAction,
         window_id: WindowId,
     },
     CancelTimer {
@@ -313,19 +313,14 @@ pub(crate) enum AppUpdateEvent {
         /// The roots of the windows that have it queued among what else they are told.
         told: Vec<ViewId>,
     },
-    AnimationFrame(bool, WindowId),
 }
 
 /// Whether something asked of the app on this thread, such as a window or a timer, is not done.
 /// Frames do not count: a view that animates asks for the next one in each.
 pub(crate) fn app_requests_queued() -> bool {
     APP_UPDATE_EVENTS.with_borrow(|events| {
-        events.iter().any(|event| {
-            !matches!(
-                event,
-                AppUpdateEvent::RequestAnimationTimer { .. } | AppUpdateEvent::AnimationFrame(..)
-            )
-        })
+        let frame = |event: &_| matches!(event, AppUpdateEvent::RequestFrame { .. });
+        events.iter().any(|event| !frame(event))
     })
 }
 

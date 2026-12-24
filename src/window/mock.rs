@@ -5,7 +5,7 @@
 
 use std::fmt;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use raw_window_handle::{
     AppKitDisplayHandle, AppKitWindowHandle, DisplayHandle, HandleError, HasDisplayHandle,
@@ -34,7 +34,7 @@ pub struct MockWindow {
     scale_factor: Mutex<f64>,
     surface_size: Mutex<PhysicalSize<u32>>,
     title: Mutex<String>,
-    visible: bool,
+    visible: AtomicBool,
     maximized: bool,
     minimized: bool,
     resizable: bool,
@@ -53,6 +53,8 @@ pub struct MockWindow {
     told: Mutex<Vec<String>>,
     #[cfg(test)]
     redraws: AtomicUsize,
+    #[cfg(test)]
+    pub(crate) monitor: Mutex<Option<MonitorHandle>>,
     /// How far the frame reaches past the content.
     #[cfg(test)]
     frame: Mutex<PhysicalInsets<u32>>,
@@ -67,7 +69,7 @@ impl MockWindow {
             scale_factor: Mutex::new(1.0),
             surface_size: Mutex::new(PhysicalSize::new(800, 600)),
             title: Mutex::new(String::new()),
-            visible: true,
+            visible: AtomicBool::new(true),
             maximized: false,
             minimized: false,
             resizable: true,
@@ -86,6 +88,8 @@ impl MockWindow {
             told: Default::default(),
             #[cfg(test)]
             redraws: AtomicUsize::new(0),
+            #[cfg(test)]
+            monitor: Mutex::new(None),
             #[cfg(test)]
             frame: Default::default(),
         }
@@ -145,7 +149,7 @@ impl MockWindow {
         Self {
             maximized: true,
             minimized: true,
-            visible: false,
+            visible: AtomicBool::new(false),
             ..Self::new()
         }
     }
@@ -348,14 +352,14 @@ impl Window for MockWindow {
         // No-op for mock
     }
 
-    #[allow(unused_variables)] // only the tests read it
     fn set_visible(&self, visible: bool) {
+        self.visible.store(visible, Ordering::SeqCst);
         #[cfg(test)]
         self.hear(format!("visible {visible}"));
     }
 
     fn is_visible(&self) -> Option<bool> {
-        Some(self.visible)
+        Some(self.visible.load(Ordering::SeqCst))
     }
 
     fn set_resizable(&self, _resizable: bool) {
@@ -511,6 +515,9 @@ impl Window for MockWindow {
     }
 
     fn current_monitor(&self) -> Option<MonitorHandle> {
+        #[cfg(test)]
+        return self.monitor.lock().unwrap().clone();
+        #[cfg(not(test))]
         None
     }
 

@@ -603,7 +603,8 @@ fn a_descendant_of_a_new_view_plays_its_create_animation() {
             value.set(1);
             harness.rebuild();
             if old_leaves_slowly {
-                past_the_animations(&mut harness);
+                // One frame finds the old view's animation over, the next has the new view.
+                harness.advance_clock(DURATION + Duration::from_secs(1) / 30);
             }
             harness.advance_clock(DURATION / 2);
             harness.rebuild();

@@ -9,10 +9,13 @@ use floem_test::accesskit::Role;
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt, EventMask,
-    Window as XWindow,
+    AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ChangeWindowAttributesAux,
+    ConfigureWindowAux, ConnectionExt, CreateWindowAux, EventMask, ImageFormat,
+    MOTION_NOTIFY_EVENT, StackMode, Window as XWindow, WindowClass,
 };
+use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
+use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT};
 
 use crate::driver::App;
 
@@ -269,4 +272,98 @@ fn property(server: &RustConnection, window: XWindow, name: u32) -> Option<Strin
         .reply()
         .ok()?;
     (reply.type_ != 0).then(|| String::from_utf8(reply.value).unwrap())
+}
+
+/// A pixel of the screen that a window shows.
+pub struct Spot {
+    server: RustConnection,
+    root: XWindow,
+    at: (i16, i16),
+}
+
+/// A blue window over a [`Spot`], until it drops.
+pub struct Cover<'a> {
+    server: &'a RustConnection,
+    window: XWindow,
+}
+
+impl Spot {
+    /// The pixel at `at` in the window with `title`, which is raised.
+    pub fn of(title: &str, at: (f64, f64)) -> Spot {
+        let (server, window) = find(title);
+        let root = server.query_tree(window).unwrap().reply().unwrap().root;
+        let raise = ConfigureWindowAux::new().stack_mode(StackMode::ABOVE);
+        server.configure_window(window, &raise).unwrap();
+        let (x, y) = (at.0 as i16, at.1 as i16);
+        let on_root = server.translate_coordinates(window, root, x, y).unwrap();
+        let on_root = on_root.reply().unwrap();
+        Spot {
+            root,
+            at: (on_root.dst_x, on_root.dst_y),
+            server,
+        }
+    }
+
+    /// Red, green and blue as the screen shows them.
+    pub fn colour(&self) -> [u8; 3] {
+        let (x, y) = self.at;
+        let image = self
+            .server
+            .get_image(ImageFormat::Z_PIXMAP, self.root, x, y, 1, 1, !0);
+        let data = image.unwrap().reply().unwrap().data;
+        [data[2], data[1], data[0]]
+    }
+
+    /// Turns the wheel down by `notches` with the pointer here, all at once.
+    pub fn turn_wheel(&self, notches: usize) {
+        const DOWN: u8 = 5;
+        let (x, y) = self.at;
+        let send = |kind, detail| {
+            let sent = self
+                .server
+                .xtest_fake_input(kind, detail, 0, self.root, x, y, 0);
+            sent.unwrap();
+        };
+        send(MOTION_NOTIFY_EVENT, 0);
+        for _ in 0..notches {
+            send(BUTTON_PRESS_EVENT, DOWN);
+            send(BUTTON_RELEASE_EVENT, DOWN);
+        }
+        self.server.get_input_focus().unwrap().reply().unwrap();
+    }
+
+    pub fn cover(&self) -> Cover<'_> {
+        let window = self.server.generate_id().unwrap();
+        let (x, y) = self.at;
+        let look = CreateWindowAux::new()
+            .override_redirect(1)
+            .background_pixel(0x0000ff);
+        self.server
+            .create_window(
+                COPY_DEPTH_FROM_PARENT,
+                window,
+                self.root,
+                x - 30,
+                y - 30,
+                60,
+                60,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                COPY_FROM_PARENT,
+                &look,
+            )
+            .unwrap();
+        self.server.map_window(window).unwrap().check().unwrap();
+        Cover {
+            server: &self.server,
+            window,
+        }
+    }
+}
+
+impl Drop for Cover<'_> {
+    fn drop(&mut self) {
+        self.server.destroy_window(self.window).unwrap();
+        self.server.flush().unwrap();
+    }
 }
