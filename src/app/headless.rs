@@ -2,17 +2,20 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use floem_reactive::Runtime;
 use floem_renderer::gpu_resources::GpuResources;
-use peniko::kurbo::Size;
+use peniko::kurbo::{Point, Size};
 use winit::cursor::{CustomCursor, CustomCursorSource};
-use winit::error::{CreateWindowError, CustomCursorError};
+use winit::data_transfer::{DataTransfer, DataTransferId, TransferType, TypeHint, TypedData};
+use winit::error::{CreateWindowError, CustomCursorError, FetchError, UnknownTransfer};
 use winit::event::WindowEvent;
 use winit::event_loop::{
-    ActiveEventLoop, ControlFlow, DeviceEvents, EventLoopProxy, OwnedDisplayHandle,
+    ActiveEventLoop, AsyncRequestSerial, ControlFlow, DeviceEvents, DndAction, EventLoopProxy,
+    OwnedDisplayHandle,
 };
 use winit::monitor::MonitorHandle;
 use winit::window::{Theme, Window, WindowAttributes, WindowId};
@@ -28,6 +31,7 @@ use crate::platform::Instant;
 use crate::view::{View, ViewId};
 use crate::window::clock::Clock;
 use crate::window::current::set_current_root;
+use crate::window::file_drag::path_to_file_uri;
 use crate::window::handle::{HeadlessConfig, WindowHandle};
 use crate::window::mock::{MockWindow, NoHandle};
 
@@ -155,6 +159,80 @@ impl HeadlessApp {
     pub fn send_window_event(&mut self, window: WindowId, event: WindowEvent) {
         self.deliver_window_event(window, event);
         self.pump();
+    }
+
+    /// Drags the files `paths` from outside the app over `window` and drops them at `position`,
+    /// which is from the top left corner of the window's content.
+    ///
+    /// The window gets what a desktop sends it: the files come in, are moved over `position` and
+    /// are dropped, which the views there hear as
+    /// [`FileDragEnter`](crate::event::listener::FileDragEnter),
+    /// [`FileDragMove`](crate::event::listener::FileDragMove) and
+    /// [`FileDragDrop`](crate::event::listener::FileDragDrop). The files need not exist. A
+    /// relative path is taken from the current directory, as a desktop gives whole paths. With no
+    /// path nothing is dropped.
+    pub fn drop_files(
+        &mut self,
+        window: WindowId,
+        position: Point,
+        paths: impl IntoIterator<Item = impl Into<PathBuf>>,
+    ) {
+        let Some(handle) = self.window_mut(window) else {
+            return;
+        };
+        let scale = handle.window_state.effective_scale();
+        let position = winit::dpi::PhysicalPosition::new(position.x * scale, position.y * scale);
+        let uris = paths.into_iter().map(Into::into).map(|path: PathBuf| {
+            let whole = std::path::absolute(&path).unwrap_or(path);
+            path_to_file_uri(&whole)
+        });
+        let id = DataTransferId::from_raw(1);
+        self.event_loop.dragged.replace(Some(DraggedFiles {
+            id,
+            uris: uris.collect(),
+            fetched: None,
+            accepted: false,
+        }));
+
+        let entered = WindowEvent::DragEntered {
+            id,
+            position: Some(position),
+        };
+        self.send_window_event(window, entered);
+        let fetched = self.event_loop.dragged.borrow().as_ref().and_then(|files| {
+            let value = Arc::new(Uris(files.uris.clone()));
+            files.fetched.map(|serial| (serial, value))
+        });
+        if let Some((serial, value)) = fetched {
+            let received = WindowEvent::DataTransferReceived { id, serial, value };
+            self.send_window_event(window, received);
+        }
+        let is_accepted = |files: &DraggedFiles| files.accepted;
+        let accepted = self
+            .event_loop
+            .dragged
+            .borrow()
+            .as_ref()
+            .is_some_and(is_accepted);
+        let proposed_action = Some(DndAction::Copy);
+        if accepted {
+            let moved = WindowEvent::DragPosition {
+                id,
+                position,
+                proposed_action,
+            };
+            self.send_window_event(window, moved);
+            self.send_window_event(
+                window,
+                WindowEvent::DragDropped {
+                    id,
+                    proposed_action,
+                },
+            );
+        } else {
+            self.send_window_event(window, WindowEvent::DragLeft { id });
+        }
+        self.event_loop.dragged.take();
     }
 
     /// Delivers `event` to `window` without the app's work that follows, as one event of a
@@ -456,6 +534,57 @@ fn headless_window_handle(
 struct HeadlessEventLoop {
     exiting: Cell<bool>,
     control_flow: Cell<ControlFlow>,
+    dragged: RefCell<Option<DraggedFiles>>,
+}
+
+/// Files that [`HeadlessApp::drop_files`] drags over a window, and what the app asked of them.
+#[derive(Debug)]
+struct DraggedFiles {
+    id: DataTransferId,
+    uris: Vec<String>,
+    fetched: Option<AsyncRequestSerial>,
+    accepted: bool,
+}
+
+impl HeadlessEventLoop {
+    /// Runs `f` on the files dragged now, if `id` is theirs.
+    fn with_dragged<R>(
+        &self,
+        id: DataTransferId,
+        f: impl FnOnce(&mut DraggedFiles) -> R,
+    ) -> Result<R, UnknownTransfer> {
+        let mut dragged = self.dragged.borrow_mut();
+        let files = dragged.as_mut().filter(|files| files.id == id);
+        files.map(f).ok_or(UnknownTransfer(id))
+    }
+}
+
+/// The URIs of dragged files: what a transfer offers, and what it gives when asked.
+#[derive(Debug)]
+struct Uris(Vec<String>);
+
+impl DataTransfer for Uris {
+    fn for_each_available_type<'this>(
+        &'this self,
+        func: &mut dyn FnMut(&'this dyn TransferType) -> std::ops::ControlFlow<()>,
+    ) {
+        let _ = func(&TypeHint::UriList);
+    }
+}
+
+impl TypedData for Uris {
+    fn type_(&self) -> &dyn TransferType {
+        &TypeHint::UriList
+    }
+    fn try_read(&self) -> Option<Box<dyn std::io::BufRead>> {
+        None
+    }
+    fn try_as_uris(&self) -> std::io::Result<Vec<String>> {
+        Ok(self.0.clone())
+    }
+    fn try_as_string(&self) -> std::io::Result<String> {
+        Err(std::io::Error::other("these are URIs"))
+    }
 }
 
 impl ActiveEventLoop for HeadlessEventLoop {
@@ -508,6 +637,28 @@ impl ActiveEventLoop for HeadlessEventLoop {
     }
     fn rwh_06_handle(&self) -> &dyn raw_window_handle::HasDisplayHandle {
         &NoHandle
+    }
+    fn data_transfer(&self, id: DataTransferId) -> Result<Box<dyn DataTransfer>, UnknownTransfer> {
+        self.with_dragged(id, |files| {
+            Box::new(Uris(files.uris.clone())) as Box<dyn DataTransfer>
+        })
+    }
+    fn fetch_data_transfer(
+        &self,
+        id: DataTransferId,
+        _: &dyn TransferType,
+    ) -> Result<AsyncRequestSerial, FetchError> {
+        let serial = AsyncRequestSerial::get();
+        self.with_dragged(id, |files| files.fetched = Some(serial))
+            .map(|()| serial)
+            .map_err(|UnknownTransfer(id)| FetchError::UnknownTransfer(id))
+    }
+    fn set_valid_dnd_actions(
+        &self,
+        id: DataTransferId,
+        actions: &[DndAction],
+    ) -> Result<(), UnknownTransfer> {
+        self.with_dragged(id, |files| files.accepted = !actions.is_empty())
     }
 }
 
@@ -2720,6 +2871,65 @@ pub(crate) mod tests {
             .expect("the view")
             .layout_rect_in_parent()
             .width()
+    }
+
+    #[test]
+    fn files_dropped_on_a_window_come_in_move_and_drop_where_they_are_let_go() {
+        use crate::event::{FileDragEvent, listener};
+        use crate::kurbo::Point;
+
+        let here = std::env::current_dir().unwrap();
+        let whole = here.join("no such file, 100% #1.txt");
+        let paths = Some(vec![whole.clone(), here.join("b.txt")]);
+        for (os_scale, app_scale) in [(1., 1.), (2., 1.), (2., 1.5)] {
+            let heard = Rc::new(RefCell::new(Vec::new()));
+            let log = heard.clone();
+            let view = move |_| {
+                Empty::new()
+                    .style(|s| s.absolute().inset(20.).size(50., 50.))
+                    .on_event_cont(listener::AnyFileDrag, move |_, event| {
+                        let kind = match event {
+                            FileDragEvent::Enter(_) => "enter",
+                            FileDragEvent::Move(_) => "move",
+                            FileDragEvent::Leave(_) => "leave",
+                            FileDragEvent::Drop(_) => "drop",
+                        };
+                        let paths = event.paths().map(|paths| paths.to_vec());
+                        log.borrow_mut().push((kind, event.logical_point(), paths));
+                    })
+            };
+            let mut app = app().open_window(view, None).run_headless();
+            let window = app.windows()[0];
+            app.send_window_event(
+                window,
+                WindowEvent::ScaleFactorChanged {
+                    scale_factor: os_scale,
+                    surface_size_writer: winit::event::SurfaceSizeWriter::new(
+                        std::sync::Weak::new(),
+                    ),
+                },
+            );
+            Window::from(window).set_scale(app_scale);
+            app.settle().unwrap();
+
+            app.drop_files(window, Point::new(30., 40.), Vec::<String>::new());
+            app.drop_files(window, Point::new(150., 40.), ["b.txt"]);
+            assert_eq!(*heard.borrow(), [], "no files, and files beside the view");
+
+            let two = [whole.clone(), "b.txt".into()];
+            app.drop_files(window, Point::new(30., 40.), two);
+            let case = format!("scales {os_scale} and {app_scale}");
+            let events = heard.take();
+            let kinds: Vec<_> = events.iter().map(|(kind, ..)| *kind).collect();
+            assert_eq!(kinds, ["move", "enter", "move", "drop"], "{case}");
+            for (kind, at, of) in events {
+                assert_eq!(of, paths, "{case}: {kind}");
+                if kind != "enter" {
+                    let at = (at.x.round(), at.y.round());
+                    assert_eq!(at, (10., 20.), "{case}: {kind}");
+                }
+            }
+        }
     }
 
     /// Each of these reaches for the platform's window on macOS, and a headless one has none.

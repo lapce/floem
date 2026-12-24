@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use dpi::PhysicalPosition;
 use winit::{data_transfer::DataTransferId, event_loop::DndAction};
@@ -148,6 +148,32 @@ impl FileDrag {
     fn drag_mut(&mut self, id: DataTransferId) -> Option<&mut Drag> {
         self.drag.as_mut().filter(|drag| drag.id == id)
     }
+}
+
+/// The `file:` URI of a local path, which [`file_uri_to_path`] gives back.
+pub(crate) fn path_to_file_uri(path: &Path) -> String {
+    use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_encode};
+    const ENCODED: &AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'/')
+        .remove(b'.')
+        .remove(b'-')
+        .remove(b'_')
+        .remove(b'~');
+
+    #[cfg(unix)]
+    let bytes = std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str());
+    #[cfg(not(unix))]
+    let text = path.to_string_lossy().replace('\\', "/");
+    #[cfg(not(unix))]
+    let bytes = text.as_bytes();
+
+    // A Windows path begins with its drive, or with `//` and the name of a server.
+    let before = match bytes {
+        [b'/', b'/', ..] if cfg!(windows) => "file:",
+        [b'/', ..] => "file://",
+        _ => "file:///",
+    };
+    format!("{before}{}", percent_encode(bytes, ENCODED))
 }
 
 /// The local path a `file:` URI names (RFC 8089), or `None` for any other URI.
@@ -461,6 +487,30 @@ mod tests {
             None,
             "a remote host names no local path"
         );
+    }
+
+    #[test]
+    fn a_path_comes_back_from_its_uri() {
+        #[cfg(windows)]
+        let paths = [
+            r"C:\path\to\file.txt",
+            r"c:\My Files\100%25 a#b?c;d.txt",
+            r"C:\你好",
+            r"\\host.example.com\share\a b.txt",
+        ];
+        #[cfg(not(windows))]
+        let paths = [
+            "/path/to/file.txt",
+            "/My Files/100%25 a#b?c;d.txt",
+            "/你好",
+            "//two/slashes",
+            r"/back\slash:colon",
+        ];
+        for path in paths {
+            let uri = path_to_file_uri(Path::new(path));
+            assert!(uri.is_ascii(), "{uri:?}");
+            assert_eq!(file_uri_to_path(&uri), Some(PathBuf::from(path)), "{uri:?}");
+        }
     }
 
     #[test]
