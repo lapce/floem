@@ -26,6 +26,7 @@
 //! - Say so if only one backend can run it ([`Test::only_in`]). The other reports it as ignored.
 
 #[cfg(target_os = "macos")]
+#[allow(dead_code)]
 #[path = "../../../../src/platform/display_calls.rs"]
 mod display_calls;
 #[cfg(target_os = "macos")]
