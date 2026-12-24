@@ -2,6 +2,7 @@
 pub(crate) mod delegate;
 pub(crate) mod handle;
 pub(crate) mod headless;
+mod waker;
 
 pub use headless::HeadlessApp;
 
@@ -28,7 +29,7 @@ use raw_window_handle::HasDisplayHandle;
 use winit::{
     application::ApplicationHandler,
     event::WindowEvent,
-    event_loop::{ActiveEventLoop, EventLoop, EventLoopBuilder, EventLoopProxy},
+    event_loop::{ActiveEventLoop, EventLoop, EventLoopBuilder},
     window::{Theme, WindowId},
 };
 
@@ -45,10 +46,11 @@ use crate::{
     },
 };
 use handle::ApplicationHandle;
+use waker::Waker;
 
 pub(crate) type AppEventCallback = dyn Fn(AppEvent);
 
-static EVENT_LOOP_PROXY: Mutex<Option<(EventLoopProxy, Sender<UserEvent>)>> = Mutex::new(None);
+static EVENT_LOOP_WAKER: Mutex<Option<(Waker, Sender<UserEvent>)>> = Mutex::new(None);
 static APP_UPDATE_POSTED: AtomicBool = AtomicBool::new(false);
 static APP_QUIT_ASKED: AtomicBool = AtomicBool::new(false);
 static APP_EVENTS_QUEUED: AtomicUsize = AtomicUsize::new(0);
@@ -371,9 +373,20 @@ impl ApplicationHandler for Application {
         window_id: WindowId,
         event: WindowEvent,
     ) {
+        #[cfg(target_os = "macos")]
+        if Waker::comes_before(&event) && Waker::was_woken() {
+            self.proxy_wake_up(event_loop);
+        }
         self.handle.handle_timer(event_loop);
         self.handle
             .handle_window_event(window_id, event, event_loop);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn new_events(&mut self, event_loop: &dyn ActiveEventLoop, cause: winit::event::StartCause) {
+        if cause != winit::event::StartCause::Init && Waker::was_woken() {
+            self.proxy_wake_up(event_loop);
+        }
     }
 
     fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
@@ -399,6 +412,8 @@ impl ApplicationHandler for Application {
         }
         self.handle.answer_settles_with(app_requests_queued());
         self.handle.end_turn();
+        #[cfg(target_os = "macos")]
+        Waker::wake_again_if_woken();
     }
 }
 
@@ -414,10 +429,13 @@ impl Application {
         #[cfg(target_os = "macos")]
         delegate::set_app_delegate();
 
-        let event_loop_proxy = event_loop.create_proxy();
+        #[cfg(not(target_os = "macos"))]
+        let waker = event_loop.create_proxy();
+        #[cfg(target_os = "macos")]
+        let waker = Waker;
         let (sender, receiver) = channel();
 
-        *EVENT_LOOP_PROXY.lock() = Some((event_loop_proxy.clone(), sender));
+        *EVENT_LOOP_WAKER.lock() = Some((waker, sender));
         unsafe {
             Clipboard::init(event_loop.display_handle().unwrap().as_raw());
         }
@@ -588,9 +606,9 @@ impl Application {
         };
         if let Some(sink) = headless_sink(thread) {
             send(&sink.events_queued, &sink.quit_asked, &sink.sender);
-        } else if let Some((proxy, sender)) = EVENT_LOOP_PROXY.lock().as_ref() {
+        } else if let Some((waker, sender)) = EVENT_LOOP_WAKER.lock().as_ref() {
             send(&APP_EVENTS_QUEUED, &APP_QUIT_ASKED, sender);
-            proxy.wake_up();
+            waker.wake_up();
         }
     }
 
