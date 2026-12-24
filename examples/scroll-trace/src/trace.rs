@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use floem::event::{ScrollPhase, ScrollSource};
+
 /// A frame: when it was painted, in milliseconds, and the offset it showed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
@@ -19,7 +21,12 @@ pub enum Delta {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
-    Wheel { at: f64, delta: Delta },
+    /// `kind` is the event's phase and source.
+    Wheel {
+        at: f64,
+        delta: Delta,
+        kind: (ScrollPhase, ScrollSource),
+    },
     Frame(Frame),
     Summary(String),
 }
@@ -27,11 +34,15 @@ pub enum Entry {
 impl fmt::Display for Entry {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Entry::Wheel { at, delta } => match delta {
-                Delta::Pixels(x, y) => write!(f, "{at:.3} wheel {x} {y} pixels"),
-                Delta::Lines(x, y) => write!(f, "{at:.3} wheel {x} {y} lines"),
-                Delta::Pages(x, y) => write!(f, "{at:.3} wheel {x} {y} pages"),
-            },
+            Entry::Wheel { at, delta, kind } => {
+                let (x, y, unit) = match delta {
+                    Delta::Pixels(x, y) => (x, y, "pixels"),
+                    Delta::Lines(x, y) => (x, y, "lines"),
+                    Delta::Pages(x, y) => (x, y, "pages"),
+                };
+                let kind = format!("{:?} {:?}", kind.0, kind.1).to_lowercase();
+                write!(f, "{at:.3} wheel {x} {y} {unit} {kind}")
+            }
             Entry::Frame(Frame { at, offset }) => write!(f, "{at:.3} frame {offset}"),
             Entry::Summary(summary) => write!(f, "# {summary}"),
         }

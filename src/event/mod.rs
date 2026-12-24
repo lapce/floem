@@ -1,12 +1,11 @@
-use peniko::kurbo::{Affine, Point, Size, Vec2};
+use peniko::kurbo::{Affine, Point, Size};
 use smallvec::SmallVec;
 pub use ui_events::pointer::PointerId;
 use ui_events::{
-    ScrollDelta,
     keyboard::{Code, KeyState, KeyboardEvent},
     pointer::{
         PointerButton, PointerButtonEvent, PointerEvent, PointerGestureEvent, PointerInfo,
-        PointerScrollEvent, PointerState, PointerUpdate,
+        PointerState, PointerUpdate,
     },
 };
 use winit::window::Theme;
@@ -28,12 +27,15 @@ pub use dropped_file::{
 mod key_event;
 mod phases;
 mod view_events;
+mod wheel;
 pub use key_event::KeyEvent;
 #[doc(hidden)]
 pub use path::clear_hit_test_cache;
 pub use phases::{EventCallbackConfig, Phases};
 pub use understory_focus::FocusSymbol;
 pub use view_events::{AccessibilityAction, LayoutChanged, TextOverflowChanged, VisualChanged};
+pub(crate) use wheel::{Notch, default_line};
+pub use wheel::{PointerWheelEvent, ScrollDelta, ScrollPhase, ScrollSource};
 
 pub use dispatch::*;
 
@@ -497,6 +499,7 @@ impl Phase {
 }
 
 /// Control whether an event will continue propagating or whether it should stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventPropagation {
     /// Stop event propagation and mark the event as processed
     Stop,
@@ -1291,8 +1294,9 @@ pub enum Event {
     /// - `Cancel`: Gesture cancelled (releases capture, cancels pending clicks)
     /// - `Enter`: Pointer entered this element (Target phase only, fired when hover state changes)
     /// - `Leave`: Pointer left this element (Target phase only, fired when hover state changes)
-    /// - `Scroll`: Scroll wheel/touchpad input
     /// - `Gesture`: Touchpad gestures (pinch, rotate)
+    ///
+    /// `Scroll` never comes here: a wheel is an [`Event::PointerWheel`].
     ///
     /// # Default Actions
     /// Call `cx.prevent_default()` to suppress these behaviors.
@@ -1309,8 +1313,7 @@ pub enum Event {
     ///   for all currently-hovered elements.
     /// - [`PointerEvent::Cancel`]: Aborts any active drag (`DragSourceEvent::Cancel` fires).
     ///   Releases pointer capture unconditionally.
-    /// - [`PointerEvent::Enter`], [`PointerEvent::Scroll`], [`PointerEvent::Gesture`]: No
-    ///   preventable default action.
+    /// - [`PointerEvent::Enter`], [`PointerEvent::Gesture`]: No preventable default action.
     ///
     /// # Example
     /// ```rust
@@ -1328,6 +1331,28 @@ pub enum Event {
     /// }
     /// ```
     Pointer(PointerEvent),
+
+    /// A turn of a wheel, or fingers that scroll on a touchpad.
+    ///
+    /// # Routing
+    /// - **Spatial routing**: Hit-tested at the pointer location. While a view has captured the
+    ///   pointer, it goes to that view.
+    /// - **Phases**: Capture, Target, Bubble
+    ///
+    /// # Default Actions
+    /// No preventable default action. A [`Scroll`](crate::views::Scroll) scrolls by it, and lets it
+    /// go on if it has nothing left to scroll.
+    ///
+    /// # Example
+    /// ```rust
+    /// # use floem::event::Event;
+    /// fn handle(event: Event) {
+    ///     if let Event::PointerWheel(wheel) = event {
+    ///         println!("Scrolls by {:?}", wheel.scroll_delta(None, None));
+    ///     }
+    /// }
+    /// ```
+    PointerWheel(PointerWheelEvent),
 
     /// Keyboard events for key presses and releases.
     ///
@@ -1693,6 +1718,7 @@ impl std::fmt::Debug for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Event::Pointer(e) => f.debug_tuple("Pointer").field(e).finish(),
+            Event::PointerWheel(e) => f.debug_tuple("PointerWheel").field(e).finish(),
             Event::Key(e) => f.debug_tuple("Key").field(e).finish(),
             Event::FileDrag(e) => f.debug_tuple("FileDrag").field(e).finish(),
             Event::PointerCapture(e) => f.debug_tuple("PointerCapture").field(e).finish(),
@@ -1714,6 +1740,7 @@ impl Clone for Event {
     fn clone(&self) -> Self {
         match self {
             Self::Pointer(arg0) => Self::Pointer(arg0.clone()),
+            Self::PointerWheel(arg0) => Self::PointerWheel(arg0.clone()),
             Self::Key(arg0) => Self::Key(arg0.clone()),
             Self::FileDrag(arg0) => Self::FileDrag(arg0.clone()),
             Self::PointerCapture(arg0) => Self::PointerCapture(*arg0),
@@ -1729,8 +1756,9 @@ impl Clone for Event {
 }
 
 impl Event {
+    /// Whether it comes from a pointer. A wheel's does.
     pub fn is_pointer(&self) -> bool {
-        matches!(self, Event::Pointer(_))
+        matches!(self, Event::Pointer(_) | Event::PointerWheel(_))
     }
 
     pub fn is_pointer_down(&self) -> bool {
@@ -1846,7 +1874,7 @@ impl Event {
             Event::FileDrag(FileDragEvent::Drop(_)) => true,
 
             // Block all other pointer events
-            Event::Pointer(_) => false,
+            Event::Pointer(_) | Event::PointerWheel(_) => false,
 
             // Block new capture
             Event::PointerCapture(_) => false,
@@ -1882,9 +1910,7 @@ impl Event {
             | Event::Pointer(PointerEvent::Up(PointerButtonEvent { state, .. }))
             | Event::Pointer(PointerEvent::Move(PointerUpdate { current: state, .. }))
             | Event::Pointer(PointerEvent::Gesture(PointerGestureEvent { state, .. }))
-            | Event::Pointer(PointerEvent::Scroll(PointerScrollEvent { state, .. })) => {
-                Some(state.logical_point())
-            }
+            | Event::PointerWheel(PointerWheelEvent { state, .. }) => Some(state.logical_point()),
             Event::FileDrag(file_drag_event) => Some(file_drag_event.logical_point()),
             _ => None,
         }
@@ -1920,7 +1946,8 @@ impl Event {
     /// # Event Types Transformed
     ///
     /// This method transforms position data for:
-    /// - `PointerEvent` variants (Down, Up, Move, Scroll, Gesture)
+    /// - `PointerEvent` variants (Down, Up, Move, Gesture)
+    /// - `PointerWheelEvent`
     /// - `FileDragEvent` variants (Enter, Move, Leave, Dropped)
     /// - `DragTarget` and `DragSource` events (both current and start positions)
     /// - Custom events (via their `transform` method)
@@ -1932,9 +1959,9 @@ impl Event {
                 PointerEvent::Down(PointerButtonEvent { state, .. })
                 | PointerEvent::Up(PointerButtonEvent { state, .. })
                 | PointerEvent::Gesture(PointerGestureEvent { state, .. })
-                | PointerEvent::Move(PointerUpdate { current: state, .. })
-                | PointerEvent::Scroll(PointerScrollEvent { state, .. }),
-            ) => {
+                | PointerEvent::Move(PointerUpdate { current: state, .. }),
+            )
+            | Self::PointerWheel(PointerWheelEvent { state, .. }) => {
                 let point = state.logical_point();
                 let transformed_point = transform * point;
                 let phys_pos = LogicalPosition::new(transformed_point.x, transformed_point.y)
@@ -1996,7 +2023,10 @@ impl Event {
             }
 
             Self::Pointer(
-                PointerEvent::Cancel(_) | PointerEvent::Leave(_) | PointerEvent::Enter(_),
+                PointerEvent::Cancel(_)
+                | PointerEvent::Leave(_)
+                | PointerEvent::Enter(_)
+                | PointerEvent::Scroll(_),
             )
             | Self::Key(_)
             | Self::PointerCapture(_)
@@ -2026,7 +2056,9 @@ impl Event {
             Self::Pointer(PointerEvent::Down { .. }) => PointerDown::listener_key(),
             Self::Pointer(PointerEvent::Up { .. }) => PointerUp::listener_key(),
             Self::Pointer(PointerEvent::Move(_)) => PointerMove::listener_key(),
-            Self::Pointer(PointerEvent::Scroll { .. }) => PointerWheel::listener_key(),
+            // Never comes: a wheel is a `PointerWheel`.
+            Self::Pointer(PointerEvent::Scroll { .. }) => return keys,
+            Self::PointerWheel(_) => PointerWheel::listener_key(),
             Self::Pointer(PointerEvent::Leave(_)) => PointerLeave::listener_key(),
             Self::Pointer(PointerEvent::Enter(_)) => PointerEnter::listener_key(),
             Self::Pointer(PointerEvent::Cancel(_)) => PointerCancel::listener_key(),
@@ -2208,52 +2240,6 @@ pub struct ScrollTo {
 }
 
 custom_event!(@heard_by listener::ScrollTo; ScrollTo);
-
-pub trait PointerScrollEventExt {
-    /// Resolve scroll delta to points/pixels.
-    ///
-    /// Converts the scroll delta to a pixel-based Vec2, using the provided line and page sizes
-    /// when available. Falls back to reasonable defaults if not provided.
-    ///
-    /// # Arguments
-    /// * `line_size` - Optional size to use for line-based scrolling (e.g., mouse wheel clicks)
-    /// * `page_size` - Optional size to use for page-based scrolling (e.g., page up/down)
-    fn resolve_to_points(&self, line_size: Option<Size>, page_size: Option<Size>) -> Vec2;
-}
-
-/// The distance in logical pixels one wheel line scrolls when the view gives no line size.
-pub(crate) const DEFAULT_SCROLL_LINE: f64 = 20.0;
-
-impl PointerScrollEventExt for PointerScrollEvent {
-    fn resolve_to_points(&self, line_size: Option<Size>, page_size: Option<Size>) -> Vec2 {
-        match &self.delta {
-            ScrollDelta::PixelDelta(delta) => {
-                let log = delta.to_logical(self.state.scale_factor);
-                Vec2 { x: log.x, y: log.y }
-            }
-            ScrollDelta::LineDelta(x, y) => {
-                // Convert line delta to pixel delta
-                // Use provided line size or fall back to reasonable default
-                let line_height = line_size.map(|s| s.height).unwrap_or(DEFAULT_SCROLL_LINE);
-                let line_width = line_size.map(|s| s.width).unwrap_or(DEFAULT_SCROLL_LINE);
-                Vec2 {
-                    x: (*x as f64) * line_width,
-                    y: (*y as f64) * line_height,
-                }
-            }
-            ScrollDelta::PageDelta(x, y) => {
-                // Page deltas are synthetic (e.g., clicking scrollbar well)
-                // Use provided page size or fall back to larger multiplier
-                let page_height = page_size.map(|s| s.height).unwrap_or(200.0);
-                let page_width = page_size.map(|s| s.width).unwrap_or(200.0);
-                Vec2 {
-                    x: (*x as f64) * page_width,
-                    y: (*y as f64) * page_height,
-                }
-            }
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {

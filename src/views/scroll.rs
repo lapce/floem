@@ -11,9 +11,7 @@ use taffy::Overflow;
 use ui_events::pointer::{PointerButton, PointerEvent, PointerId};
 
 use crate::easing::Linear;
-use crate::event::{
-    DragEvent, DragSourceEvent, PointerCaptureEvent, PointerScrollEventExt, RouteKind, ScrollTo,
-};
+use crate::event::{DragEvent, DragSourceEvent, PointerCaptureEvent, RouteKind, ScrollTo};
 use crate::prelude::EventListenerTrait;
 use crate::prelude::listener::UpdatePhaseLayout;
 use crate::style::ScrollbarWidth;
@@ -858,10 +856,10 @@ impl Scroll {
             Some(ActionData::ScrollUnit(ScrollUnit::Page)) => {
                 self.id.local_content_rect().size().to_vec2()
             }
-            _ => Vec2::new(
-                crate::event::DEFAULT_SCROLL_LINE,
-                crate::event::DEFAULT_SCROLL_LINE,
-            ),
+            _ => {
+                let line = crate::event::default_line();
+                Vec2::new(line, line)
+            }
         };
         match (request.action, &request.data) {
             (Action::ScrollUp, _) => self.apply_scroll_delta(Vec2::new(0.0, -step.y)),
@@ -1192,10 +1190,10 @@ impl View for Scroll {
         }
 
         // Handle scroll wheel events in bubble phase
-        if let Event::Pointer(PointerEvent::Scroll(pse)) = &cx.event {
+        if let Event::PointerWheel(wheel) = &cx.event {
             let size = self.id.local_rect().size();
-            let delta = pse.resolve_to_points(None, Some(size));
-            let delta = -if self.scroll_style.vertical_scroll_as_horizontal()
+            let delta = wheel.scroll_delta(None, Some(size));
+            let delta = if self.scroll_style.vertical_scroll_as_horizontal()
                 && delta.x == 0.0
                 && delta.y != 0.0
             {

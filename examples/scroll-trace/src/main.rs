@@ -3,12 +3,12 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use floem::event::{PointerWheelEvent, ScrollDelta, listener};
 use floem::kurbo::Point;
 use floem::prelude::*;
 use floem::taffy::FlexDirection;
-use floem::ui_events::ScrollDelta;
 use floem::views::scroll::ScrollChanged;
-use floem::{Timer, Window, event::listener};
+use floem::{Timer, Window};
 
 mod trace;
 use trace::{Delta, Entry, Frame, summarize};
@@ -71,12 +71,12 @@ impl Trace {
         }
     }
 
-    fn wheel(&self, delta: &ScrollDelta) {
+    fn wheel(&self, event: &PointerWheelEvent) {
         let mut recorder = self.recorder.borrow_mut();
         if recorder.motion.take().is_some() {
             recorder.from = None;
         }
-        let delta = match *delta {
+        let delta = match event.delta {
             ScrollDelta::PixelDelta(delta) => Delta::Pixels(delta.x, delta.y),
             ScrollDelta::LineDelta(x, y) => Delta::Lines(x.into(), y.into()),
             ScrollDelta::PageDelta(x, y) => Delta::Pages(x.into(), y.into()),
@@ -84,7 +84,8 @@ impl Trace {
         let at = recorder.now();
         let from = recorder.entries.len();
         recorder.from.get_or_insert(from);
-        recorder.entries.push(Entry::Wheel { at, delta });
+        let kind = (event.phase, event.source);
+        recorder.entries.push(Entry::Wheel { at, delta, kind });
         drop(recorder);
         self.wait_for_quiet();
     }
@@ -202,7 +203,7 @@ impl Recorder {
         };
         let mut text = format!(
             "# floem scroll-trace, {} {}, {build} build, window scale {}\n\
-             # time in ms, then: wheel, x, y and unit (its pixels are physical ones), or frame and offset \
+             # time in ms, then: wheel, x, y, unit (its pixels are physical ones), phase and source, or frame and offset \
              in logical px\n",
             std::env::consts::OS,
             std::env::consts::ARCH,
@@ -246,9 +247,7 @@ fn app_view(trace: Trace) -> impl IntoView {
     let (wheel, moved, target) = (trace.clone(), trace.clone(), trace.target);
     let scroll = Scroll::new(list)
         .scroll_to(move || target.get())
-        .on_event_cont(listener::PointerWheel, move |_, event| {
-            wheel.wheel(&event.delta)
-        })
+        .on_event_cont(listener::PointerWheel, move |_, event| wheel.wheel(event))
         .on_event_cont(ScrollChanged::listener(), move |_, event| {
             moved.moved(event.offset.y)
         })
@@ -319,8 +318,8 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
 
         let count = |part: &str| text.lines().filter(|line| line.contains(part)).count();
-        assert_eq!(count("wheel 0 -25 pixels"), 6, "{text}");
-        assert_eq!(count("wheel 0 1 lines"), 2, "{text}");
+        assert_eq!(count("wheel 0 -25 pixels moved wheel"), 6, "{text}");
+        assert_eq!(count("wheel 0 1 lines moved wheel"), 2, "{text}");
         assert_eq!(count("# Scroll"), 2, "{text}");
         assert_eq!(count(" 4 events, "), 2, "{text}");
         assert!(text.contains("frame 75\n"), "{text}");

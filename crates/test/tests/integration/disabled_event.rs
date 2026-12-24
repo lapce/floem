@@ -115,10 +115,10 @@ fn a_disabled_event_goes_past_the_view_to_those_above_and_below_it() {
         goes_past(listener::PointerDown, by, |harness, _| {
             harness.click(10.0, 10.0);
         });
-        goes_past(listener::PointerWheel, by, |harness, _| {
-            harness.scroll_down(10.0, 10.0, 5.0);
-        });
     }
+    goes_past(listener::PointerWheel, None, |harness, _| {
+        harness.scroll_down(10.0, 10.0, 5.0);
+    });
     for by in [None, Some(listener::AnyKey::listener_key())] {
         goes_past(listener::KeyDown, by, |harness, _| {
             harness.key_press(Key::Character("a".into()), Code::KeyA, Modifiers::empty());
