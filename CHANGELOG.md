@@ -724,12 +724,12 @@ An app that brings its own font makes it the default through `FONT_CONTEXT`, who
 })
 ```
 
-- A notch of the wheel scrolls 3 lines on X11 and Wayland, where it was one. On Windows it is what the user has set, and a user who has set a page gets a page, where it was 3 lines.
-- A line is 40 pixels for a view that gives no line size, where it was 20, and 100 / 3 on Windows. So a notch goes 120 pixels on Linux and 100 on Windows, as in Chrome. An assistive tool that scrolls by a line moves a `Scroll` as far.
-- In a headless window a line is 40 pixels on every system. `HeadlessHarness::scroll_lines` sends lines, not notches, so a test that counted 20 pixels for each counts 40.
+- A notch of the wheel was one line of 60 pixels in 0.2.0, on every system. On X11 and Wayland it is 3 lines now. On Windows it is what the user has set, 3 lines if nothing else, or a page.
+- A line is 40 pixels for a view that gives no line size, and 100 / 3 on Windows. So a notch goes 120 pixels on Linux and 100 on Windows, as in Chrome, and a line of the wheel on macOS 40. An assistive tool that scrolls by a line moves a `Scroll` as far.
+- In a headless window a line is 40 pixels on every system, where `main` had 20. `HeadlessHarness::scroll_lines` sends lines, not notches.
 - Shift turns a wheel sideways on every system, as macOS does by itself: a listener gets the delta turned. A touchpad's stays as it is where the system names it. X11, Windows and the web do not, and it turns there too.
 - `Event::Pointer` never carries a wheel, so `listener::AnyPointer` does not hear one, and to disable it does not stop one. Use `listener::PointerWheel` for both.
-- The wheel over an editor's gutter goes as far as over its text, a line of 40 pixels, where it went the editor's line height.
+- The wheel over an editor's gutter does all it does over the text: at the end of the text it moves the view around the editor, where it stopped.
 
 ### Breaking: a renderer says what became of its frame
 

@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use floem::ElementId;
 use floem::context::EventCx;
 use floem::dpi::PhysicalPosition;
 use floem::event::listener::{self, EventListenerTrait};
@@ -334,6 +335,132 @@ fn a_view_that_passes_to_itself_on_the_way_down_is_not_entered_again() {
     });
     turn(&mut harness, 10.0, 10.0, DOWN);
     assert_eq!(log.take(), ["outer", "inner", "outer"], "down, then up");
+}
+
+/// A view with a part that takes the keys, which passes a key from there to `to`.
+struct Parts {
+    id: ViewId,
+    part: ElementId,
+    to: Rc<Cell<Option<ViewId>>>,
+    log: Log,
+}
+
+impl View for Parts {
+    fn id(&self) -> ViewId {
+        self.id
+    }
+
+    fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
+        if listener::KeyDown::extract(&cx.event).is_some() {
+            if cx.target == self.part {
+                self.log.borrow_mut().push("part");
+                return cx.pass_to(self.to.get().unwrap());
+            }
+            self.log.borrow_mut().push("view");
+        }
+        EventPropagation::Continue
+    }
+}
+
+/// Who passes a key on the part of a [`Parts`] to that view.
+#[derive(Clone, Copy, PartialEq)]
+enum From {
+    /// The part itself.
+    Part,
+    /// A view beside it, which got it from the part.
+    Beside,
+    /// The view around it, on the key's way down.
+    Above,
+}
+
+/// Who hears a key on the part of a [`Parts`], in order.
+fn key_on_a_part(from: From) -> Vec<&'static str> {
+    let log = Log::default();
+    let mut focus = None;
+    let mut harness = HeadlessHarness::open(
+        |_| {
+            let id = ViewId::new();
+            let part = id.create_child_element_id(1);
+            focus = Some((id, part));
+            let to = Rc::new(Cell::new(None));
+            let parts = Parts {
+                id,
+                part,
+                to: to.clone(),
+                log: log.clone(),
+            };
+            let (beside, above) = (log.clone(), log.clone());
+            let other = Empty::new().on_event(listener::KeyDown, move |cx, _| {
+                beside.borrow_mut().push("beside");
+                cx.pass_to(id)
+            });
+            let is_from_part = from == From::Part;
+            to.set(Some(if is_from_part { id } else { other.view_id() }));
+            let config = EventCallbackConfig {
+                phases: Phases::CAPTURE,
+            };
+            let view = Stack::new().children((parts, other));
+            view.on_event_with_config(listener::KeyDown, config, move |cx, _| {
+                if from == From::Above {
+                    above.borrow_mut().push("above");
+                    cx.pass_to(id);
+                }
+                EventPropagation::Continue
+            })
+        },
+        (100.0, 100.0),
+    );
+    let (id, part) = focus.unwrap();
+    id.set_keyboard_navigable_for_element(part, true);
+    harness.settle().unwrap();
+    harness.key_down(Key::Named(NamedKey::Tab), Code::Tab, Modifiers::empty());
+    log.take();
+    harness.key_down(Key::Character("a".into()), Code::KeyA, Modifiers::empty());
+    log.take()
+}
+
+#[test]
+fn a_view_that_passes_to_itself_from_a_part_of_it_is_not_entered_again() {
+    assert_eq!(key_on_a_part(From::Part), ["part", "view"]);
+}
+
+#[test]
+fn a_view_is_not_entered_again_from_the_one_a_part_of_it_passed_to() {
+    assert_eq!(key_on_a_part(From::Beside), ["part", "beside", "view"]);
+}
+
+#[test]
+fn a_view_that_was_passed_an_event_does_not_get_it_again_at_a_part_of_it() {
+    assert_eq!(key_on_a_part(From::Above), ["above", "view"]);
+}
+
+#[test]
+fn a_press_and_a_release_passed_to_a_button_are_heard_and_make_no_click() {
+    let log = Log::default();
+    let mut id = None;
+    let mut harness = HeadlessHarness::open(
+        |_| {
+            let (down, clicked) = (log.clone(), log.clone());
+            let button = Button::new()
+                .children("press")
+                .on_event_cont(listener::PointerDown, move |_, _| {
+                    down.borrow_mut().push("down");
+                })
+                .on_click(move |_| clicked.borrow_mut().push("click"));
+            let to = button.view_id();
+            id = Some(to);
+            let bar = Empty::new()
+                .on_event(listener::PointerDown, move |cx, _| cx.pass_to(to))
+                .on_event(listener::PointerUp, move |cx, _| cx.pass_to(to))
+                .style(|s| s.size(50.0, 50.0));
+            Stack::horizontal().children((bar, button))
+        },
+        (200.0, 100.0),
+    );
+    harness.settle().unwrap();
+    harness.click(10.0, 10.0);
+    assert_eq!(log.take(), ["down"]);
+    assert!(!harness.is_focused(id.unwrap()));
 }
 
 #[test]
