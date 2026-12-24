@@ -61,6 +61,13 @@ pub const ALL: &[Test] = &[
         values_sent_during_a_run_loop_inside_a_handler_come_after_it,
     )
     .only_in(Backend::Window),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "a_value_comes_while_the_queue_is_never_out_of_events",
+        never_out_of_events,
+        a_value_comes_while_the_queue_is_never_out_of_events,
+    )
+    .only_in(Backend::Window),
     Test::new(
         "a_loop_of_frames_that_changes_nothing_runs_at_the_frame_rate",
         loops_of_frames,
@@ -1108,7 +1115,8 @@ fn a_window_closed_in_the_turn_it_opened_leaves_the_others_running(app: &App) {
     app.until("only the first window is open", || app.windows().len() == 1);
     app.counts();
     app.click(Role::Image, "box");
-    assert!(app.counts().paints > 0, "the first window paints");
+    // A settle does not wait for the paint, which comes with the next frame.
+    app.until("the first window paints", || app.counts().paints > 0);
     assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
     app.click(Role::Button, "open");
     let later = app.other();
@@ -1592,11 +1600,12 @@ fn a_value_from_another_thread_wakes_an_idle_app(app: &App) {
     app.tree().get_by_label("a value");
 }
 
-/// What a handler that runs a loop inside it does, and the values another thread sends meanwhile.
+/// The values another thread sent while a handler ran a loop inside it, in the order they came,
+/// and when that handler ended.
 #[cfg(target_os = "macos")]
-static NESTED: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+static NESTED: Mutex<(Vec<usize>, Option<Instant>)> = Mutex::new((Vec::new(), None));
 
-/// The values sent while the handler runs.
+/// How many values are sent while the handler runs.
 #[cfg(target_os = "macos")]
 const SENT_MEANWHILE: usize = 20;
 
@@ -1606,22 +1615,34 @@ const SENT_MEANWHILE: usize = 20;
 fn runs_a_loop_inside_a_handler(app: Application) -> Application {
     use objc2_foundation::{NSDate, NSRunLoop};
 
-    window(app, || {
-        Timer::after(Duration::from_millis(300), || {
-            let value = |_| Scope::new().create_sender(|()| NESTED.lock().unwrap().push("value"));
-            let values: Vec<_> = (0..SENT_MEANWHILE).map(value).collect();
-            NESTED.lock().unwrap().push("begin");
-            let sends = std::thread::spawn(move || {
-                for send in values {
-                    std::thread::sleep(Duration::from_millis(4));
-                    send(());
-                }
-            });
-            while !sends.is_finished() {
-                let end = NSDate::dateWithTimeIntervalSinceNow(0.05);
-                NSRunLoop::currentRunLoop().runUntilDate(&end);
+    fn run() {
+        let value = |value| {
+            Scope::new().create_sender(move |()| {
+                let mut nested = NESTED.lock().unwrap();
+                assert!(nested.1.is_some(), "{value} came into the handler");
+                nested.0.push(value);
+            })
+        };
+        let values: Vec<_> = (0..SENT_MEANWHILE).map(value).collect();
+        // The app has an update to do already, so that nothing after the loop wakes it for one.
+        Timer::after(Duration::from_secs(3600), || {});
+        let sends = std::thread::spawn(move || {
+            for send in values {
+                std::thread::sleep(Duration::from_millis(4));
+                send(());
             }
-            NESTED.lock().unwrap().push("end");
+        });
+        while !sends.is_finished() {
+            let end = NSDate::dateWithTimeIntervalSinceNow(0.05);
+            NSRunLoop::currentRunLoop().runUntilDate(&end);
+        }
+        NESTED.lock().unwrap().1 = Some(Instant::now());
+    }
+    window(app, || {
+        // Winit's own timer leaves a wake behind when it is due, so a second one, due at once, runs
+        // the loop.
+        Timer::after(Duration::from_millis(300), || {
+            Timer::after(Duration::ZERO, run);
         });
         Empty::new().style(|s| s.size(20.0, 20.0))
     })
@@ -1631,16 +1652,92 @@ fn runs_a_loop_inside_a_handler(app: Application) -> Application {
 fn values_sent_during_a_run_loop_inside_a_handler_come_after_it(_: &App) {
     // Asking the app anything would wake it.
     let started = Instant::now();
-    let all = 2 + SENT_MEANWHILE;
-    while NESTED.lock().unwrap().len() < all {
-        let waited = started.elapsed();
-        let heard = NESTED.lock().unwrap().clone();
-        assert!(waited < DEFAULT_SETTLE_BOUND / 2, "it sleeps on: {heard:?}");
+    loop {
+        let (heard, ended) = NESTED.lock().unwrap().clone();
+        if heard.len() == SENT_MEANWHILE {
+            assert_eq!(heard, (0..SENT_MEANWHILE).collect::<Vec<_>>());
+            return;
+        }
+        let asleep = ended.map_or(Duration::ZERO, |ended| ended.elapsed());
+        assert!(asleep < Duration::from_secs(1), "it sleeps on: {heard:?}");
+        assert!(started.elapsed() < DEFAULT_SETTLE_BOUND / 2, "no loop ran");
         std::thread::sleep(Duration::from_millis(5));
     }
-    let heard = NESTED.lock().unwrap().clone();
-    assert_eq!(heard[..2], ["begin", "end"], "nothing enters the handler");
-    assert_eq!(heard[2..], ["value"; SENT_MEANWHILE]);
+}
+
+/// How long the queue of [`never_out_of_events`] stays full.
+#[cfg(target_os = "macos")]
+const FLOOD: Duration = Duration::from_millis(1500);
+
+/// How many events the view has had, and how many had come when another thread's value did.
+#[cfg(target_os = "macos")]
+static MOVES: Mutex<(usize, Option<usize>)> = Mutex::new((0, None));
+
+/// A view that puts another event into the app's queue for each one it hears, so that the queue
+/// has one for as long as [`FLOOD`]. Another thread sends a value meanwhile.
+#[cfg(target_os = "macos")]
+fn never_out_of_events(app: Application) -> Application {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType};
+    use objc2_foundation::NSPoint;
+
+    fn post_a_move() {
+        let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+        let Some(window) = app.windows().firstObject() else {
+            return;
+        };
+        let x = 50.0 + (MOVES.lock().unwrap().0 % 100) as f64;
+        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType::MouseMoved,
+            NSPoint::new(x, 100.0),
+            NSEventModifierFlags::empty(),
+            0.0,
+            window.windowNumber(),
+            None,
+            0,
+            0,
+            0.0,
+        );
+        app.postEvent_atStart(&event.unwrap(), false);
+    }
+
+    window(app, || {
+        let until = std::cell::Cell::new(None);
+        Timer::after(Duration::from_millis(500), || {
+            let send = Scope::new().create_sender(|()| {
+                let mut moves = MOVES.lock().unwrap();
+                moves.1 = Some(moves.0);
+            });
+            std::thread::spawn(move || {
+                std::thread::sleep(FLOOD / 5);
+                send(());
+            });
+            // Two, so that one waits while the other is handled.
+            post_a_move();
+            post_a_move();
+        });
+        Empty::new()
+            .style(|s| s.size_full())
+            .on_event_cont(listener::PointerMove, move |_, _| {
+                let now = Instant::now();
+                let end = until.get().unwrap_or(now + FLOOD);
+                until.set(Some(end));
+                MOVES.lock().unwrap().0 += 1;
+                if now < end {
+                    post_a_move();
+                }
+            })
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn a_value_comes_while_the_queue_is_never_out_of_events(_: &App) {
+    // Asking the app anything would wake it.
+    std::thread::sleep(Duration::from_millis(700) + FLOOD);
+    let (moves, at) = *MOVES.lock().unwrap();
+    assert!(moves > 100, "the queue ran out: {moves} events");
+    let at = at.expect("the value came");
+    assert!(at < moves / 2, "it came after {at} of {moves} events");
 }
 
 fn panics_on_a_click(app: Application) -> Application {

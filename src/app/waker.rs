@@ -5,7 +5,8 @@ pub(crate) type Waker = winit::event_loop::EventLoopProxy;
 
 /// winit's proxy calls the app from a source of the run loop, also from a loop that runs inside a
 /// handler, as that of a dialog that blocks. The app is in use there, and winit panics. So this
-/// only has the run loop take a turn, at whose end winit calls the app if no handler runs.
+/// only has the run loop take a turn. The app looks for what was sent before each event and when
+/// the loop is about to wait, where winit calls it only if no handler runs.
 #[cfg(target_os = "macos")]
 pub(crate) struct Waker;
 
