@@ -1,7 +1,7 @@
 use super::traits::{BlockingReceiver, PollableReceiver};
 use floem_reactive::{ExtSendTrigger, register_ext_trigger};
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 pub use std_thread_receiver as std_thread_channel;
 pub use std_thread_receiver_option as std_thread_channel_option;
@@ -328,31 +328,27 @@ pub fn std_thread_receiver_option<T: Send + 'static, E: Send + 'static>(
     trigger: ExtSendTrigger,
 ) {
     use floem_reactive::SignalUpdate;
-    let data = Arc::new(Mutex::new(VecDeque::new()));
-
-    {
-        let data = data.clone();
-        deliver_now_and_on(trigger, move || {
-            if let Some(result) = take_one(&data, trigger) {
-                match result {
-                    Ok(v) => write.set(Some(v)),
-                    Err(e) => write_error.set(Some(e)),
-                }
+    let (sender, queue) = Queue::new(trigger);
+    deliver_now_and_on(trigger, move || {
+        if let Some(result) = queue.take_one() {
+            match result {
+                Ok(v) => write.set(Some(v)),
+                Err(e) => write_error.set(Some(e)),
             }
-        });
-    }
+        }
+    });
 
     std::thread::spawn(move || {
         let mut rx = rx;
         loop {
             match rx.recv() {
                 Ok(event) => {
-                    data.lock().unwrap().push_back(Ok(event));
-                    register_ext_trigger(trigger);
+                    if !sender.send(Ok(event)) {
+                        break;
+                    }
                 }
                 Err(e) => {
-                    data.lock().unwrap().push_back(Err(e));
-                    register_ext_trigger(trigger);
+                    sender.send(Err(e));
                     break;
                 }
             }
@@ -371,31 +367,27 @@ pub fn std_thread_receiver<T: Send + 'static, E: Send + 'static>(
     trigger: ExtSendTrigger,
 ) {
     use floem_reactive::SignalUpdate;
-    let data = Arc::new(Mutex::new(VecDeque::new()));
-
-    {
-        let data = data.clone();
-        deliver_now_and_on(trigger, move || {
-            if let Some(result) = take_one(&data, trigger) {
-                match result {
-                    Ok(v) => write.set(v),
-                    Err(e) => write_error.set(Some(e)),
-                }
+    let (sender, queue) = Queue::new(trigger);
+    deliver_now_and_on(trigger, move || {
+        if let Some(result) = queue.take_one() {
+            match result {
+                Ok(v) => write.set(v),
+                Err(e) => write_error.set(Some(e)),
             }
-        });
-    }
+        }
+    });
 
     std::thread::spawn(move || {
         let mut rx = rx;
         loop {
             match rx.recv() {
                 Ok(event) => {
-                    data.lock().unwrap().push_back(Ok(event));
-                    register_ext_trigger(trigger);
+                    if !sender.send(Ok(event)) {
+                        break;
+                    }
                 }
                 Err(e) => {
-                    data.lock().unwrap().push_back(Err(e));
-                    register_ext_trigger(trigger);
+                    sender.send(Err(e));
                     break;
                 }
             }
@@ -403,15 +395,50 @@ pub fn std_thread_receiver<T: Send + 'static, E: Send + 'static>(
     });
 }
 
-/// Takes the next queued item. If more are queued, registers `trigger` again, so the next one is
-/// written in a later delivery pass, after the signal's readers have run for this one.
-fn take_one<R>(data: &Mutex<VecDeque<R>>, trigger: ExtSendTrigger) -> Option<R> {
-    let mut data = data.lock().unwrap();
-    let next = data.pop_front();
-    if !data.is_empty() {
-        register_ext_trigger(trigger);
+/// The values that wait to be written, held by the handler that writes them.
+pub(crate) struct Queue<T> {
+    values: Arc<Mutex<VecDeque<T>>>,
+    trigger: ExtSendTrigger,
+}
+
+impl<T> Queue<T> {
+    pub(crate) fn new(trigger: ExtSendTrigger) -> (QueueSender<T>, Self) {
+        let values = Arc::default();
+        let sender = QueueSender {
+            values: Arc::downgrade(&values),
+            trigger,
+        };
+        (sender, Queue { values, trigger })
     }
-    next
+
+    /// Takes the next value. If more are queued, registers the trigger again, so the next one is
+    /// written in a later delivery pass, after the signal's readers have run for this one.
+    pub(crate) fn take_one(&self) -> Option<T> {
+        let mut values = self.values.lock().unwrap();
+        let next = values.pop_front();
+        if !values.is_empty() {
+            register_ext_trigger(self.trigger);
+        }
+        next
+    }
+}
+
+/// Adds to a [`Queue`] for as long as its handler is there.
+pub(crate) struct QueueSender<T> {
+    values: Weak<Mutex<VecDeque<T>>>,
+    trigger: ExtSendTrigger,
+}
+
+impl<T> QueueSender<T> {
+    /// Queues `value`, or drops it and returns false if nothing will write it.
+    pub(crate) fn send(&self, value: T) -> bool {
+        let Some(values) = self.values.upgrade() else {
+            return false;
+        };
+        values.lock().unwrap().push_back(value);
+        register_ext_trigger(self.trigger);
+        true
+    }
 }
 
 /// Runs `deliver` once now, untracked and with its writes held until it returns, then at each
@@ -475,27 +502,23 @@ pub fn tokio_spawn_stream_option<T: Send + 'static>(
     use floem_reactive::SignalUpdate;
     use futures::StreamExt;
 
-    let data = Arc::new(Mutex::new(VecDeque::new()));
-
-    {
-        let data = data.clone();
-        deliver_now_and_on(trigger, move || match take_one(&data, trigger) {
-            Some(Some(value)) => write.set(Some(value)),
-            Some(None) => write_finished.set(true),
-            None => {}
-        });
-    }
+    let (sender, queue) = Queue::new(trigger);
+    deliver_now_and_on(trigger, move || match queue.take_one() {
+        Some(Some(value)) => write.set(Some(value)),
+        Some(None) => write_finished.set(true),
+        None => {}
+    });
 
     tokio::spawn(async move {
         let mut stream = Box::pin(stream);
 
         while let Some(value) = stream.next().await {
-            data.lock().unwrap().push_back(Some(value));
-            register_ext_trigger(trigger);
+            if !sender.send(Some(value)) {
+                break;
+            }
         }
 
-        data.lock().unwrap().push_back(None);
-        register_ext_trigger(trigger);
+        sender.send(None);
     });
 }
 
@@ -547,27 +570,23 @@ pub fn tokio_spawn_stream<T: Send + 'static>(
     use floem_reactive::SignalUpdate;
     use futures::StreamExt;
 
-    let data = Arc::new(Mutex::new(VecDeque::new()));
-
-    {
-        let data = data.clone();
-        deliver_now_and_on(trigger, move || match take_one(&data, trigger) {
-            Some(Some(value)) => write.set(value),
-            Some(None) => write_finished.set(true),
-            None => {}
-        });
-    }
+    let (sender, queue) = Queue::new(trigger);
+    deliver_now_and_on(trigger, move || match queue.take_one() {
+        Some(Some(value)) => write.set(value),
+        Some(None) => write_finished.set(true),
+        None => {}
+    });
 
     tokio::spawn(async move {
         let mut stream = Box::pin(stream);
 
         while let Some(value) = stream.next().await {
-            data.lock().unwrap().push_back(Some(value));
-            register_ext_trigger(trigger);
+            if !sender.send(Some(value)) {
+                break;
+            }
         }
 
-        data.lock().unwrap().push_back(None);
-        register_ext_trigger(trigger);
+        sender.send(None);
     });
 }
 
@@ -583,31 +602,27 @@ pub fn tokio_spawn_blocking_receiver_option<T: Send + 'static, E: Send + 'static
 ) {
     use floem_reactive::SignalUpdate;
 
-    let data = Arc::new(Mutex::new(VecDeque::new()));
-
-    {
-        let data = data.clone();
-        deliver_now_and_on(trigger, move || {
-            if let Some(result) = take_one(&data, trigger) {
-                match result {
-                    Ok(v) => write.set(Some(v)),
-                    Err(e) => write_error.set(Some(e)),
-                }
+    let (sender, queue) = Queue::new(trigger);
+    deliver_now_and_on(trigger, move || {
+        if let Some(result) = queue.take_one() {
+            match result {
+                Ok(v) => write.set(Some(v)),
+                Err(e) => write_error.set(Some(e)),
             }
-        });
-    }
+        }
+    });
 
     tokio::task::spawn_blocking(move || {
         let mut rx = rx;
         loop {
             match rx.recv() {
                 Ok(event) => {
-                    data.lock().unwrap().push_back(Ok(event));
-                    register_ext_trigger(trigger);
+                    if !sender.send(Ok(event)) {
+                        break;
+                    }
                 }
                 Err(e) => {
-                    data.lock().unwrap().push_back(Err(e));
-                    register_ext_trigger(trigger);
+                    sender.send(Err(e));
                     break;
                 }
             }
@@ -627,31 +642,27 @@ pub fn tokio_spawn_blocking_receiver<T: Send + 'static, E: Send + 'static>(
 ) {
     use floem_reactive::SignalUpdate;
 
-    let data = Arc::new(Mutex::new(VecDeque::new()));
-
-    {
-        let data = data.clone();
-        deliver_now_and_on(trigger, move || {
-            if let Some(result) = take_one(&data, trigger) {
-                match result {
-                    Ok(v) => write.set(v),
-                    Err(e) => write_error.set(Some(e)),
-                }
+    let (sender, queue) = Queue::new(trigger);
+    deliver_now_and_on(trigger, move || {
+        if let Some(result) = queue.take_one() {
+            match result {
+                Ok(v) => write.set(v),
+                Err(e) => write_error.set(Some(e)),
             }
-        });
-    }
+        }
+    });
 
     tokio::task::spawn_blocking(move || {
         let mut rx = rx;
         loop {
             match rx.recv() {
                 Ok(event) => {
-                    data.lock().unwrap().push_back(Ok(event));
-                    register_ext_trigger(trigger);
+                    if !sender.send(Ok(event)) {
+                        break;
+                    }
                 }
                 Err(e) => {
-                    data.lock().unwrap().push_back(Err(e));
-                    register_ext_trigger(trigger);
+                    sender.send(Err(e));
                     break;
                 }
             }
@@ -671,19 +682,15 @@ pub fn tokio_spawn_poll_receiver_option<T: Send + 'static, E: Send + 'static>(
 ) {
     use floem_reactive::SignalUpdate;
 
-    let data = Arc::new(Mutex::new(VecDeque::new()));
-
-    {
-        let data = data.clone();
-        deliver_now_and_on(trigger, move || {
-            if let Some(result) = take_one(&data, trigger) {
-                match result {
-                    Ok(v) => write.set(Some(v)),
-                    Err(e) => write_error.set(Some(e)),
-                }
+    let (sender, queue) = Queue::new(trigger);
+    deliver_now_and_on(trigger, move || {
+        if let Some(result) = queue.take_one() {
+            match result {
+                Ok(v) => write.set(Some(v)),
+                Err(e) => write_error.set(Some(e)),
             }
-        });
-    }
+        }
+    });
 
     tokio::spawn(async move {
         let mut receiver = receiver;
@@ -692,13 +699,13 @@ pub fn tokio_spawn_poll_receiver_option<T: Send + 'static, E: Send + 'static>(
 
             match poll_fn(|cx| receiver.poll_recv(cx)).await {
                 Ok(Some(event)) => {
-                    data.lock().unwrap().push_back(Ok(event));
-                    register_ext_trigger(trigger);
+                    if !sender.send(Ok(event)) {
+                        break;
+                    }
                 }
                 Ok(None) => break,
                 Err(e) => {
-                    data.lock().unwrap().push_back(Err(e));
-                    register_ext_trigger(trigger);
+                    sender.send(Err(e));
                     break;
                 }
             }
@@ -718,19 +725,15 @@ pub fn tokio_spawn_poll_receiver<T: Send + 'static, E: Send + 'static>(
 ) {
     use floem_reactive::SignalUpdate;
 
-    let data = Arc::new(Mutex::new(VecDeque::new()));
-
-    {
-        let data = data.clone();
-        deliver_now_and_on(trigger, move || {
-            if let Some(result) = take_one(&data, trigger) {
-                match result {
-                    Ok(v) => write.set(v),
-                    Err(e) => write_error.set(Some(e)),
-                }
+    let (sender, queue) = Queue::new(trigger);
+    deliver_now_and_on(trigger, move || {
+        if let Some(result) = queue.take_one() {
+            match result {
+                Ok(v) => write.set(v),
+                Err(e) => write_error.set(Some(e)),
             }
-        });
-    }
+        }
+    });
 
     tokio::spawn(async move {
         let mut receiver = receiver;
@@ -739,13 +742,13 @@ pub fn tokio_spawn_poll_receiver<T: Send + 'static, E: Send + 'static>(
 
             match poll_fn(|cx| receiver.poll_recv(cx)).await {
                 Ok(Some(event)) => {
-                    data.lock().unwrap().push_back(Ok(event));
-                    register_ext_trigger(trigger);
+                    if !sender.send(Ok(event)) {
+                        break;
+                    }
                 }
                 Ok(None) => break,
                 Err(e) => {
-                    data.lock().unwrap().push_back(Err(e));
-                    register_ext_trigger(trigger);
+                    sender.send(Err(e));
                     break;
                 }
             }
@@ -1216,14 +1219,73 @@ mod tests {
         assert_eq!(value.get_untracked(), Some(1));
 
         scope.dispose();
-        tx.send(2).unwrap();
-        wait_for_deliveries(1);
+        wait_until("the receiver is dropped", || tx.send(2).is_err());
         deliver_all(false);
         assert_eq!(
             value.get_untracked(),
             Some(1),
             "the value sent after disposal is not written"
         );
+    }
+
+    /// Sends `value` on a channel until its signal has let go of the receiver, and checks that no
+    /// copy of it is kept.
+    fn assert_lets_go(sender: std::sync::mpsc::Sender<Arc<()>>, value: Arc<()>) {
+        wait_until("the receiver is dropped", || {
+            sender.send(value.clone()).is_err()
+        });
+        wait_until("every value is dropped", || Arc::strong_count(&value) == 1);
+    }
+
+    #[test]
+    fn a_disposed_channel_signal_drops_the_values_it_still_gets_and_its_receiver() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let scope = floem_reactive::Scope::new();
+        scope.enter(|| ChannelSignal::new(receiver));
+        let value = Arc::new(());
+        sender.send(value.clone()).unwrap();
+        wait_for_deliveries(1);
+        scope.dispose();
+        assert_lets_go(sender, value);
+    }
+
+    #[test]
+    fn a_channel_signal_goes_on_while_an_app_of_its_thread_is_left() {
+        let [first, _last] = [(); 2].map(|()| deliveries::host(|| {}));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let signal = ChannelSignal::new(receiver);
+        let seen = reader(signal, signal.error());
+        sender.send(1).unwrap();
+        wait_for_deliveries(1);
+        drop(first);
+        deliver_all(false);
+        sender.send(2).unwrap();
+        wait_for_deliveries(1);
+        deliver_all(false);
+        assert_eq!(
+            *seen.borrow(),
+            [(None, None), (Some(1), None), (Some(2), None)]
+        );
+    }
+
+    #[test]
+    fn a_channel_signal_ends_with_the_last_app_of_its_thread() {
+        let app = deliveries::host(|| {});
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let signal = ChannelSignal::new(receiver);
+        let value = Arc::new(());
+        sender.send(value.clone()).unwrap();
+        wait_for_deliveries(1);
+        drop(app);
+        assert_lets_go(sender, value);
+        let _next = deliveries::host(|| {});
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let next = ChannelSignal::new(receiver);
+        sender.send(1).unwrap();
+        wait_for_deliveries(1);
+        deliver_all(false);
+        assert!(signal.get_untracked().is_none());
+        assert_eq!(next.get_untracked(), Some(1));
     }
 
     #[test]

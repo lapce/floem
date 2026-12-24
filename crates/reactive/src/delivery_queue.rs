@@ -43,8 +43,8 @@ thread_local! {
         THREADS.lock().get_or_insert_default().entry(thread).or_default();
         ForgetOnExit(thread)
     };
-    /// The scopes of this thread's senders whose value has not come.
-    static SENDERS: RefCell<HashSet<Id>> = RefCell::default();
+    /// The scopes of the handlers this thread's triggers have, each of a scope of its own.
+    static HANDLERS: RefCell<HashSet<Id>> = RefCell::default();
 }
 
 /// Calls `f` with this thread's deliveries, or gives `None` while the thread exits.
@@ -80,8 +80,8 @@ pub fn host(wake: impl Fn() + Send + Sync + 'static) -> Host {
 
 /// A thread's event loop, as [`host`] was told of it.
 ///
-/// Dropping a thread's last one ends its deliveries: the handlers of the senders made there are
-/// dropped, and so is a value sent to one later.
+/// Dropping a thread's last one ends its deliveries: the handlers of the senders and triggers made
+/// there are dropped, and so is a value sent to a sender later.
 pub struct Host {
     token: u64,
     _here: std::marker::PhantomData<*const ()>,
@@ -103,8 +103,8 @@ impl Drop for Host {
         if last.flatten().is_none() {
             return;
         }
-        let senders = SENDERS.try_with(RefCell::take).unwrap_or_default();
-        for scope in senders {
+        let handlers = HANDLERS.try_with(RefCell::take).unwrap_or_default();
+        for scope in handlers {
             scope.dispose();
         }
     }
@@ -195,12 +195,27 @@ impl ExtSendTrigger {
     }
 
     /// Calls `handler` as a delivery of its own each time the trigger is notified, until the
-    /// current scope is disposed. Its reads subscribe nothing. It belongs to no window, as no
-    /// window's code sent what it delivers.
+    /// current scope is disposed or the thread's last [`Host`] ends. Its reads subscribe nothing.
+    /// It belongs to no window, as no window's code sent what it delivers.
     pub fn on_delivery(&self, handler: impl Fn() + 'static) {
-        place::run_at(place::Place::Outside, || {
-            self.delivered.on(move |()| handler())
-        });
+        /// Takes the handler off the thread's list when it goes.
+        struct Listed(Id);
+
+        impl Drop for Listed {
+            fn drop(&mut self) {
+                let _ = HANDLERS.try_with(|handlers| handlers.borrow_mut().remove(&self.0));
+            }
+        }
+
+        let scope = Scope::current().create_child();
+        let _ = HANDLERS.try_with(|handlers| handlers.borrow_mut().insert(scope.0));
+        let listed = Listed(scope.0);
+        let deliver = move |_: &()| {
+            let _listed = &listed;
+            handler();
+        };
+        let _current = CurrentScope::set(scope.0);
+        place::run_at(place::Place::Outside, || self.delivered.on(deliver));
     }
 
     /// Reruns the effect running now each time the trigger is notified. On a thread that did not
@@ -237,15 +252,6 @@ pub(crate) fn create_sender<T: Send + 'static>(
     scope: Scope,
     handler: impl FnOnce(T) + 'static,
 ) -> impl FnOnce(T) + Send + 'static {
-    /// Takes the sender off the thread's list when its handler goes.
-    struct Listed(Id);
-
-    impl Drop for Listed {
-        fn drop(&mut self) {
-            let _ = SENDERS.try_with(|senders| senders.borrow_mut().remove(&self.0));
-        }
-    }
-
     let place = place::place();
     let scope = scope.create_child();
     let trigger = {
@@ -253,15 +259,14 @@ pub(crate) fn create_sender<T: Send + 'static>(
         ExtSendTrigger::new()
     };
     let sent = Arc::new(Mutex::new(None));
-    let _ = SENDERS.try_with(|senders| senders.borrow_mut().insert(scope.0));
-    let handler = Cell::new(Some((handler, Listed(scope.0))));
+    let handler = Cell::new(Some(handler));
     let taken = sent.clone();
     scope.enter(|| {
         trigger.on_delivery(move || {
             let Some(value) = taken.lock().take() else {
                 return;
             };
-            if let Some((handler, _listed)) = handler.take() {
+            if let Some(handler) = handler.take() {
                 place::run_at(place, || handler(value));
             }
             scope.dispose();
@@ -293,7 +298,7 @@ mod tests {
 
     #[test]
     fn a_sender_leaves_its_threads_list_once_its_value_has_come() {
-        let listed = || SENDERS.with_borrow(HashSet::len);
+        let listed = || HANDLERS.with_borrow(HashSet::len);
         let scope = Scope::new();
         let [first, _second] = [(); 2].map(|()| create_sender(scope, |()| {}));
         assert_eq!(listed(), 2);

@@ -151,6 +151,48 @@ fn a_shared_signal_written_from_another_thread_reruns_what_read_it() {
 }
 
 #[test]
+fn a_triggers_handlers_are_dropped_with_the_last_host_and_not_before() {
+    let [first, last] = [(); 2].map(|()| deliveries::host(|| {}));
+    let held = Rc::new(());
+    let trigger = ExtSendTrigger::new();
+    trigger.on_delivery({
+        let held = held.clone();
+        move || drop(held.clone())
+    });
+    drop(first);
+    assert_eq!(Rc::strong_count(&held), 2, "an app still runs");
+    drop(last);
+    assert_eq!(Rc::strong_count(&held), 1);
+}
+
+#[test]
+fn a_value_sent_as_the_last_host_ends_is_dropped() {
+    struct SendOnDrop(Option<Box<dyn FnOnce()>>);
+    impl Drop for SendOnDrop {
+        fn drop(&mut self) {
+            self.0.take().unwrap()();
+        }
+    }
+    let host = deliveries::host(|| {});
+    let (value, log) = (Arc::new(()), Rc::new(Cell::new(0)));
+    let senders = [(); 2].map(|()| {
+        let log = log.clone();
+        Scope::new().create_sender(move |_: Arc<()>| log.set(log.get() + 1))
+    });
+    for send in senders {
+        let value = value.clone();
+        let sends = SendOnDrop(Some(Box::new(move || send(value))));
+        ExtSendTrigger::new().on_delivery(move || {
+            let _ = &sends;
+        });
+    }
+    drop(host);
+    let _next = deliveries::host(|| {});
+    run_all();
+    assert_eq!((Arc::strong_count(&value), log.get()), (1, 0));
+}
+
+#[test]
 fn a_shared_signal_made_before_the_last_host_ended_is_heard_under_the_next() {
     let first = deliveries::host(|| {});
     let shared = ArcRwSignal::new(1);
