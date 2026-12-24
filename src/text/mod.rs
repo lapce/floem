@@ -25,6 +25,7 @@ pub use layout::{
 };
 pub use layout_state::TextLayoutState;
 pub use parley::Alignment;
+pub use parley::fontique::{FamilyId, FontInfoOverride, GenericFamily};
 pub use parley::layout::{Affinity, Cursor, Selection};
 pub use parley::style::{OverflowWrap, TextWrapMode, WordBreak};
 pub(crate) use placement::{

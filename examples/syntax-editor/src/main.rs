@@ -8,7 +8,7 @@ use floem::{
         },
         id::EditorId,
         layout::TextLayoutLine,
-        text::{default_dark_color, Document, SimpleStylingBuilder, Styling, WrapMethod},
+        text::{Document, SimpleStylingBuilder, Styling, WrapMethod},
         EditorStyle,
     },
 };
@@ -209,7 +209,7 @@ mod tests {
     style.set_doc(editor.doc().clone());
     let editor = editor
         .styling(style)
-        .editor_style(default_dark_color)
+        .editor_style(|s| s.dark_theme())
         .editor_style(move |s| s.hide_gutter(hide_gutter.get()))
         .style(|s| s.size_full());
 

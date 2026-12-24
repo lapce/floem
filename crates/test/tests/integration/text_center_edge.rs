@@ -34,7 +34,7 @@ fn register_font() {
         font[os2 + 88..os2 + 90].copy_from_slice(&300i16.to_be_bytes());
         FONT_CONTEXT.lock().collection.register_fonts(
             font.into(),
-            Some(parley::fontique::FontInfoOverride {
+            Some(floem::text::FontInfoOverride {
                 family_name: Some(FAMILY),
                 ..Default::default()
             }),

@@ -38,7 +38,7 @@ fn register_font() {
         low_cap[os2 + 88..os2 + 90].copy_from_slice(&400i16.to_be_bytes());
         font_cx.collection.register_fonts(
             low_cap.into(),
-            Some(parley::fontique::FontInfoOverride {
+            Some(floem::text::FontInfoOverride {
                 family_name: Some(LOW_CAP_FAMILY),
                 ..Default::default()
             }),

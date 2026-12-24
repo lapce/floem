@@ -172,6 +172,56 @@ impl View for TextEditor {
 pub struct EditorCustomStyle(pub(crate) Style);
 
 impl EditorCustomStyle {
+    /// Sets the colors of the editor and its gutter to those of a dark theme.
+    pub fn dark_theme(mut self) -> Self {
+        let fg = Color::from_rgb8(0xAB, 0xB2, 0xBF);
+        let bg = Color::from_rgb8(0x28, 0x2C, 0x34);
+        let grey = Color::from_rgb8(0x3E, 0x44, 0x51);
+        let dim = Color::from_rgb8(0x5C, 0x63, 0x70);
+        let cursor = Color::from_rgb8(0x52, 0x8B, 0xFF);
+        let current_line = Color::from_rgb8(0x2C, 0x31, 0x3c);
+
+        self.0 = self
+            .0
+            .color(fg)
+            .background(bg)
+            .class(GutterClass, |s| s.background(bg));
+
+        self.gutter_dim_color(dim)
+            .cursor_color(cursor)
+            .selection_color(grey)
+            .current_line_color(current_line)
+            .visible_whitespace(grey)
+            .preedit_underline_color(fg)
+            .indent_guide_color(grey)
+            .gutter_current_color(current_line)
+    }
+
+    /// Sets the colors of the editor and its gutter to those of a light theme.
+    pub fn light_theme(mut self) -> Self {
+        let fg = Color::from_rgb8(0x38, 0x3A, 0x42);
+        let bg = Color::from_rgb8(0xFA, 0xFA, 0xFA);
+        let grey = Color::from_rgb8(0xE5, 0xE5, 0xE6);
+        let dim = Color::from_rgb8(0xA0, 0xA1, 0xA7);
+        let cursor = Color::from_rgb8(0x52, 0x6F, 0xFF);
+        let current_line = Color::from_rgb8(0xF2, 0xF2, 0xF2);
+
+        self.0 = self
+            .0
+            .color(fg)
+            .background(bg)
+            .class(GutterClass, |s| s.background(bg));
+
+        self.gutter_dim_color(dim)
+            .cursor_color(cursor)
+            .selection_color(grey)
+            .current_line_color(current_line)
+            .visible_whitespace(grey)
+            .preedit_underline_color(fg)
+            .indent_guide_color(grey)
+            .gutter_current_color(current_line)
+    }
+
     /// Sets whether the gutter should be hidden.
     pub fn hide_gutter(mut self, hide: bool) -> Self {
         self.0 = self
@@ -570,16 +620,24 @@ impl TextEditor {
         self
     }
 
-    /// Listen for deltas applied to the editor.
+    /// Runs `f` for each change of the text, with the deltas that made it: to move positions in
+    /// the text along with it, or to highlight it again.
     ///
-    /// Useful for anything that has positions based in the editor that can be updated after
-    /// typing, such as syntax highlighting.
+    /// The app's own edits count as well as what is typed, and so do those another editor on the
+    /// same document makes.
     ///
     /// Note: only works for the default backing [`TextDocument`] doc
-    pub fn update(self, f: impl Fn(OnUpdate) + 'static) -> Self {
+    pub fn on_update(self, f: impl Fn(OnUpdate) + 'static) -> Self {
         if let Some(doc) = self.text_doc() {
             doc.add_on_update(f);
         }
         self
+    }
+
+    /// Use [`on_update`](Self::on_update).
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use `on_update`")]
+    pub fn update(self, f: impl Fn(OnUpdate) + 'static) -> Self {
+        self.on_update(f)
     }
 }

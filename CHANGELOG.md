@@ -624,6 +624,19 @@ These were on `main` only, and are gone:
 | `WindowState::mark_style_dirty`, and the ones for an animation, a transition, a selector and a reason | `ViewId::request_style` |
 | `WindowState::schedule_box_tree_commit` | `ViewId::request_box_tree_commit` |
 
+### Breaking: names in the editor
+
+These names of floem 0.2.0 still work, with a deprecation warning that gives the new one:
+
+| Before | After |
+|---|---|
+| `TextEditor::update(f)` | `on_update(f)` |
+| `editor_style(default_dark_color)` | `editor_style(\|s\| s.dark_theme())` |
+| `editor_style(default_light_theme)` | `editor_style(\|s\| s.light_theme())` |
+| `SimpleStyling::set_stretch(width)` | `set_font_width(width)` |
+
+`SetEditorLayout`, `EditorView::create_editor_layout_fn` and `create_editor_finalize_fn` were on `main` only, and are private.
+
 ### Breaking: reactive children play remove and create animations
 
 - When `children` with a closure, `stateful_children`, or a `DynamicContainer` replaces its views, each replaced view plays its `run_on_remove` animations and those of its subtree, except ones that loop forever, in reverse. It stays in the tree, laid out and interactive, until they end; then it is removed, its scope disposed, and the newest views go in and play their `run_on_create` animations and those of their subtrees. A first build plays none, and a replacement with no remove animation to wait for happens at once, as before. The reactive calls used to replace their views at once and play neither. The newest views are built at the rerun and wait outside the tree. Requests made on a waiting view's id or a view under it, by its builder or by code holding the id, are held until it goes in and then act in the order made: `request_focus` and the `request_focus` decorator, `ViewId::clear_focus`, `scroll_to`, pointer capture and release, listener registration and removal, and events routed to it. A waiting view that never goes in drops them. Everything else acts at once, including requests on views already in the tree and window actions that name no view (window title, scale, menus, context menus, IME, overlays, the inspector, `action::clear_focus()`); for a `DynamicContainer`, whose new child used to be built after the wait, those two now act at the rerun.
@@ -645,6 +658,8 @@ These were on `main` only, and are gone:
 - Text with no family set, or an empty family list, draws in `system-ui, sans-serif`: San Francisco on macOS (it was Helvetica), Segoe UI on Windows (it was Arial), and fontconfig's `system-ui` on Linux. `floem::text::DEFAULT_FAMILIES` is that list, to build on: `Inter, system-ui, sans-serif`. A family set by style or `Attrs` is used as before, and the editor's own `sans-serif` is unchanged.
 - `system-ui`, `ui-serif`, `ui-sans-serif`, `ui-monospace`, `ui-rounded`, `emoji`, `math` and `fangsong` are generic families anywhere in a family list. They used to be family names, which found nothing unless the keyword was alone. Quoted, they are family names, as in CSS, alone too.
 - `FamilyOwned` has a variant for each of those keywords and is `#[non_exhaustive]`, so a match on it needs a wildcard arm.
+
+An app that brings its own font makes it the default through `FONT_CONTEXT`, whose doc has an example. `GenericFamily`, `FamilyId` and `FontInfoOverride`, which its calls take, are in `floem::text`, so the app needs no `fontique` of its own.
 
 ### Breaking: parley and fontique 0.14
 

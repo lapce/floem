@@ -360,7 +360,7 @@ pub struct EditorView {
 
 impl EditorView {
     /// Create a taffy layout function for editor content
-    pub fn create_editor_layout_fn(editor: RwSignal<Editor>) -> Box<MeasureFn> {
+    fn create_editor_layout_fn(editor: RwSignal<Editor>) -> Box<MeasureFn> {
         Box::new(
             move |known_dimensions, available_space, node_id, _style, measure_ctx| {
                 use taffy::*;
@@ -428,7 +428,7 @@ impl EditorView {
         )
     }
 
-    pub fn create_editor_finalize_fn(editor: RwSignal<Editor>, view_id: ViewId) -> Box<FinalizeFn> {
+    fn create_editor_finalize_fn(editor: RwSignal<Editor>, view_id: ViewId) -> Box<FinalizeFn> {
         Box::new(move |_node_id, _layout| {
             let editor = editor.get_untracked();
             // Get parent size
@@ -1107,7 +1107,7 @@ impl View for EditorView {
 style_class!(pub EditorViewClass);
 
 #[derive(Clone, Copy, Debug)]
-pub struct SetEditorLayout;
+struct SetEditorLayout;
 
 impl EditorView {
     #[cfg_attr(debug_assertions, track_caller)]
