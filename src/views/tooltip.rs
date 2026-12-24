@@ -156,6 +156,8 @@ impl Tooltip {
                 });
                 self.hover_point = Some((pu.current.logical_point(), timer));
             }
+            // It comes right after the move that brought the pointer here.
+            Event::Pointer(PointerEvent::Enter(_)) => {}
             Event::Pointer(_) | Event::PointerWheel(_) | Event::Key(_) => {
                 self.hover_point = None;
                 if let Some(id) = self.overlay.borrow_mut().take() {
@@ -221,6 +223,36 @@ mod tests {
         assert_eq!(after(1, None), 1);
     }
 
+    /// A quick flick brings the pointer onto the view with one move, after which it rests.
+    #[test]
+    fn a_tooltip_shows_after_the_one_move_that_brought_the_pointer_or_after_the_last() {
+        for moves in [&[10.0][..], &[10.0, 20.0, 30.0]] {
+            let shown = Rc::new(Cell::new(0));
+            let count = shown.clone();
+            let root = TestRoot::new();
+            let child = Empty::new().style(|s| s.size(50.0, 50.0));
+            let view = Tooltip::new(child, move || {
+                count.set(count.get() + 1);
+                Empty::new()
+            })
+            .style(|s| s.set(Delay, Duration::from_millis(100)));
+            let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+            harness.settle().unwrap();
+            let pass = |harness: &mut HeadlessHarness, ms| {
+                harness.settle().unwrap();
+                harness.advance_clock(Duration::from_millis(ms));
+                harness.settle().unwrap();
+                shown.get()
+            };
+            for x in moves {
+                assert_eq!(pass(&mut harness, 60), 0, "it moves on: {moves:?}");
+                harness.pointer_move(*x, 10.0);
+            }
+            assert_eq!(pass(&mut harness, 99), 0, "{moves:?}");
+            assert_eq!(pass(&mut harness, 1), 1, "{moves:?}");
+        }
+    }
+
     #[test]
     fn a_wheel_closes_a_tooltip_and_keeps_one_from_showing() {
         let made = Rc::new(Cell::new(None));
@@ -250,9 +282,7 @@ mod tests {
             harness.advance_clock(Duration::from_millis(100));
             harness.settle().unwrap();
         };
-        // The first move enters the view, and a tooltip waits for one within it.
         harness.pointer_move(10.0, 10.0);
-        harness.pointer_move(11.0, 10.0);
         pass(&mut harness);
         let tip = made.take().expect("a tooltip");
         assert!(tip.is_valid(), "it shows");
