@@ -816,6 +816,7 @@ mod tests {
 
     use crate::{
         headless::TestRoot,
+        text::Affinity,
         views::editor::{
             movement::{correct_crlf, end_of_line, move_down, move_up, start_of_line},
             text::{Preedit, SimpleStyling},
@@ -986,27 +987,50 @@ mod tests {
             .collect()
     }
 
-    /// Runs `check` on each line of `INDENTED` at each width, with what to call it and the number
-    /// of rows it is drawn on, and holds that the indent had a row of its own at some widths.
-    fn at_each_width(check: impl Fn(&Editor, &str, usize)) {
+    /// How wide the indent of `line` is, and all of the line, in the font of this machine.
+    fn measure(line: &str, phantom: Option<(usize, &str)>) -> (f64, f64) {
+        let layout = make_wrapped(line, phantom, f64::MAX).text_layout(0);
+        let text = layout.text.text();
+        let x_of = |col| layout.text.cursor_point(col, Affinity::Upstream).x;
+        (
+            x_of(text.len() - text.trim_start().len()),
+            x_of(text.trim_end().len()),
+        )
+    }
+
+    /// Runs `check` on each line of `INDENTED` at each width, with what to call it, how wide its
+    /// indent is and the number of rows it is drawn on, and holds that the indent had a row of
+    /// its own at some widths.
+    ///
+    /// The indent is alone at the widths below that of the indent and the first word together: a
+    /// step of a quarter of the indent meets some whatever the font.
+    fn at_each_width(check: impl Fn(&Editor, &str, f64, usize)) {
         let _root = TestRoot::new();
         for (line, phantom) in INDENTED {
             let mut alone = 0;
-            for width in (100..460).step_by(12) {
-                let ed = make_wrapped(line, phantom, f64::from(width));
+            let (indent, whole) = measure(line, phantom);
+            let step = indent / 4.0;
+            let widths = (2..)
+                .map(|n| f64::from(n) * step)
+                .take_while(|width| *width < whole + 2.0 * step);
+            for width in widths {
+                let ed = make_wrapped(line, phantom, width);
                 let rows = drawn_rows(&ed, 0);
                 let text = ed.text_layout(0).text.text().to_string();
                 alone += usize::from(rows.len() > 1 && text[rows[0].clone()].trim().is_empty());
                 let what = format!("{text:?} at {width}, rows {rows:?}");
-                check(&ed, &what, rows.len());
+                check(&ed, &what, indent, rows.len());
             }
-            assert!(alone > 0, "{line:?}: the indent is a row of its own");
+            assert!(
+                alone > 2,
+                "{line:?}: the indent is a row of its own at {alone} widths"
+            );
         }
     }
 
     #[test]
     fn a_line_has_the_rows_it_is_drawn_on() {
-        at_each_width(|ed, what, rows| {
+        at_each_width(|ed, what, _, rows| {
             let layout = ed.text_layout(0);
             assert_eq!(layout.line_count(), rows, "{what}: count");
             assert_eq!(layout.start_layout_cols().count(), rows, "{what}: starts");
@@ -1027,7 +1051,7 @@ mod tests {
 
     #[test]
     fn the_caret_goes_through_every_row_of_a_wrapped_indented_line() {
-        at_each_width(|ed, what, rows| {
+        at_each_width(|ed, what, _, rows| {
             let row_of = |offset, affinity| {
                 let row = ed.rvline_of_offset(offset, affinity);
                 if row.line == 0 {
@@ -1084,10 +1108,11 @@ mod tests {
         let ed = make_ed(&text);
         let line_height = f64::from(ed.line_height(0));
         let mut alone = 0;
+        let longest = measure(text.lines().nth(4).unwrap(), None).1;
         // Wider and narrower in turn, so that no row may stay from the width before.
-        for width in [900, 275, 600, 200, 320, 150, 420, 275, 900] {
-            ed.viewport
-                .set(Rect::new(0.0, 0.0, f64::from(width), 2000.0));
+        for part in [1.7, 0.5, 1.1, 0.35, 0.6, 0.27, 0.8, 0.5, 1.7] {
+            let width = longest * part;
+            ed.viewport.set(Rect::new(0.0, 0.0, width, 2000.0));
             let rows: Vec<_> = (0..=last_line)
                 .flat_map(|line| (0..drawn_rows(&ed, line).len()).map(move |row| (line, row)))
                 .collect();
@@ -1135,7 +1160,8 @@ mod tests {
             // A click on each row finds that row.
             for (at, row) in rows.iter().enumerate() {
                 let y = (at as f64 + 0.5) * line_height;
-                let (offset, _, affinity) = ed.offset_of_point(Mode::Insert, Point::new(40.0, y));
+                let (offset, _, affinity) =
+                    ed.offset_of_point(Mode::Insert, Point::new(longest * 0.07, y));
                 assert_eq!(drawn_on(offset, affinity), *row, "{width}: a click");
             }
         }
@@ -1144,7 +1170,7 @@ mod tests {
 
     #[test]
     fn home_end_and_a_click_stay_on_their_row_of_a_wrapped_indented_line() {
-        at_each_width(|ed, what, rows| {
+        at_each_width(|ed, what, indent, rows| {
             let line_height = f64::from(ed.line_height(0));
             for row in 0..rows {
                 let info = ed.rvline_info(RVLine::new(0, row));
@@ -1152,7 +1178,7 @@ mod tests {
                     continue;
                 }
                 let y = (row as f64 + 0.5) * line_height;
-                for x in [0.0, 20.0, 60.0, 2000.0] {
+                for x in [0.0, indent / 4.0, indent * 0.8, indent * 50.0] {
                     let (at, _, affinity) = ed.offset_of_point(Mode::Insert, Point::new(x, y));
                     let on = ed.rvline_of_offset(at, affinity);
                     assert_eq!(on, info.rvline, "{what}: a click at {x} on row {row}");
@@ -1179,8 +1205,9 @@ mod tests {
     fn whitespace_at_the_end_of_a_line_has_no_row_of_its_own() {
         let _root = TestRoot::new();
         let spaces = " ".repeat(200);
+        let width = 2.0 * measure("word", None).1;
         for (line, rows) in [("", 1), ("   ", 1), (&*spaces, 1), ("\t\t", 1)] {
-            let ed = make_wrapped(line, None, 120.0);
+            let ed = make_wrapped(line, None, width);
             let layout = ed.text_layout(0);
             assert_eq!(layout.line_count(), rows, "{line:?}: count");
             assert_eq!(
@@ -1189,7 +1216,7 @@ mod tests {
                 "{line:?}: starts"
             );
         }
-        let ed = make_wrapped(&format!("word{spaces}"), None, 120.0);
+        let ed = make_wrapped(&format!("word{spaces}"), None, width);
         assert_eq!(ed.text_layout(0).line_count(), 1, "trailing spaces");
         assert_eq!(ed.last_vline().get(), 1, "trailing spaces");
     }

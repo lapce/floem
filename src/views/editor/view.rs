@@ -1667,49 +1667,82 @@ mod tests {
     #[test]
     fn a_selection_of_a_wrapped_indented_line_paints_each_row_in_its_place() {
         const SELECTED: Color = Color::from_rgb8(1, 2, 3);
-        for indent in ["            ", "\t\t\t"] {
-            let text = format!("{indent}serde_json::to_value(Response {{}}).unwrap();\nnext");
+        /// All of `text` selected in an editor in a window `width` wide.
+        fn selected(text: &str, width: f64) -> (Editor, HeadlessHarness) {
             let root = TestRoot::new();
-            let view = TextEditor::new(text.clone())
+            let view = TextEditor::new(text)
                 .editor_style(|s| s.selection_color(SELECTED))
                 .style(|s| s.size_full());
             let ed = view.editor().clone();
-            let mut harness = HeadlessHarness::new_with_size(root, view, 220.0, 300.0);
+            let mut harness = HeadlessHarness::new_with_size(root, view, width, 300.0);
             ed.cursor.update(|cursor| {
                 cursor.set_insert(Selection::region(0, text.len(), CursorAffinity::Backward))
             });
             harness.settle().unwrap();
-            let painted: Vec<_> = harness
-                .paint_record()
-                .entries()
-                .iter()
-                .filter_map(|entry| match entry {
-                    PaintEntry::Fill { path, brush, .. } if *brush == SELECTED.into() => {
-                        let rect = path.bounding_box();
-                        Some((rect.x0, rect.y0, rect.width()))
-                    }
-                    _ => None,
-                })
-                .collect();
-
-            let layout = ed.text_layout(0);
-            let row = |n| layout.text.visual_line_text_range(n).expect("a row");
-            assert_eq!(row(0), 0..indent.len(), "the indent is a row of its own");
-            let line_height = f64::from(ed.line_height(0));
-            let end = |col| {
+            (ed, harness)
+        }
+        for indent in ["            ", "\t\t\t"] {
+            let line = format!("{indent}serde_json::to_value(Response {{}}).unwrap();");
+            let text = format!("{line}\nnext");
+            let x_of = |ed: &Editor, col| {
                 let affinity = CursorAffinity::Backward;
                 ed.line_point_of_line_col(0, col, affinity, true).x
             };
-            let rows = painted.len() - 1;
-            assert_eq!(row(rows - 1).end, layout.text.text().len(), "{painted:?}");
-            let left = painted[0].0;
-            for (n, (x, y, width)) in painted.iter().enumerate() {
-                assert_eq!((*x, *y), (left, n as f64 * line_height), "row {n}");
-                if n + 1 < rows {
-                    assert_eq!(*width, end(row(n).end), "row {n}");
+            // `beside` is what the window has beside the text.
+            let (indent_width, line_width, beside) = {
+                let (ed, _harness) = selected(&text, 10_000.0);
+                (
+                    x_of(&ed, indent.len()),
+                    x_of(&ed, line.len()),
+                    10_000.0 - ed.viewport.get_untracked().width(),
+                )
+            };
+            let step = indent_width / 4.0;
+            let widths = (2..)
+                .map(|n| f64::from(n) * step)
+                .take_while(|width| *width < line_width);
+            let mut alone = 0;
+            for width in widths {
+                let (ed, mut harness) = selected(&text, beside + width);
+                let layout = ed.text_layout(0);
+                let row = |n| layout.text.visual_line_text_range(n).expect("a row");
+                if row(0) != (0..indent.len()) {
+                    continue;
                 }
+                alone += 1;
+                let painted: Vec<_> = harness
+                    .paint_record()
+                    .entries()
+                    .iter()
+                    .filter_map(|entry| match entry {
+                        PaintEntry::Fill { path, brush, .. } if *brush == SELECTED.into() => {
+                            let rect = path.bounding_box();
+                            Some((rect.x0, rect.y0, rect.width()))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                let line_height = f64::from(ed.line_height(0));
+                let rows = painted.len() - 1;
+                assert_eq!(
+                    row(rows - 1).end,
+                    layout.text.text().len(),
+                    "at {width}: {painted:?}"
+                );
+                let left = painted[0].0;
+                for (n, (x, y, painted_width)) in painted.iter().enumerate() {
+                    let at = (left, n as f64 * line_height);
+                    assert_eq!((*x, *y), at, "row {n} at {width}");
+                    if n + 1 < rows {
+                        assert_eq!(*painted_width, x_of(&ed, row(n).end), "row {n} at {width}");
+                    }
+                }
+                assert!(painted[0].2 > 0.0, "the indent is painted: {painted:?}");
             }
-            assert!(painted[0].2 > 0.0, "the indent is painted: {painted:?}");
+            assert!(
+                alone > 2,
+                "{indent:?} is a row of its own at {alone} widths"
+            );
         }
     }
 
