@@ -63,6 +63,11 @@ impl WakeTimer {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_set(&self) -> bool {
+        self.set_to.is_some()
+    }
+
     /// Has it end at `at` in place of the time it was set to, or not at all.
     pub(crate) fn set(&mut self, at: Option<Instant>) {
         if self.set_to == at {

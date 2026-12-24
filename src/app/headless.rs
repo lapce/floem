@@ -705,6 +705,12 @@ pub(crate) mod tests {
         let mut app = app();
         let (sender, receiver) = std::sync::mpsc::channel();
         app.receiver = receiver;
+        #[cfg(target_os = "windows")]
+        {
+            app.handle.wake_timer = crate::platform::wake_timer::WakeTimer::new(|| {});
+        }
+        #[cfg(target_os = "windows")]
+        let wake_is_set = |app: &Application| app.handle.wake_timer.as_ref().unwrap().is_set();
         let event_loop = HeadlessEventLoop::default();
         let ran = Rc::new(Cell::new(false));
         let run = ran.clone();
@@ -716,10 +722,14 @@ pub(crate) mod tests {
             panic!("{:?}", event_loop.control_flow());
         };
         assert!(due >= asked + Duration::from_millis(5));
+        #[cfg(target_os = "windows")]
+        assert!(wake_is_set(&app));
         std::thread::sleep(due.saturating_duration_since(Instant::now()));
         app.proxy_wake_up(&event_loop);
         assert!(ran.get());
         assert_eq!(event_loop.control_flow(), ControlFlow::Wait);
+        #[cfg(target_os = "windows")]
+        assert!(!wake_is_set(&app), "no timer runs in an app at rest");
     }
 
     #[test]

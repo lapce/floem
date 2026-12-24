@@ -2179,6 +2179,7 @@ dependencies = [
  "tracing-subscriber",
  "ui-events",
  "wgpu",
+ "windows-sys 0.61.2",
  "x11rb 0.13.2",
 ]
 
