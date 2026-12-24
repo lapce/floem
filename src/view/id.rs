@@ -1020,7 +1020,8 @@ impl ViewId {
     /// Asks for a layout of the window in the next update, and for a paint after it. A view asks
     /// for it when what it shows has changed and may need another size, and needs no
     /// [`request_paint`](Self::request_paint) beside it. Asked for in a view's `paint` it paints
-    /// again only if the layout moves something.
+    /// again only if the layout moves something. What an effect asks for while a window of this
+    /// thread paints counts as asked for there.
     ///
     /// Layout keeps the sizes of what has not changed. A view whose content has another size calls
     /// [`mark_view_layout_dirty`](Self::mark_view_layout_dirty) too, or it is not measured again.
