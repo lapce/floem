@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 use floem::ElementId;
 use floem::context::EventCx;
@@ -21,9 +22,11 @@ type Log = Rc<RefCell<Vec<&'static str>>>;
 
 const DOWN: ScrollDelta = ScrollDelta::LineDelta(0.0, -1.0);
 
+/// Turns the wheel and lets its glide end.
 fn turn(harness: &mut HeadlessHarness, x: f64, y: f64, delta: ScrollDelta) {
     harness.wheel(x, y, delta, ScrollPhase::Moved, ScrollSource::Wheel);
     harness.rebuild();
+    harness.advance_clock(Duration::from_secs(1));
 }
 
 /// A box 50 by 50 that logs `name` for a wheel and gives back `answer`.
@@ -490,8 +493,9 @@ fn a_second_pass_gets_the_first_ones_answer() {
     }
 }
 
-/// How far the text of an editor and the view around it scroll for each wheel in turn, at `x`.
-fn editor_offsets(x: f64, wheels: &[ScrollDelta]) -> Vec<[f64; 2]> {
+/// How far the text of an editor and the view around it are scrolled after each wheel in turn, at
+/// `x`, and in each of the first frames of the first one.
+fn editor_offsets(x: f64, wheels: &[ScrollDelta]) -> (Vec<[f64; 2]>, Vec<f64>) {
     let lines: String = (0..60).map(|line| format!("line {line}\n")).collect();
     let mut parts = None;
     let mut harness = HeadlessHarness::open(
@@ -512,14 +516,20 @@ fn editor_offsets(x: f64, wheels: &[ScrollDelta]) -> Vec<[f64; 2]> {
     let (editor, outer) = parts.unwrap();
     let text = editor.editor_view_id.get_untracked().unwrap();
     let scroll = text.parent().unwrap();
-    wheels
-        .iter()
-        .map(|delta| {
-            turn(&mut harness, x, 50.0, *delta);
-            update(&mut harness);
-            [scroll, outer].map(|id| id.child_translation().y)
-        })
-        .collect()
+    let (phase, source) = (ScrollPhase::Moved, ScrollSource::Wheel);
+    harness.wheel(x, 50.0, wheels[0], phase, source);
+    let frames = (0..20).map(|_| {
+        harness.advance_clock(Duration::from_micros(16_667));
+        scroll.child_translation().y
+    });
+    let frames = frames.collect();
+    let mut offsets = vec![[scroll, outer].map(|id| id.child_translation().y)];
+    offsets.extend(wheels[1..].iter().map(|delta| {
+        turn(&mut harness, x, 50.0, *delta);
+        update(&mut harness);
+        [scroll, outer].map(|id| id.child_translation().y)
+    }));
+    (offsets, frames)
 }
 
 #[test]
@@ -534,7 +544,8 @@ fn the_wheel_over_an_editors_gutter_does_what_it_does_over_its_text() {
         DOWN,
         pixels(-7.0),
     ];
-    let text = editor_offsets(150.0, &wheels);
+    let (text, frames) = editor_offsets(150.0, &wheels);
+    assert!(frames[0] > 0.0 && frames[0] < 40.0, "it glides: {frames:?}");
     assert_eq!(
         text[..4],
         [[40.0, 0.0], [65.0, 0.0], [265.0, 0.0], [255.0, 0.0]]
@@ -546,5 +557,5 @@ fn the_wheel_over_an_editors_gutter_does_what_it_does_over_its_text() {
         [[end, 40.0], [end, 47.0]],
         "the view around moves"
     );
-    assert_eq!(editor_offsets(5.0, &wheels), text);
+    assert_eq!(editor_offsets(5.0, &wheels), (text, frames));
 }

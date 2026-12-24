@@ -1,3 +1,4 @@
+use crate::platform::Duration;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -125,6 +126,10 @@ pub(crate) struct FocusScopeRecord {
 pub struct WindowState {
     /// Restyles, layout passes and paints since the counts were last read.
     pub(crate) work: crate::automation::WorkCounts,
+    /// How long the frame lasts that the window is in.
+    pub(crate) frame: Duration,
+    /// Whether the event that is handled scrolls to its end at once, for a test.
+    pub(crate) wheel_jumps: bool,
     pub(crate) layout_tree: Rc<RefCell<taffy::TaffyTree<LayoutNodeCx>>>,
     pub(crate) box_tree: Rc<RefCell<BoxTree>>,
 
@@ -292,6 +297,8 @@ impl WindowState {
             box_tree,
             pointer_capture_target: PointerCaptureMap::new(),
             pending_pointer_capture_target: PointerCaptureMap::new(),
+            frame: Duration::ZERO,
+            wheel_jumps: false,
             os_scale,
             user_scale: 1.0,
             root_size: Size::ZERO,

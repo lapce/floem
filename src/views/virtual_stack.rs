@@ -860,8 +860,9 @@ mod tests {
     use super::*;
     use crate::{
         AnyView, ParentView,
-        event::listener,
+        event::{ScrollDelta, ScrollPhase, ScrollSource, listener},
         headless::{HeadlessHarness, TestRoot},
+        platform::Duration,
         style::{FontSize, Transition},
         view::HasViewId,
         views::{Decorators, Empty, Label, Scroll, Stack},
@@ -1800,13 +1801,40 @@ mod tests {
         let step = 0.004;
         assert!(step < rounding(40.0 * row.height));
         assert!(!list.mounted().contains_key(&5), "row 5 starts at the edge");
-        for _ in 0..10 {
+        // A scroll view shows its content on whole pixels: at 1 from half a pixel on.
+        for _ in 0..130 {
             scroll(&mut harness, Set::Column, -step);
         }
-        assert!(
-            list.mounted().contains_key(&5),
-            "row 5 shows after ten steps"
-        );
+        assert!(list.mounted().contains_key(&5), "row 5 shows after 0.52");
+    }
+
+    #[test]
+    fn each_frame_of_a_wheels_glide_has_the_rows_it_shows() {
+        let row = Size::new(31.0, 18.0);
+        let made = Rc::new(RefCell::new(None));
+        let kept = made.clone();
+        let (mut harness, _) = open("a glide", 10_000, move || {
+            let (view, list) = list(10_000, row, Sizing::Fixed, 0.0, || Set::Column);
+            *kept.borrow_mut() = Some(list);
+            in_a_scroll(view)
+        });
+        let list = made.take().unwrap();
+        let (delta, source) = (ScrollDelta::LineDelta(0.0, -150.0), ScrollSource::Wheel);
+        harness.wheel(5.0, 5.0, delta, ScrollPhase::Moved, source);
+        let mut tops = Vec::new();
+        for _ in 0..30 {
+            harness.advance_clock(Duration::from_nanos(1_000_000_000 / 60));
+            let top = -list.id.visual_rect_no_clip().y0;
+            let last = ((top + VIEWPORT.height - 0.5) / row.height) as usize;
+            for index in (top / row.height) as usize..=last {
+                let mounted = list.mounted();
+                assert!(mounted.contains_key(&index), "{top}: {index}");
+            }
+            tops.push(top);
+        }
+        tops.dedup();
+        assert!(tops.len() > 10, "{tops:?}");
+        assert_eq!(tops.last(), Some(&6000.0));
     }
 
     #[test]
