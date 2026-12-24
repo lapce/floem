@@ -126,6 +126,7 @@ impl HeadlessApp {
     }
 
     /// `window`'s menu as its view last set it, or `None` if it has none.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn window_menu(&self, window: WindowId) -> Option<&crate::menu::items::Menu> {
         self.handle
             .window_handles

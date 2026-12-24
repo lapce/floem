@@ -9,15 +9,11 @@ use floem_reactive::Scope;
 use smallvec::SmallVec;
 use understory_box_tree::NodeFlags;
 
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
-
 use crate::{
     ElementId,
     animate::{AnimStateKind, RepeatMode},
     inspector::CaptureState,
+    platform::Instant,
     style::{
         StyleClassRef,
         recalc::{StyleReason, StyleReasonFlags},

@@ -2,7 +2,7 @@
 
 use crate::event::KeyEvent;
 use floem_reactive::Effect;
-use std::{rc::Rc, sync::LazyLock, time::Instant};
+use std::{rc::Rc, sync::LazyLock};
 
 use peniko::kurbo::{Affine, Point, Rect};
 use smallvec::SmallVec;
@@ -29,6 +29,7 @@ use crate::{
         listener::{self, EventListenerTrait},
         path::{hit_test, hit_test_unplaced},
     },
+    platform::Instant,
     style::{StyleSelector, StyleSelectors, recalc::StyleReason},
     view::{VIEW_STORAGE, View, ViewState},
     window::WindowState,

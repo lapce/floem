@@ -1,8 +1,4 @@
-use std::{
-    any::Any,
-    rc::Rc,
-    time::{Duration, Instant},
-};
+use std::{any::Any, rc::Rc, time::Duration};
 
 use peniko::kurbo::Point;
 use ui_events::pointer::{
@@ -17,6 +13,7 @@ use crate::{
         DragSourceEvent, DragStartEvent, DragTargetEvent,
     },
     message::{UpdateMessage, add_update_message},
+    platform::Instant,
     timer::Timer,
     unit::Pct,
 };

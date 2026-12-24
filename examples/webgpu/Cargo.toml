@@ -7,11 +7,10 @@ publish = false
 
 [dependencies]
 floem = { path = "../.." }
-cosmic-text = { version = "0.14.2", features = ["shape-run-cache"] }
+fontique = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 console_error_panic_hook = "0.1.6"
-console_log = "1.0"
 wgpu = { workspace = true }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4.30"

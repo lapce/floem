@@ -1,10 +1,6 @@
 use dpi::PhysicalPosition;
 use floem_renderer::gpu_resources::GpuResources;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 use ui_events_winit::WindowEventTranslation;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
 
 #[cfg(target_arch = "wasm32")]
 use wgpu::web_sys;
@@ -36,6 +32,7 @@ use crate::{
         Capture,
         profiler::{Profile, ProfileEvent},
     },
+    platform::Instant,
     timer::{PendingTimer, Timer},
     view::View,
     window::{
@@ -273,7 +270,7 @@ impl ApplicationHandle {
                 }
                 #[cfg(target_arch = "wasm32")]
                 AppUpdateEvent::MenuAction { action_id } => {
-                    for (_, handle) in self.window_handles.iter_mut() {
+                    for handle in self.window_handles.values_mut() {
                         if handle.window_state.context_menu.contains_key(&action_id) {
                             handle.menu_action(&action_id);
                             break;
