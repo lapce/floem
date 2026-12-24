@@ -43,12 +43,16 @@ pub enum ScrollPhase {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ScrollSource {
     /// A wheel, as on a mouse.
+    ///
+    /// X11 and Windows often do not tell what scrolls. An event of whole notches is taken for a
+    /// wheel's there, which a touchpad can happen to give too.
     Wheel,
     /// Fingers on a touchpad.
     Touchpad,
     /// The system, which goes on for a while after the fingers have left the touchpad.
     Momentum,
-    /// The system does not tell, as on X11, Windows and the web.
+    /// The system does not tell, as on the web, and on X11 and Windows for a part of a notch: a
+    /// touchpad or a fine wheel.
     Unknown,
 }
 
@@ -81,10 +85,14 @@ impl PointerWheelEvent {
         source: winit::event::ScrollSource,
         notch: Option<Notch>,
     ) -> Self {
+        let mut source = source.into();
         if let Some(notch) = notch {
+            if source == ScrollSource::Unknown && is_of_whole_notches(scroll.delta) {
+                source = ScrollSource::Wheel;
+            }
             scroll.delta = notch.scrolls(scroll.delta);
         }
-        Self::new(scroll, phase.into(), source.into())
+        Self::new(scroll, phase.into(), source)
     }
 
     /// The event of `scroll`. Shift turns a wheel sideways.
@@ -136,6 +144,16 @@ impl PointerWheelEvent {
         };
         Vec2::ZERO - told
     }
+}
+
+/// Whether `delta`, whose lines are notches, is one or more of them and no part of one.
+fn is_of_whole_notches(delta: ScrollDelta) -> bool {
+    let ScrollDelta::LineDelta(x, y) = delta else {
+        return false;
+    };
+    // X11's come from a division, so they can be off by a little.
+    let is_whole = |notches: f32| (notches - notches.round()).abs() < 1e-3;
+    is_whole(x) && is_whole(y) && (x.round() != 0.0 || y.round() != 0.0)
 }
 
 /// `delta` turned sideways, unless it goes sideways already.
@@ -298,7 +316,8 @@ mod tests {
         use ScrollSource as S;
         const PAGE: u32 = u32::MAX;
         let told = [
-            // X11 names no source for a device it knows, and `Wheel` for a button 4 to 7.
+            // X11 names no source for a device it knows, whose whole notches are a wheel's, and `Wheel`
+            // for a button 4 to 7.
             (
                 LINUX,
                 LineDelta(0.0, -1.0),
@@ -306,7 +325,7 @@ mod tests {
                 Raw::Unknown,
                 LineDelta(0.0, -3.0),
                 P::Moved,
-                S::Unknown,
+                S::Wheel,
             ),
             (
                 LINUX,
@@ -353,7 +372,7 @@ mod tests {
                 Raw::Unknown,
                 LineDelta(0.0, 3.0),
                 P::Moved,
-                S::Unknown,
+                S::Wheel,
             ),
             (
                 windows(5, 2),
@@ -362,7 +381,7 @@ mod tests {
                 Raw::Unknown,
                 LineDelta(0.0, -5.0),
                 P::Moved,
-                S::Unknown,
+                S::Wheel,
             ),
             (
                 windows(5, 2),
@@ -371,7 +390,7 @@ mod tests {
                 Raw::Unknown,
                 LineDelta(-2.0, 0.0),
                 P::Moved,
-                S::Unknown,
+                S::Wheel,
             ),
             (
                 windows(PAGE, 3),
@@ -380,7 +399,7 @@ mod tests {
                 Raw::Unknown,
                 PageDelta(0.0, -1.0),
                 P::Moved,
-                S::Unknown,
+                S::Wheel,
             ),
             (
                 windows(PAGE, 3),
@@ -389,7 +408,7 @@ mod tests {
                 Raw::Unknown,
                 LineDelta(3.0, 0.0),
                 P::Moved,
-                S::Unknown,
+                S::Wheel,
             ),
             (
                 windows(3, PAGE),
@@ -398,7 +417,7 @@ mod tests {
                 Raw::Unknown,
                 PageDelta(1.0, 0.0),
                 P::Moved,
-                S::Unknown,
+                S::Wheel,
             ),
             (
                 windows(0, 3),
@@ -407,7 +426,7 @@ mod tests {
                 Raw::Unknown,
                 LineDelta(0.0, 0.0),
                 P::Moved,
-                S::Unknown,
+                S::Wheel,
             ),
             // macOS tells lines, sped up with the wheel, and the fingers' gesture and its momentum.
             (
@@ -472,6 +491,38 @@ mod tests {
             let line = format!("{notch:?} {raw:?} {raw_phase:?} {raw_source:?}");
             assert_eq!(event.delta, delta, "{line}");
             assert_eq!((event.phase, event.source), (phase, source), "{line}");
+        }
+    }
+
+    /// Notches as winit counts them: an increment of X11's valuator, 120 of Windows' units.
+    #[test]
+    fn whole_notches_of_an_unnamed_source_are_a_wheels() {
+        use ScrollSource::*;
+        // The settings do not matter: a third of a notch is one of 3 lines.
+        let odd = windows(5, 2);
+        for (notch, x, y, raw, source) in [
+            (LINUX, 0.0, -1.0, Raw::Unknown, Wheel),
+            (LINUX, 0.0, -1.0 / 3.0, Raw::Unknown, Unknown),
+            (LINUX, 0.0, 2.0, Raw::Unknown, Wheel),
+            (LINUX, 0.0, 0.99999, Raw::Unknown, Wheel),
+            (LINUX, 1.0, 0.5, Raw::Unknown, Unknown),
+            (LINUX, 0.0, 0.0, Raw::Unknown, Unknown),
+            (odd, 0.0, 120.0 / 120.0, Raw::Unknown, Wheel),
+            (odd, 0.0, 40.0 / 120.0, Raw::Unknown, Unknown),
+            (odd, 0.0, 240.0 / 120.0, Raw::Unknown, Wheel),
+            (odd, -1.0, 0.0, Raw::Unknown, Wheel),
+            (odd, 0.5, 0.0, Raw::Unknown, Unknown),
+            (windows(u32::MAX, 3), 0.0, 1.0, Raw::Unknown, Wheel),
+            (windows(u32::MAX, 3), 0.0, 0.5, Raw::Unknown, Unknown),
+            // A browser's lines are no notches, and a name the system gives stays.
+            (None, 0.0, -3.0, Raw::Unknown, Unknown),
+            (LINUX, 0.0, -1.0, Raw::Finger, Touchpad),
+        ] {
+            for modifiers in [Modifiers::empty(), Modifiers::SHIFT] {
+                let scroll = scroll(LineDelta(x, y), modifiers);
+                let event = PointerWheelEvent::of_winit(scroll, TouchPhase::Moved, raw, notch);
+                assert_eq!(event.source, source, "{notch:?} {x} {y} {raw:?}");
+            }
         }
     }
 

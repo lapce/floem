@@ -707,7 +707,7 @@ An app that brings its own font makes it the default through `FONT_CONTEXT`, who
 
 ### Breaking: the wheel event says who scrolls, and scrolls as far as elsewhere
 
-`Event::PointerWheel` is back from floem 0.2.0, and `listener::PointerWheel` gives its `PointerWheelEvent`. Its `delta` is what the system told, in pixels, lines or pages, with the system's sign. `phase` is where in a gesture it is, and `source` a wheel, a touchpad or the momentum after it.
+`Event::PointerWheel` is back from floem 0.2.0, and `listener::PointerWheel` gives its `PointerWheelEvent`. Its `delta` is what the system told, in pixels, lines or pages, with the system's sign. `phase` is where in a gesture it is, and `source` a wheel, a touchpad or the momentum after it. Where X11 and Windows do not tell, whole notches are a wheel's.
 
 `scroll_delta(line_size, page_size)` is what `delta` was in 0.2.0: logical pixels, positive to move the view down and right, as `Scroll::scroll_delta` takes them.
 
@@ -727,7 +727,7 @@ An app that brings its own font makes it the default through `FONT_CONTEXT`, who
 - A notch of the wheel scrolls 3 lines on X11 and Wayland, where it was one. On Windows it is what the user has set, and a user who has set a page gets a page, where it was 3 lines.
 - A line is 40 pixels for a view that gives no line size, where it was 20, and 100 / 3 on Windows. So a notch goes 120 pixels on Linux and 100 on Windows, as in Chrome. An assistive tool that scrolls by a line moves a `Scroll` as far.
 - In a headless window a line is 40 pixels on every system. `HeadlessHarness::scroll_lines` sends lines, not notches, so a test that counted 20 pixels for each counts 40.
-- Shift turns a wheel sideways on every system, as macOS does by itself: a listener gets the delta turned. A touchpad's stays as it is where the system names it, which X11, Windows and the web do not.
+- Shift turns a wheel sideways on every system, as macOS does by itself: a listener gets the delta turned. A touchpad's stays as it is where the system names it. X11, Windows and the web do not, and it turns there too.
 - `Event::Pointer` never carries a wheel, so `listener::AnyPointer` does not hear one, and to disable it does not stop one. Use `listener::PointerWheel` for both.
 - The wheel over an editor's gutter goes as far as over its text, a line of 40 pixels, where it went the editor's line height.
 
