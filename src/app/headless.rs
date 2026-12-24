@@ -2924,10 +2924,8 @@ pub(crate) mod tests {
             assert_eq!(kinds, ["move", "enter", "move", "drop"], "{case}");
             for (kind, at, of) in events {
                 assert_eq!(of, paths, "{case}: {kind}");
-                if kind != "enter" {
-                    let at = (at.x.round(), at.y.round());
-                    assert_eq!(at, (10., 20.), "{case}: {kind}");
-                }
+                let at = (at.x.round(), at.y.round());
+                assert_eq!(at, (10., 20.), "{case}: {kind}");
             }
         }
     }

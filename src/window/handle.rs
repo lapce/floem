@@ -805,15 +805,16 @@ impl WindowHandle {
     }
 
     pub(crate) fn file_drag_dropped(&mut self, file_drag_event: FileDragEvent) {
-        // Store paths in window state for tracking during drag
-        self.window_state.file_drag_paths = None;
+        self.window_state.files_over = None;
         self.event(Event::FileDrag(file_drag_event));
     }
 
     pub(crate) fn file_drag_start(&mut self, paths: Vec<std::path::PathBuf>, position: Point) {
-        // Store paths and dispatch as a move event to trigger hit testing
+        // What the pointer hovers would not count as entered.
+        self.leave_all_hovered();
         let paths_rc: Rc<[std::path::PathBuf]> = paths.into();
-        self.window_state.file_drag_paths = Some(paths_rc.clone());
+        self.window_state.files_over = Some((paths_rc.clone(), position));
+        // Dispatched as a move, which triggers hit testing
         self.event(Event::FileDrag(FileDragEvent::Move(
             crate::event::FileDragMoveEvent {
                 paths: paths_rc,
@@ -823,24 +824,28 @@ impl WindowHandle {
     }
 
     pub(crate) fn file_drag_move(&mut self, position: Point) {
-        if let Some(paths) = &self.window_state.file_drag_paths {
+        if let Some((paths, at)) = &mut self.window_state.files_over {
+            *at = position;
+            let paths = paths.clone();
             self.event(Event::FileDrag(FileDragEvent::Move(
-                crate::event::FileDragMoveEvent {
-                    paths: paths.clone(),
-                    position,
-                },
+                crate::event::FileDragMoveEvent { paths, position },
             )));
         }
     }
 
     pub(crate) fn file_drag_end(&mut self) {
-        // Clear paths and file hover state
-        self.window_state.file_drag_paths = None;
+        // The views left are told while the files are still known.
+        self.leave_all_hovered();
+        self.window_state.files_over = None;
+        self.process_update();
+    }
+
+    /// Tells the hovered views that what hovers them, the pointer or files, has left them.
+    fn leave_all_hovered(&mut self) {
         set_current_root(self.id.root());
         let root_element_id = self.window_state.root_view_id.element_id();
         GlobalEventCx::new(&mut self.window_state, root_element_id, Event::Extracted)
             .update_hover_from_path(&[]);
-        self.process_update();
     }
 
     pub(crate) fn key_event(&mut self, key_event: crate::event::KeyEvent) {
@@ -5262,6 +5267,69 @@ mod menu_tests {
             .insert(id.clone(), write_both(a, b));
         handle.menu_action(&id);
         assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
+    }
+
+    #[test]
+    fn a_view_hears_files_come_and_go_with_their_place() {
+        use crate::event::{FileDragDropEvent, FileDragEvent, listener};
+        use crate::headless::HeadlessHarness;
+        use crate::views::Decorators;
+        use peniko::kurbo::Point;
+
+        let root = TestRoot::new();
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let (files, enter, leave) = (heard.clone(), heard.clone(), heard.clone());
+        let view = Empty::new()
+            .style(|s| s.absolute().inset(20.0).size(50.0, 50.0))
+            .on_event_cont(listener::AnyFileDrag, move |_, event| {
+                let kind = match event {
+                    FileDragEvent::Enter(_) => "enter",
+                    FileDragEvent::Move(_) => return,
+                    FileDragEvent::Leave(_) => "leave",
+                    FileDragEvent::Drop(_) => "drop",
+                };
+                files.borrow_mut().push((kind, event.logical_point()));
+            })
+            .on_event_cont(listener::PointerEnter, move |_, _| {
+                enter.borrow_mut().push(("pointer enter", Point::ZERO))
+            })
+            .on_event_cont(listener::PointerLeave, move |_, _| {
+                leave.borrow_mut().push(("pointer leave", Point::ZERO))
+            });
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.rebuild();
+        harness.pointer_move(60.0, 60.0);
+        assert_eq!(heard.take(), [("pointer enter", Point::ZERO)]);
+        let paths = || vec![std::path::PathBuf::from("/a.txt")];
+        let at = Point::new;
+
+        harness.with_window(|window| window.file_drag_start(paths(), at(30.0, 40.0)));
+        let came = [("pointer leave", Point::ZERO), ("enter", at(10.0, 20.0))];
+        assert_eq!(heard.take(), came, "over a view that was hovered");
+        harness.with_window(|window| window.file_drag_move(at(100.0, 45.0)));
+        assert_eq!(heard.take(), [("leave", at(80.0, 25.0))], "off the view");
+        harness.with_window(|window| window.file_drag_move(at(35.0, 45.0)));
+        assert_eq!(heard.take(), [("enter", at(15.0, 25.0))], "back on it");
+        harness.with_window(|window| window.file_drag_end());
+        assert_eq!(
+            heard.take(),
+            [("leave", at(15.0, 25.0))],
+            "out of the window"
+        );
+
+        for turn in ["first", "second"] {
+            harness.with_window(|window| {
+                window.file_drag_start(paths(), at(30.0, 40.0));
+                window.file_drag_dropped(FileDragEvent::Drop(FileDragDropEvent {
+                    paths: paths().into(),
+                    position: at(30.0, 40.0),
+                }));
+            });
+            let mut heard = heard.take();
+            heard.retain(|(kind, _)| !kind.starts_with("pointer"));
+            let place = at(10.0, 20.0);
+            assert_eq!(heard, [("enter", place), ("drop", place)], "{turn} drop");
+        }
     }
 
     #[test]

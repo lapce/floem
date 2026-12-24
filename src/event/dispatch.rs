@@ -1390,7 +1390,8 @@ impl RouteCx<'_, '_> {
             _ => None,
         };
         if let Some(pe) = pe {
-            let drag_events = self.gcx.window_state.drag_tracker.on_pointer_up(&pe);
+            let now = self.gcx.window_state.root_view_id.now();
+            let drag_events = self.gcx.window_state.drag_tracker.on_pointer_up(&pe, now);
             let mut taken_by = None;
             for drag_event in drag_events {
                 match drag_event {
@@ -1423,7 +1424,12 @@ impl RouteCx<'_, '_> {
             _ => None,
         };
         if let Some(pi) = pi {
-            let drag_events = self.gcx.window_state.drag_tracker.on_pointer_cancel(pi);
+            let now = self.gcx.window_state.root_view_id.now();
+            let drag_events = self
+                .gcx
+                .window_state
+                .drag_tracker
+                .on_pointer_cancel(pi, now);
             for drag_event in drag_events {
                 self.dispatch_drag_event(drag_event);
             }
@@ -2528,7 +2534,7 @@ impl RouteCx<'_, '_> {
             );
         } else {
             let events = self.gcx.window_state.hover_state.update_path(path);
-            let use_file_drag = self.gcx.window_state.file_drag_paths.is_some();
+            let use_file_drag = self.gcx.window_state.files_over.is_some();
             Self::push_hover_events(
                 &mut self.pending_events,
                 events,
@@ -2555,11 +2561,11 @@ impl RouteCx<'_, '_> {
                 HoverEvent::Enter(target) => {
                     window_state.mark_style_dirty_selector(target, selector);
                     let event = if use_file_drag {
-                        if let Some(paths) = &window_state.file_drag_paths {
+                        if let Some((paths, position)) = &window_state.files_over {
                             Event::FileDrag(FileDragEvent::Enter(
                                 crate::event::FileDragEnterEvent {
                                     paths: paths.clone(),
-                                    position: window_state.last_pointer.0,
+                                    position: *position,
                                 },
                             ))
                         } else {
@@ -2579,8 +2585,9 @@ impl RouteCx<'_, '_> {
                 HoverEvent::Leave(target) => {
                     window_state.mark_style_dirty_selector(target, selector);
                     let event = if use_file_drag {
+                        let at = window_state.files_over.as_ref().map(|(_, at)| *at);
                         Event::FileDrag(FileDragEvent::Leave(crate::event::FileDragLeaveEvent {
-                            position: window_state.last_pointer.0,
+                            position: at.unwrap_or_default(),
                         }))
                     } else {
                         Event::Pointer(PointerEvent::Leave(window_state.last_pointer.1))

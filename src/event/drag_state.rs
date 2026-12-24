@@ -238,12 +238,12 @@ pub(crate) struct ActiveDragState {
 }
 impl ActiveDragState {
     /// Returns true if the animation has completed.
-    pub fn is_animation_complete(&self) -> bool {
+    pub fn is_animation_complete(&self, now: Instant) -> bool {
         let Some(released_at) = self.released_at else {
             return false;
         };
 
-        let elapsed = released_at.elapsed().as_secs_f64();
+        let elapsed = now.saturating_duration_since(released_at).as_secs_f64();
         let duration_secs = self.animation_duration.as_secs_f64();
         let time = elapsed / duration_secs;
 
@@ -297,8 +297,8 @@ impl ActiveDragState {
     }
 
     /// Returns true if an animation frame should be scheduled.
-    pub fn should_schedule_animation_frame(&self) -> bool {
-        self.released_at.is_some() && !self.is_animation_complete()
+    pub fn should_schedule_animation_frame(&self, now: Instant) -> bool {
+        self.released_at.is_some() && !self.is_animation_complete(now)
     }
 
     /// Calculate the position for the drag preview.
@@ -306,12 +306,18 @@ impl ActiveDragState {
     /// # Arguments
     /// * `natural_position` - The natural layout position (top-left corner) of the element
     /// * `drag_point_offset` - The offset from top-left to where the user grabbed the element
+    /// * `now` - The time of the window, by which the flight back goes
     ///
     /// # Returns
     /// The position to set via `set_world_position(Some(...))`
-    pub fn calculate_position(&self, natural_position: Point, drag_point_offset: Point) -> Point {
+    pub fn calculate_position(
+        &self,
+        natural_position: Point,
+        drag_point_offset: Point,
+        now: Instant,
+    ) -> Point {
         if let Some(released_at) = self.released_at
-            && !self.is_animation_complete()
+            && !self.is_animation_complete(now)
         {
             // Animating: interpolate element top-left from release position to natural position
             let release_top_left = Point::new(
@@ -320,7 +326,7 @@ impl ActiveDragState {
             );
 
             // Calculate animation progress
-            let elapsed = released_at.elapsed().as_secs_f64();
+            let elapsed = now.saturating_duration_since(released_at).as_secs_f64();
             let duration_secs = self.animation_duration.as_secs_f64();
             let time = elapsed / duration_secs;
             let progress = self.easing.eval(time); // 0.0 at start, 1.0 at end
@@ -601,7 +607,11 @@ impl DragTracker {
         events
     }
 
-    pub fn on_pointer_up(&mut self, button_event: &PointerButtonEvent) -> Vec<DragEventDispatch> {
+    pub fn on_pointer_up(
+        &mut self,
+        button_event: &PointerButtonEvent,
+        now: Instant,
+    ) -> Vec<DragEventDispatch> {
         // Clear any pending drag
         if self.pending_drag.is_some() {
             self.pending_drag = None;
@@ -663,7 +673,7 @@ impl DragTracker {
 
         // If there's a dragging preview, keep the drag state alive for animation
         if state.dragging_preview.is_some() {
-            state.released_at = Some(Instant::now());
+            state.released_at = Some(now);
             state.release_location = Some(button_event.state.logical_point());
             self.active_drag = Some(state);
             // Trigger the first animation frame
@@ -674,7 +684,7 @@ impl DragTracker {
     }
 
     /// Handle pointer cancel to abort the drag.
-    pub fn on_pointer_cancel(&mut self, info: PointerInfo) -> Vec<DragEventDispatch> {
+    pub fn on_pointer_cancel(&mut self, info: PointerInfo, now: Instant) -> Vec<DragEventDispatch> {
         // Clear any pending drag
         if self.pending_drag.is_some() {
             self.pending_drag = None;
@@ -741,7 +751,7 @@ impl DragTracker {
 
         // If there's a dragging preview, keep the drag state alive for animation
         if state.dragging_preview.is_some() {
-            state.released_at = Some(Instant::now());
+            state.released_at = Some(now);
             state.release_location = Some(state.current_state.logical_point());
             self.active_drag = Some(state);
             // Trigger the first animation frame
@@ -792,11 +802,6 @@ mod tests {
     }
 
     type Log = Rc<RefCell<Vec<&'static str>>>;
-
-    /// A flight back takes the machine's time, so one of a minute is still on its way.
-    fn slow_flight() -> DragConfig {
-        DragConfig::default().animation_duration(std::time::Duration::from_secs(60))
-    }
 
     /// Records each drag event the view gets, prefixed with `who`.
     fn logged(view: Empty, who: &'static str, log: &Log) -> Empty {
@@ -1090,7 +1095,7 @@ mod tests {
             let root = TestRoot::new();
             let source = Empty::new()
                 .style(|s| s.absolute().size(20., 20.))
-                .draggable_with_config(slow_flight)
+                .draggable()
                 .on_event_cont(listener::DragEnd, {
                     let ended_on = ended_on.clone();
                     move |_, e| *ended_on.borrow_mut() = Some(e.other_element)
@@ -1175,16 +1180,44 @@ mod tests {
     }
 
     #[test]
+    fn a_flight_back_goes_by_the_windows_clock() {
+        for cancelled in [false, true] {
+            let log = Log::default();
+            let mut harness = scene(&log, true);
+            drag_to(&mut harness, &log, 110., 110.);
+            if cancelled {
+                harness.dispatch_event(Event::Pointer(PointerEvent::Cancel(PointerInfo {
+                    pointer_id: Some(PointerId::PRIMARY),
+                    persistent_device_id: None,
+                    pointer_type: PointerType::Mouse,
+                })));
+                harness.rebuild();
+            } else {
+                released(&mut harness, &log, 110., 110.);
+            }
+            let source = harness.root_id().children()[0].children()[0];
+            let x = || source.visual_rect().x0;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            harness.rebuild();
+            assert_eq!(x(), 100., "the clock stands still, cancelled: {cancelled}");
+            harness.advance_clock(std::time::Duration::from_millis(150));
+            assert!((x() - 50.).abs() < 6., "half way: {}", x());
+            harness.advance_clock(std::time::Duration::from_millis(200));
+            assert_eq!(x(), 0., "home, cancelled: {cancelled}");
+        }
+    }
+
+    #[test]
     fn a_press_while_a_view_flies_back_ends_its_flight_and_can_begin_a_drag() {
         for again_the_same in [true, false] {
             let log = Log::default();
             let root = TestRoot::new();
             let first = logged(Empty::new(), "source", &log)
                 .style(|s| s.absolute().size(20., 20.))
-                .draggable_with_config(slow_flight);
+                .draggable();
             let second = logged(Empty::new(), "source", &log)
                 .style(|s| s.absolute().inset_top(40.).size(20., 20.))
-                .draggable_with_config(slow_flight);
+                .draggable();
             let ids = [first.view_id(), second.view_id()];
             let view = Stack::new()
                 .children((first, second))
