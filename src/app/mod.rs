@@ -380,6 +380,7 @@ impl ApplicationHandler for Application {
         self.handle.handle_timer(event_loop);
         self.handle
             .handle_window_event(window_id, event, event_loop);
+        self.handle.update_control_flow(event_loop);
     }
 
     #[cfg(target_os = "macos")]
@@ -397,6 +398,7 @@ impl ApplicationHandler for Application {
         if Runtime::has_pending_work() {
             self.handle.request_update();
         }
+        self.handle.update_control_flow(event_loop);
     }
 
     fn destroy_surfaces(&mut self, _event_loop: &dyn ActiveEventLoop) {
@@ -439,7 +441,16 @@ impl Application {
         unsafe {
             Clipboard::init(event_loop.display_handle().unwrap().as_raw());
         }
-        let handle = ApplicationHandle::new(config);
+        #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
+        let mut handle = ApplicationHandle::new(config);
+        #[cfg(target_os = "windows")]
+        {
+            handle.wake_timer = crate::platform::wake_timer::WakeTimer::new(|| {
+                if let Some((waker, _)) = EVENT_LOOP_WAKER.lock().as_ref() {
+                    waker.wake_up();
+                }
+            });
+        }
 
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         muda::MenuEvent::set_event_handler(Some(on_native_menu_event));

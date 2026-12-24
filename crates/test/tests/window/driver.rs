@@ -141,6 +141,14 @@ impl App {
         let _ = block_on(self.handle.input(self.window, click));
     }
 
+    /// [`Self::click`], for a click after which the app always has work left.
+    #[cfg(target_os = "windows")]
+    #[track_caller]
+    pub fn click_that_starts_endless_work(&self, role: Role, label: &str) {
+        let click = self.click_on(role, label);
+        block_on(self.handle.input(self.window, click)).expect("the window takes input");
+    }
+
     #[track_caller]
     fn click_on(&self, role: Role, label: &str) -> SyntheticInput {
         let (x, y) = self.middle_of(role, label);

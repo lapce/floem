@@ -7,11 +7,18 @@ use std::rc::Rc;
 use winit::monitor::MonitorHandle;
 use winit::window::Window;
 
+use super::refresh::Refreshes;
 use crate::platform::display_calls::DisplayCalls;
 use crate::platform::{Duration, Instant};
 
 /// The length of a frame where the system does not say.
 const DEFAULT_FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
+
+/// How long ticks go on before the grid is held against the screen's refreshes again.
+const READ_AGAIN: Duration = Duration::from_secs(1);
+
+/// How old a refresh a system tells of can be and still say when the next ones are.
+const LONG_PAST: Duration = Duration::from_secs(1);
 
 /// How long `monitor` shows a frame.
 pub(crate) fn frame_of(monitor: Option<&MonitorHandle>) -> Duration {
@@ -32,8 +39,18 @@ pub(crate) fn follows_redraw(window: &dyn Window) -> bool {
     cfg!(target_arch = "wasm32") || matches!(handle, Ok(RawWindowHandle::Wayland(_)))
 }
 
+/// How a system tells of the frames of the screen that shows a window.
 #[derive(Debug)]
-struct Display {
+#[cfg_attr(not(test), allow(dead_code))]
+enum Display {
+    /// It calls the app for each frame.
+    Calls(Caller),
+    /// It says when it is asked.
+    Times(Box<dyn Refreshes>),
+}
+
+#[derive(Debug)]
+struct Caller {
     calls: Box<dyn DisplayCalls>,
     /// The time of the frame of its last call. A call writes it and does no more: it can come while
     /// the app is in a handler, where nothing may enter the app again.
@@ -61,10 +78,21 @@ fn display_of(window: &dyn Window) -> Option<Display> {
     let view = unsafe { handle.ns_view.cast::<objc2_app_kit::NSView>().as_ref() };
     let called = Rc::new(Cell::new(None));
     let link = crate::platform::display_link::DisplayLink::new(view, called.clone())?;
-    Some(Display {
+    Some(Display::Calls(Caller {
         calls: Box::new(link),
         called,
-    })
+    }))
+}
+
+#[cfg(target_os = "windows")]
+fn display_of(window: &dyn Window) -> Option<Display> {
+    let compositor = crate::platform::compositor::Compositor::of(window)?;
+    Some(Display::Times(Box::new(compositor)))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn display_of(_: &dyn Window) -> Option<Display> {
+    None
 }
 
 /// What a window's next tick waits for.
@@ -86,12 +114,29 @@ pub(crate) struct FrameClock {
     /// The time of the last tick.
     last: Option<Instant>,
     next: Option<Next>,
-    /// The display whose frames it follows, if the system tells of them.
+    /// The screen whose frames it follows, where the system tells of them.
     display: Option<Display>,
     /// Whether the window system says when it takes a frame, once it has been given one.
     follows_redraw: bool,
     /// Whether the last tick gave the window system a frame.
     presented: bool,
+    /// When the last refresh was read. None if a tick is to read it whenever it comes.
+    read_at: Option<Instant>,
+    /// Whether the refreshes last read came a frame of this clock apart.
+    agrees: bool,
+    /// Whether they did and do so no more: the screen can have another rate now.
+    is_stale: bool,
+    stands: Standing,
+    /// What the log was told last.
+    logged: Option<(Duration, Standing)>,
+}
+
+/// What the points of a clock rest on.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Standing {
+    /// Whether the length of a frame is the screen's own, and not what winit says.
+    exact: bool,
+    on_refreshes: bool,
 }
 
 impl FrameClock {
@@ -104,49 +149,74 @@ impl FrameClock {
             display: None,
             follows_redraw,
             presented: false,
+            read_at: None,
+            agrees: false,
+            is_stale: false,
+            stands: Standing::default(),
+            logged: None,
         }
     }
 
     /// The clock of `window`, which `monitor` shows.
     pub(crate) fn of(window: &dyn Window, monitor: Option<&MonitorHandle>) -> Self {
-        #[cfg(target_os = "macos")]
-        if let Some(display) = display_of(window) {
-            return Self::following(display);
-        }
-        Self::new(frame_of(monitor), follows_redraw(window))
+        let mut clock = Self::new(frame_of(monitor), follows_redraw(window));
+        clock.display = display_of(window);
+        clock.read_frame(monitor);
+        clock
     }
 
-    #[cfg(any(test, target_os = "macos"))]
-    fn following(display: Display) -> Self {
-        let frame = display.calls.frame_length().unwrap_or(DEFAULT_FRAME);
-        Self {
-            display: Some(display),
-            ..Self::new(frame, false)
+    fn caller(&self) -> Option<&Caller> {
+        match self.display.as_ref()? {
+            Display::Calls(caller) => Some(caller),
+            Display::Times(_) => None,
         }
     }
 
-    pub(crate) fn follows_display(&self) -> bool {
-        self.display.is_some()
+    fn times(&self) -> Option<&dyn Refreshes> {
+        match self.display.as_ref()? {
+            Display::Times(times) => Some(&**times),
+            Display::Calls(_) => None,
+        }
+    }
+
+    /// Whether its display calls for each frame.
+    pub(crate) fn is_called(&self) -> bool {
+        self.caller().is_some()
     }
 
     /// Reads the length of a frame again. `monitor` shows the window.
     pub(crate) fn read_frame(&mut self, monitor: Option<&MonitorHandle>) {
-        self.frame = match &self.display {
-            Some(display) => display.calls.frame_length().unwrap_or(DEFAULT_FRAME),
-            None => frame_of(monitor),
-        };
+        match self.caller() {
+            Some(caller) => self.frame = caller.calls.frame_length().unwrap_or(DEFAULT_FRAME),
+            None => self.set_frame(frame_of(monitor)),
+        }
+    }
+
+    /// Takes the length of a frame from the screen, or `rough` if it tells of none that can be.
+    fn set_frame(&mut self, rough: Duration) {
+        let exact = self.times().and_then(|times| times.frame());
+        let exact = exact.filter(|exact| *exact >= rough / 2 && *exact <= rough * 2);
+        self.stands.exact = exact.is_some();
+        self.frame = exact.unwrap_or(rough);
+        self.read_at = None;
+        self.is_stale = false;
+    }
+
+    /// Whether the length of a frame is to be read again.
+    pub(crate) fn is_stale(&self) -> bool {
+        self.is_stale
     }
 
     /// Has the display call while a tick waits for it and the window `shows`, and not otherwise.
     pub(crate) fn run_display(&self, shows: bool) {
-        let Some(display) = &self.display else {
+        let Some(caller) = self.caller() else {
             return;
         };
         if shows && self.next == Some(Next::Display) {
-            display.calls.start();
+            caller.calls.start();
         } else {
-            display.calls.pause();
-            display.called.set(None);
+            caller.calls.pause();
+            caller.called.set(None);
         }
     }
 
@@ -168,7 +238,7 @@ impl FrameClock {
         let at = self.free.map_or(now, |free| free.max(now));
         self.next = Some(if self.follows_redraw && self.presented {
             Next::Redraw
-        } else if self.display.is_some() && at > now {
+        } else if self.caller().is_some() && at > now {
             Next::Display
         } else {
             Next::At(at)
@@ -188,22 +258,29 @@ impl FrameClock {
     /// The time of the display's call. One less than half a frame after the last tick is let by:
     /// that tick was the clock's own, and has the frame.
     fn call(&self) -> Option<Instant> {
-        let at = self.display.as_ref()?.called.get()?;
+        let at = self.caller()?.called.get()?;
         let too_soon = self.last.is_some_and(|last| at < last + self.frame / 2);
         (!too_soon).then_some(at)
     }
 
     /// Starts the tick that was asked for and returns its time: its point of the grid, or the
-    /// last one not after `now` if it is late by whole frames. After a display's call it is the
+    /// last one not after `now` if it is late by whole frames. The first after a pause has the time
+    /// of the screen's last refresh, where the system tells of it. After a display's call it is the
     /// time of the frame that called.
     pub(crate) fn begin(&mut self, now: Instant) -> Instant {
         match self.next.take() {
-            Some(Next::At(at)) => self.last_point(at, now),
+            Some(Next::At(at)) => {
+                let paused = self.free != Some(at);
+                let point = self.last_point(at, now);
+                let at = self.refresh_near(point, now, paused).unwrap_or(point);
+                self.log();
+                at
+            }
             Some(Next::Display) => {
                 let at = self.call().unwrap_or(now);
                 self.read_frame(None);
-                if let Some(display) = &self.display {
-                    display.called.set(None);
+                if let Some(caller) = self.caller() {
+                    caller.called.set(None);
                 }
                 at
             }
@@ -222,6 +299,58 @@ impl FrameClock {
             last + self.frame
         });
         self.presented = presented;
+    }
+
+    /// The screen's last refresh after a pause, the one nearest to `point` while ticks run. `None`
+    /// where the grid stays as it is.
+    fn refresh_near(&mut self, point: Instant, now: Instant, paused: bool) -> Option<Instant> {
+        let since = |then| now.saturating_duration_since(then);
+        if !paused && self.read_at.is_some_and(|read| since(read) < READ_AGAIN) {
+            return None;
+        }
+        let near = self.times()?.near();
+        self.read_at = Some(now);
+        self.stands.on_refreshes = false;
+        let near = near.filter(|near| {
+            near.at.saturating_duration_since(now) <= near.frame * 2 && since(near.at) <= LONG_PAST
+        })?;
+        // It only has to tell one screen from another, and the system can round.
+        let agrees = near.frame.abs_diff(self.frame) * 100 <= self.frame;
+        self.is_stale |= self.agrees && !agrees;
+        self.agrees = agrees;
+        if !agrees {
+            return None;
+        }
+        self.stands.on_refreshes = true;
+        // Windows 10 and later mostly tell of the next one.
+        let mut refresh = near.at;
+        while refresh > now {
+            refresh -= self.frame;
+        }
+        let refresh = self.last_point(refresh, now);
+        let half = self.frame / 2;
+        Some(if paused {
+            refresh
+        } else if point.saturating_duration_since(refresh) > half {
+            refresh + self.frame
+        } else if refresh.saturating_duration_since(point) > half {
+            refresh - self.frame
+        } else {
+            refresh
+        })
+    }
+
+    /// Tells the log what the clock stands on when that changed. Nothing else shows it.
+    fn log(&mut self) {
+        let stands = (self.frame, self.stands);
+        if self.logged.replace(stands) != Some(stands) {
+            let exact = if self.stands.exact { "screen" } else { "winit" };
+            let on = self.stands.on_refreshes;
+            tracing::debug!(
+                "a frame of {:?} from {exact}, on refreshes: {on}",
+                self.frame
+            );
+        }
     }
 
     fn last_point(&self, from: Instant, now: Instant) -> Instant {
@@ -273,10 +402,13 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn clock(&self) -> FrameClock {
-            FrameClock::following(Display {
+            let mut clock = FrameClock::new(DEFAULT_FRAME, false);
+            clock.display = Some(Display::Calls(Caller {
                 calls: Box::new(self.clone()),
                 called: self.called.clone(),
-            })
+            }));
+            clock.read_frame(None);
+            clock
         }
     }
 
@@ -408,6 +540,289 @@ pub(crate) mod tests {
         assert_eq!(driven.due(), 63.0);
     }
 
+    /// What a system tells of a screen, by the test.
+    #[derive(Clone, Debug, Default)]
+    struct TestScreen {
+        frame: Rc<Cell<Option<Duration>>>,
+        near: Rc<Cell<Option<Refresh>>>,
+        reads: Rc<Cell<usize>>,
+    }
+
+    impl Refreshes for TestScreen {
+        fn frame(&self) -> Option<Duration> {
+            self.frame.get()
+        }
+
+        fn near(&self) -> Option<Refresh> {
+            self.reads.set(self.reads.get() + 1);
+            self.near.get()
+        }
+    }
+
+    impl TestScreen {
+        /// A clock on this screen, which shows a frame for `frame`, where winit says `rough`.
+        fn clock(&self, frame: Duration, rough: Duration) -> Driven {
+            self.frame.set(Some(frame));
+            let mut driven = Driven::new(false);
+            driven.start += Duration::from_secs(10);
+            driven.clock.display = Some(Display::Times(Box::new(self.clone())));
+            driven.clock.set_frame(rough);
+            driven
+        }
+
+        fn refreshed(&self, driven: &Driven, ms: f64, frame: Duration) {
+            let (at, frame) = (driven.at(ms), frame);
+            self.near.set(Some(Refresh { at, frame }));
+        }
+    }
+
+    const HZ_59_94: Duration = Duration::from_nanos(16_683_333);
+    const HZ_144: Duration = Duration::from_nanos(6_944_444);
+
+    #[test]
+    fn after_a_pause_a_tick_comes_at_once_with_the_time_of_the_last_refresh() {
+        let screen = TestScreen::default();
+        let mut driven = screen.clock(FRAME, FRAME);
+        // The screen refreshes at 4, 14, 24.
+        screen.refreshed(&driven, 4.0, FRAME);
+        driven.ask(27.0);
+        assert_eq!(driven.due(), 27.0);
+        assert_eq!(driven.tick(27.0, 28.0, true), 24.0);
+        driven.ask(28.0);
+        assert_eq!(driven.due(), 34.0);
+        assert_eq!(driven.tick(34.1, 35.0, true), 34.0);
+        driven.ask(71.0);
+        assert_eq!(driven.tick(71.0, 72.0, true), 64.0);
+    }
+
+    #[test]
+    fn a_loop_is_held_against_the_refreshes_once_a_second() {
+        let screen = TestScreen::default();
+        // The refreshes come 10.002 ms apart, and the system says 10.
+        let mut driven = screen.clock(FRAME, FRAME);
+        screen.refreshed(&driven, 0.0, FRAME);
+        driven.ask(0.0);
+        driven.tick(0.0, 1.0, true);
+        for frame in 1..1000 {
+            let real = frame as f64 * 10.002;
+            screen.refreshed(&driven, real - 10.002, FRAME);
+            driven.ask(real - 5.0);
+            // The app wakes up to a tenth of a millisecond late.
+            let due = driven.due();
+            let at = driven.tick(due + 0.1 * f64::from(frame % 2), due + 3.0, true);
+            assert!((at - real).abs() < 0.25, "{at} for {real}");
+        }
+        assert_eq!(screen.reads.get(), 10);
+    }
+
+    #[test]
+    fn a_loop_goes_on_at_the_refresh_nearest_to_its_point() {
+        for (refresh, now, time) in [
+            (999.8, 1000.1, 999.8),
+            (990.3, 1000.1, 1000.3),
+            (1009.7, 1009.8, 999.7),
+            (1000.3, 1009.8, 1000.3),
+        ] {
+            let screen = TestScreen::default();
+            let mut driven = screen.clock(FRAME, FRAME);
+            driven.clock.free = Some(driven.at(1000.0));
+            driven.ask(995.0);
+            assert_eq!(driven.due(), 1000.0);
+            screen.refreshed(&driven, refresh, FRAME);
+            let at = driven.tick(now, now, true);
+            assert!((at - time).abs() < 1e-5, "{at} for {refresh} at {now}");
+        }
+    }
+
+    #[test]
+    fn a_rate_that_is_not_whole_has_one_tick_for_each_of_its_frames() {
+        let screen = TestScreen::default();
+        // winit cuts 59.94 to 59.
+        let rough = Duration::from_nanos(1_000_000_000 / 59);
+        let mut driven = screen.clock(HZ_59_94, rough);
+        let refresh = |frame: f64| frame * 1001.0 / 60.0;
+        for frame in 0..600 {
+            let real = refresh(frame.into());
+            driven.ask(real - 5.0);
+            screen.refreshed(&driven, real, HZ_59_94);
+            let at = driven.tick(real + 0.2, real + 3.0, true);
+            assert!((at - real).abs() < 0.01, "{at} for {real}");
+        }
+    }
+
+    #[test]
+    fn the_refreshes_of_another_screen_leave_the_grid_alone() {
+        for (window, compositor) in [(HZ_144, HZ_59_94), (HZ_59_94, HZ_144)] {
+            let screen = TestScreen::default();
+            let mut driven = screen.clock(window, window);
+            screen.refreshed(&driven, 0.0, compositor);
+            driven.ask(3.0);
+            assert_eq!(driven.tick(3.0, 4.0, true), 3.0, "a start of its own");
+            driven.ask(4.0);
+            assert!((driven.due() - 3.0 - window.as_secs_f64() * 1e3).abs() < 1e-5);
+            assert!(!driven.clock.is_stale(), "they never agreed");
+        }
+        // Within one in a hundred, as 60 and 59.94 are, it is the window's.
+        for (off, time) in [(1000, 0.0), (101, 0.0), (99, 3.0), (60, 3.0)] {
+            let screen = TestScreen::default();
+            let mut driven = screen.clock(FRAME, FRAME);
+            screen.refreshed(&driven, 0.0, FRAME + FRAME / off);
+            driven.ask(3.0);
+            assert_eq!(driven.tick(3.0, 4.0, true), time, "one in {off}");
+        }
+    }
+
+    #[test]
+    fn a_window_on_either_of_two_screens_stands_on_the_refreshes_of_its_own_only() {
+        let screen = TestScreen::default();
+        let mut driven = screen.clock(HZ_144, HZ_144);
+        // The compositor goes by the faster one.
+        screen.refreshed(&driven, 1.0, HZ_144);
+        driven.ask(5.0);
+        assert_eq!(driven.tick(5.0, 6.0, true), 1.0);
+        screen.frame.set(Some(HZ_59_94));
+        driven.clock.set_frame(DEFAULT_FRAME);
+        driven.ask(100.0);
+        assert_eq!(driven.tick(100.0, 101.0, true), 100.0);
+        driven.ask(101.0);
+        assert!((driven.due() - 116.683).abs() < 0.001);
+        screen.frame.set(Some(HZ_144));
+        driven.clock.set_frame(HZ_144);
+        screen.refreshed(&driven, 200.0, HZ_144);
+        driven.ask(203.0);
+        assert_eq!(driven.tick(203.0, 204.0, true), 200.0, "back at once");
+    }
+
+    #[test]
+    fn a_length_that_cannot_be_is_as_good_as_none() {
+        let screen = TestScreen::default();
+        let rough = Duration::from_millis(16);
+        for (ms, taken) in [(7.9, false), (8.0, true), (32.0, true), (32.1, false)] {
+            let exact = Duration::from_secs_f64(ms / 1e3);
+            let driven = screen.clock(exact, rough);
+            assert_eq!(driven.clock.frame == exact, taken, "{ms}");
+            assert!(taken || driven.clock.frame == rough);
+        }
+        let mut driven = screen.clock(FRAME, FRAME);
+        screen.frame.set(None);
+        driven.clock.set_frame(rough);
+        assert_eq!(driven.clock.frame, rough, "the call failed");
+    }
+
+    #[test]
+    fn a_refresh_counts_a_little_ahead_of_now_and_a_while_after() {
+        for (near, time) in [
+            (Some(5004.0), 4994.0),
+            (Some(5000.1), 4990.1),
+            (Some(5000.0), 5000.0),
+            (Some(5013.0), 4993.0),
+            (Some(5020.0), 5000.0),
+            (Some(4001.0), 4991.0),
+            // These cannot be.
+            (Some(5020.1), 5000.0),
+            (Some(5100.0), 5000.0),
+            (Some(3999.0), 5000.0),
+            (None, 5000.0),
+        ] {
+            let screen = TestScreen::default();
+            let mut driven = screen.clock(FRAME, FRAME);
+            if let Some(near) = near {
+                screen.refreshed(&driven, near, FRAME);
+            }
+            driven.ask(5000.0);
+            let at = driven.tick(5000.0, 5001.0, true);
+            assert!((at - time).abs() < 1e-5, "{at} for {near:?}");
+            assert!(!driven.clock.is_stale());
+        }
+    }
+
+    #[test]
+    fn a_loop_told_of_the_next_refresh_stays_on_the_last() {
+        let screen = TestScreen::default();
+        let mut driven = screen.clock(FRAME, FRAME);
+        for frame in 0..500 {
+            // The refreshes come at 3, 13, 23, and the system tells of one or the other.
+            let real = 3.0 + f64::from(frame) * 10.0;
+            let ahead = if frame % 3 == 0 { 0.0 } else { 10.0 };
+            screen.refreshed(&driven, real + ahead, FRAME);
+            driven.ask(real - 5.0);
+            let at = driven.tick(real + 0.2, real + 3.0, true);
+            assert!((at - real).abs() < 1e-5, "{at} for {real}");
+        }
+    }
+
+    #[test]
+    fn the_log_says_what_the_clock_stands_on_when_that_changes() {
+        use tracing::field::{Field, Visit};
+        use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+
+        #[derive(Clone, Default)]
+        struct Lines(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+        impl Visit for Lines {
+            fn record_debug(&mut self, _: &Field, value: &dyn std::fmt::Debug) {
+                self.0.lock().unwrap().push(format!("{value:?}"));
+            }
+        }
+        impl<S: tracing::Subscriber> Layer<S> for Lines {
+            fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+                event.record(&mut self.clone());
+            }
+        }
+        let lines = Lines::default();
+        let subscriber = tracing_subscriber::registry().with(lines.clone());
+        let _guard = tracing::subscriber::set_default(subscriber);
+
+        let screen = TestScreen::default();
+        let mut driven = screen.clock(FRAME, FRAME);
+        let mut tick = |ms: f64, near: Option<f64>| {
+            screen.near.set(None);
+            if let Some(near) = near {
+                screen.refreshed(&driven, near, FRAME);
+            }
+            driven.ask(ms);
+            driven.tick(ms, ms + 1.0, true);
+            std::mem::take(&mut *lines.0.lock().unwrap())
+        };
+        assert_eq!(
+            tick(0.0, None),
+            ["a frame of 10ms from screen, on refreshes: false"]
+        );
+        assert!(tick(100.0, None).is_empty());
+        assert_eq!(
+            tick(200.0, Some(199.0)),
+            ["a frame of 10ms from screen, on refreshes: true"]
+        );
+        assert!(tick(300.0, Some(299.0)).is_empty());
+        screen.frame.set(None);
+        driven.clock.set_frame(DEFAULT_FRAME);
+        driven.ask(400.0);
+        driven.tick(400.0, 401.0, true);
+        assert_eq!(
+            *lines.0.lock().unwrap(),
+            ["a frame of 16.666666ms from winit, on refreshes: false"]
+        );
+    }
+
+    #[test]
+    fn a_screen_with_another_rate_than_before_is_read_again() {
+        let screen = TestScreen::default();
+        let mut driven = screen.clock(DEFAULT_FRAME, DEFAULT_FRAME);
+        screen.refreshed(&driven, 0.0, DEFAULT_FRAME);
+        driven.ask(1.0);
+        driven.tick(1.0, 2.0, true);
+        assert!(!driven.clock.is_stale());
+        screen.refreshed(&driven, 100.0, HZ_144);
+        driven.ask(103.0);
+        assert_eq!(driven.tick(103.0, 104.0, true), 103.0);
+        assert!(driven.clock.is_stale());
+        screen.frame.set(Some(HZ_144));
+        driven.clock.set_frame(HZ_144);
+        assert!(!driven.clock.is_stale());
+        driven.ask(203.0);
+        screen.refreshed(&driven, 200.0, HZ_144);
+        assert_eq!(driven.tick(203.0, 204.0, true), 200.0);
+    }
+
     #[test]
     fn a_display_is_followed_from_the_second_tick_of_a_loop() {
         let display = TestDisplay::new();
@@ -508,8 +923,8 @@ pub(crate) mod tests {
     // What a window does with its clock.
 
     use std::cell::RefCell;
-    use std::rc::Rc;
 
+    use super::super::refresh::Refresh;
     use crate::ViewId;
     use crate::headless::HeadlessHarness;
     use crate::kurbo::Size;
@@ -544,6 +959,22 @@ pub(crate) mod tests {
             });
         }
         next(Rc::new(each));
+    }
+
+    #[test]
+    fn a_window_reads_the_length_of_a_frame_again_when_its_screens_rate_changed() {
+        let (mut harness, root, seen) = harness();
+        harness.with_window(|window| {
+            window.frame_clock.is_stale = true;
+            window.frame_clock.frame = HZ_144;
+        });
+        Timer::next_frame(log(&seen, root, root.now(), "frame"));
+        harness.advance_clock(Duration::from_millis(20));
+        assert_eq!(seen.borrow().len(), 1);
+        harness.with_window(|window| {
+            assert!(!window.frame_clock.is_stale());
+            assert_eq!(window.frame_clock.frame, DEFAULT_FRAME);
+        });
     }
 
     #[test]
