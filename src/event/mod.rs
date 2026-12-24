@@ -34,7 +34,7 @@ pub use path::clear_hit_test_cache;
 pub use phases::{EventCallbackConfig, Phases};
 pub use understory_focus::FocusSymbol;
 pub use view_events::{AccessibilityAction, LayoutChanged, TextOverflowChanged, VisualChanged};
-pub(crate) use wheel::{Notch, default_line};
+pub(crate) use wheel::{DEFAULT_PAGE, Notch, default_line};
 pub use wheel::{PointerWheelEvent, ScrollDelta, ScrollPhase, ScrollSource};
 
 pub use dispatch::*;
@@ -1336,12 +1336,13 @@ pub enum Event {
     ///
     /// # Routing
     /// - **Spatial routing**: Hit-tested at the pointer location. While a view has captured the
-    ///   pointer, it goes to that view.
+    ///   pointer, it goes to that view. The events of one gesture all take the path of the first:
+    ///   see [`PointerWheel`](listener::PointerWheel).
     /// - **Phases**: Capture, Target, Bubble
     ///
     /// # Default Actions
-    /// No preventable default action. A [`Scroll`](crate::views::Scroll) scrolls by it, and lets it
-    /// go on if it has nothing left to scroll.
+    /// No preventable default action. One [`Scroll`](crate::views::Scroll) on the path scrolls by
+    /// it, and lets it go on if it has nothing left to scroll.
     ///
     /// # Example
     /// ```rust

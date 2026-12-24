@@ -57,7 +57,7 @@ pub enum ScrollSource {
 }
 
 /// How far a page goes for a view that gives no size of one, in logical pixels.
-const DEFAULT_PAGE: f64 = 200.0;
+pub(crate) const DEFAULT_PAGE: f64 = 200.0;
 
 /// How far a line goes for a view that gives no size of one, in logical pixels.
 pub(crate) fn default_line() -> f64 {

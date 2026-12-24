@@ -841,6 +841,16 @@ mod inner {
         /// # Routing
         /// Spatially hit-tested at the pointer location, then dispatched via Capture → Target → Bubble.
         ///
+        /// The events of a gesture take the path the first of them took, whatever comes under the
+        /// pointer meanwhile, and one [`Scroll`](crate::views::Scroll) of it scrolls: the first from
+        /// the inside that can move that way. A gesture is a swipe on a touchpad, with the momentum
+        /// after it, or the turns of a wheel until it rests for half a second, the pointer moves on
+        /// or another modifier is held. A swipe near an axis has a delta along that axis only.
+        ///
+        /// Momentum comes with the source [`Momentum`](crate::event::ScrollSource::Momentum), from
+        /// `Started` to `Ended`: the system's on macOS, floem's own on Wayland. X11, Windows and the
+        /// web do not tell when the fingers leave, and have none of floem's.
+        ///
         /// # Default Actions
         /// No preventable default action. [`PointerWheelEvent::scroll_delta`] is how far it scrolls.
         pub PointerWheel: PointerWheelEvent,

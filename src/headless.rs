@@ -871,9 +871,22 @@ impl HeadlessHarness {
     /// `delta_x` and `delta_y` are the scroll amounts in pixels.
     /// These are raw scroll deltas - the scroll view negates them internally.
     /// Typically: negative `delta_y` = scroll down (see lower content).
+    ///
+    /// Each call is a gesture of its own: scroll an inner view to its end, scroll once more, and the
+    /// view around it moves. The events of [`wheel`](Self::wheel) can belong to one gesture.
     pub fn scroll(&mut self, x: f64, y: f64, delta_x: f64, delta_y: f64) -> EventResult {
         let delta = ScrollDelta::PixelDelta(dpi::PhysicalPosition::new(delta_x, delta_y));
-        self.wheel(x, y, delta, ScrollPhase::Moved, ScrollSource::Wheel)
+        self.gesture_of_its_own(x, y, delta)
+    }
+
+    /// Sends a wheel event that belongs to no gesture before it or after it.
+    fn gesture_of_its_own(&mut self, x: f64, y: f64, delta: ScrollDelta) -> EventResult {
+        self.with_window(|window| window.window_state.gestures = Default::default());
+        let result = self.wheel(x, y, delta, ScrollPhase::Moved, ScrollSource::Wheel);
+        if !self.is_window_closed() {
+            self.with_window(|window| window.window_state.gestures = Default::default());
+        }
+        result
     }
 
     /// Simulate scrolling down (to see lower content).
@@ -918,7 +931,7 @@ impl HeadlessHarness {
     pub fn scroll_lines(&mut self, x: f64, y: f64, lines_x: f32, lines_y: f32) -> EventResult {
         self.with_window(|window| window.window_state.wheel_jumps = true);
         let delta = ScrollDelta::LineDelta(lines_x, lines_y);
-        let result = self.wheel(x, y, delta, ScrollPhase::Moved, ScrollSource::Wheel);
+        let result = self.gesture_of_its_own(x, y, delta);
         if !self.is_window_closed() {
             self.with_window(|window| window.window_state.wheel_jumps = false);
         }

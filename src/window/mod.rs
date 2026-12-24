@@ -5,6 +5,7 @@ pub(crate) mod clock;
 pub(crate) mod current;
 pub(crate) mod file_drag;
 pub(crate) mod frame_clock;
+pub(crate) mod gesture;
 pub(crate) mod handle;
 pub(crate) mod id;
 pub mod mock;

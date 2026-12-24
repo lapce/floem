@@ -1289,6 +1289,14 @@ impl View for Scroll {
 
         // Handle scroll wheel events in bubble phase
         if let Event::PointerWheel(wheel) = &cx.event {
+            let lets_out = self.scroll_style.propagate_pointer_wheel();
+            if !cx.window_state.gestures.is_open_to(self.id) {
+                return if lets_out {
+                    EventPropagation::Continue
+                } else {
+                    EventPropagation::Stop
+                };
+            }
             let size = self.id.local_rect().size();
             let delta = wheel.scroll_delta(None, Some(size));
             let delta = if self.scroll_style.vertical_scroll_as_horizontal()
@@ -1316,8 +1324,11 @@ impl View for Scroll {
             if moved {
                 cx.window_state.request_paint(self.id);
             }
+            if delta != Vec2::ZERO && (moved || !lets_out) {
+                cx.window_state.gestures.hold(self.id, moved);
+            }
 
-            return if self.scroll_style.propagate_pointer_wheel() && !moved {
+            return if lets_out && !moved {
                 EventPropagation::Continue
             } else {
                 EventPropagation::Stop
