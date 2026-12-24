@@ -537,7 +537,9 @@ pub trait ParentView: HasViewId + Sized {
                 for child in &children {
                     id::assert_same_root(id, child.id());
                 }
+                id.set_child_call_waiting(call, children.iter().map(|child| child.id()).collect());
                 id.setup_reactive_children_deferred(move || {
+                    id.set_child_call_waiting(call, Vec::new());
                     id.attach_child_call_views(call, children);
                     id.request_all();
                 });

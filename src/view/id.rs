@@ -191,7 +191,8 @@ impl ViewId {
         let element_id = self.element_id();
         let child_calls = std::mem::take(&mut self.state().borrow_mut().child_calls);
         for call in child_calls {
-            for waiting in call.waiting {
+            // One already removed would be marked as leaving for good.
+            for waiting in call.waiting.into_iter().filter(ViewId::is_valid) {
                 waiting.run_cleanup();
             }
             if let Some(scope) = call.scope {
@@ -1448,9 +1449,22 @@ impl ViewId {
         self.state().borrow_mut().child_calls[call].scope = Some(scope);
     }
 
-    /// Records `views`, built while call `call`'s children leave, as waiting to go in.
+    /// Records `views`, built for call `call`, as waiting to go in.
     pub(crate) fn set_child_call_waiting(&self, call: usize, views: Vec<ViewId>) {
-        self.state().borrow_mut().child_calls[call].waiting = views;
+        // A view built in no window has no state of its own, and no call in it.
+        if let Some(call) = self.state().borrow_mut().child_calls.get_mut(call) {
+            call.waiting = views;
+        }
+    }
+
+    /// The views built for this one that are not among its children yet.
+    pub(crate) fn waiting_children(&self) -> Vec<ViewId> {
+        self.state()
+            .borrow()
+            .child_calls
+            .iter()
+            .flat_map(|call| call.waiting.iter().copied())
+            .collect()
     }
 
     /// Runs the cleanup actions of this view and of the views under it, children first and
@@ -1460,14 +1474,7 @@ impl ViewId {
     /// From here on the view and those under it [take nothing more](Self::takes_messages).
     pub(crate) fn run_cleanup(&self) {
         VIEW_STORAGE.with_borrow_mut(|s| s.leaving.insert(*self));
-        let waiting: Vec<ViewId> = self
-            .state()
-            .borrow()
-            .child_calls
-            .iter()
-            .flat_map(|call| call.waiting.iter().copied())
-            .collect();
-        for child in self.children().into_iter().chain(waiting) {
+        for child in self.children().into_iter().chain(self.waiting_children()) {
             child.run_cleanup();
         }
         let listeners = std::mem::take(&mut *self.state().borrow().cleanup_listeners.borrow_mut());

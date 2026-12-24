@@ -489,8 +489,7 @@ impl WindowState {
         // Invalidate hit test cache since view tree is changing
         clear_hit_test_cache();
 
-        let children = id.children();
-        for child in children {
+        for child in id.children().into_iter().chain(id.waiting_children()) {
             self.remove_view(child);
         }
         let view_state = id.state();
