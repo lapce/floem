@@ -21,6 +21,21 @@ crate::prop_extractor! {
     }
 }
 
+/// Text whose parts look different, by an [`AttrsList`].
+///
+/// ```rust
+/// use floem::prelude::*;
+/// use floem::text::{Attrs, AttrsList, FontWeight};
+///
+/// fn greeting(name: RwSignal<String>) -> impl IntoView {
+///     RichText::new(move || {
+///         let text = format!("Hello {}", name.get());
+///         let mut attrs = AttrsList::new(Attrs::new());
+///         attrs.add_span(6..text.len(), Attrs::new().weight(FontWeight::BOLD));
+///         (text, attrs)
+///     })
+/// }
+/// ```
 pub struct RichText {
     id: ViewId,
     /// Layout data containing text layouts and overflow handling logic
@@ -31,6 +46,7 @@ pub struct RichText {
 }
 
 impl RichText {
+    /// Shows a text with its attributes, or what a closure gives, which it follows.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new<M>(text: impl IntoValue<(String, AttrsList), M>) -> Self {
         let id = ViewId::new();

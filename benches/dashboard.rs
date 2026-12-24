@@ -32,6 +32,12 @@ mod benches {
         d
     }
 
+    fn gliding(rows: usize) -> Dashboard {
+        let mut d = Dashboard::new(rows);
+        d.begin_glide();
+        d
+    }
+
     fn positioned(rows: usize) -> Positioning {
         Positioning::new(rows)
     }
@@ -117,6 +123,14 @@ mod benches {
     }
 
     #[library_benchmark]
+    #[bench::rows_300(args = (300), setup = gliding)]
+    #[bench::rows_3000(args = (3000), setup = gliding)]
+    pub fn glide_frame(mut d: Dashboard) -> Dashboard {
+        d.glide_frame();
+        black_box(d)
+    }
+
+    #[library_benchmark]
     #[bench::rows_300(args = (300), setup = built)]
     #[bench::rows_3000(args = (3000), setup = built)]
     pub fn page_overview(mut d: Dashboard) -> Dashboard {
@@ -177,6 +191,7 @@ mod benches {
             search_hide,
             search_restore,
             scroll,
+            glide_frame,
             page_overview,
             page_messages,
             relayout_noop,

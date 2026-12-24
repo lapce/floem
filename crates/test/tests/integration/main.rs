@@ -93,6 +93,7 @@ mod view_events;
 mod view_ref;
 mod visibility_transition;
 mod visual_transform;
+mod wheel;
 mod widget_forms;
 mod window_close;
 mod with_context_layout;

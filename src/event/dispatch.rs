@@ -23,8 +23,9 @@ use crate::{
     BoxTree, ElementId, ElementMeta, ViewId,
     context::MenuCallback,
     event::{
-        DragEvent, DragToken, Event, FileDragEvent, FocusEvent, InteractionEvent, Phase, Phases,
-        PointerCaptureEvent, WindowEvent,
+        DragEndEvent, DragEvent, DragSourceEvent, DragTargetEvent, DragToken, Event,
+        EventPropagation, FileDragEvent, FocusEvent, InteractionEvent, Phase, Phases,
+        PointerCaptureEvent, ScrollSource, WindowEvent,
         drag_state::DragEventDispatch,
         listener::{self, EventListenerTrait},
         path::{hit_test, hit_test_unplaced},
@@ -433,13 +434,19 @@ impl<'a> GlobalEventCx<'a> {
             let event = rcx.event.clone();
 
             match &event {
-                Event::Pointer(pointer_event) => {
+                Event::PointerWheel(_) if rcx.gcx.window_state.gestures.is_routing() => {
+                    rcx.dispatch_wheel_of_gesture();
+                }
+                Event::Pointer(_) | Event::PointerWheel(_) => {
                     // Pointer leave — clear all hover state.
-                    let pointer_id = pointer_event.pointer_info().pointer_id;
-                    let capture_target = pointer_id
+                    let pointer = event.pointer_info();
+                    let point = event.point();
+                    let capture_target = pointer
+                        .and_then(|pointer| pointer.pointer_id)
                         .and_then(|id| rcx.gcx.window_state.get_pointer_capture_target(id));
-                    if let Some(point) = pointer_event.logical_point() {
-                        rcx.gcx.window_state.last_pointer = (point, pointer_event.pointer_info())
+                    if let Some(at) = point.zip(pointer) {
+                        rcx.gcx.window_state.last_pointer = at;
+                        rcx.gcx.window_state.pointer_is_inside = true;
                     }
 
                     if let Some(capture_target) = capture_target {
@@ -447,7 +454,7 @@ impl<'a> GlobalEventCx<'a> {
                             target: capture_target,
                             phases: Phases::STANDARD,
                         });
-                    } else if let Some(point) = pointer_event.logical_point() {
+                    } else if let Some(point) = point {
                         rcx.dispatch(RouteKind::Spatial {
                             point: Some(point),
                             phases: Phases::STANDARD,
@@ -511,10 +518,13 @@ impl<'a> GlobalEventCx<'a> {
                     });
                 }
                 Event::FileDrag(fde) => {
-                    let point = fde.logical_point();
+                    let phases = match fde {
+                        FileDragEvent::Drop(_) => Phases::STANDARD,
+                        _ => Phases::TARGET,
+                    };
                     rcx.dispatch(RouteKind::Spatial {
-                        point: Some(point),
-                        phases: Phases::TARGET,
+                        point: Some(fde.logical_point()),
+                        phases,
                     });
                 }
                 Event::Window(we) => {
@@ -552,6 +562,7 @@ impl<'a> GlobalEventCx<'a> {
             }
 
             if let Event::Pointer(PointerEvent::Leave(_)) = &event {
+                rcx.gcx.window_state.pointer_is_inside = false;
                 rcx.update_hover_from_path(&[]);
             }
         })
@@ -611,6 +622,29 @@ pub(crate) struct RouteCx<'r, 'w> {
     /// Guard against double-finish (e.g. explicit call + drop).
     finished: bool,
     prevent_default: bool,
+    given: Given,
+}
+
+/// Which views an event has been given to, to the view itself or to an element of it.
+#[derive(Default)]
+struct Given {
+    /// By its route, but for the capture phase.
+    routed: SmallVec<[ViewId; 16]>,
+    /// By [`EventCx::pass_to`], with what each made of it.
+    passed: SmallVec<[(ViewId, Outcome); 2]>,
+    /// Those that handle it now, in any phase.
+    handling: SmallVec<[ViewId; 4]>,
+}
+
+impl Given {
+    /// What `view` made of the event, if it has it already.
+    fn answer(&self, view: ViewId) -> Option<Outcome> {
+        let passed = self.passed.iter().find(|(id, _)| *id == view);
+        let has_it = || self.routed.contains(&view) || self.handling.contains(&view);
+        passed
+            .map(|(_, outcome)| *outcome)
+            .or_else(|| has_it().then_some(Outcome::Continue))
+    }
 }
 
 // ============================================================================
@@ -670,6 +704,7 @@ impl<'r, 'w> RouteCx<'r, 'w> {
             pending_default_events: SmallVec::new(),
             finished: false,
             prevent_default: false,
+            given: Given::default(),
         }
     }
 
@@ -692,6 +727,7 @@ impl<'r, 'w> RouteCx<'r, 'w> {
             pending_default_events: SmallVec::new(),
             finished: false,
             prevent_default: false,
+            given: Given::default(),
         }
     }
 
@@ -712,6 +748,7 @@ impl<'r, 'w> RouteCx<'r, 'w> {
             pending_default_events: SmallVec::new(),
             finished: false,
             prevent_default: false,
+            given: Given::default(),
         }
     }
 }
@@ -782,7 +819,8 @@ impl RouteCx<'_, '_> {
                 Event::Pointer(PointerEvent::Enter(_) | PointerEvent::Leave(_))
                     | Event::FileDrag(FileDragEvent::Enter(_) | FileDragEvent::Leave(_))
             );
-            if (self.event.is_pointer() || self.event.is_file_drag()) && !is_hover_notification {
+            let is_here = self.event.is_pointer() && self.gcx.window_state.pointer_is_inside;
+            if (is_here || self.event.is_file_drag()) && !is_hover_notification {
                 self.update_hover_from_point(self.event.point().unwrap());
             }
             if self.event.is_pointer_down()
@@ -837,6 +875,46 @@ impl RouteCx<'_, '_> {
             None
         } else {
             result
+        }
+    }
+
+    /// Dispatches a wheel event along the path its gesture has taken, or lets it take one: to the
+    /// view that has captured the pointer, or the one under it. If nobody stops it on its way, the
+    /// scroll view that has the gesture gets it in any case.
+    fn dispatch_wheel_of_gesture(&mut self) {
+        let pointer = self.event.pointer_info();
+        if let Some(at) = self.event.point().zip(pointer) {
+            self.gcx.window_state.last_pointer = at;
+            // Momentum goes on when the pointer has left.
+            self.gcx.window_state.pointer_is_inside |= !self.event.is_momentum();
+        }
+        let path = self.gcx.window_state.gestures.path().or_else(|| {
+            let captured = pointer
+                .and_then(|pointer| pointer.pointer_id)
+                .and_then(|id| self.gcx.window_state.get_pointer_capture_target(id));
+            let hit = || self.hit_path.as_ref()?.last().copied();
+            let target = captured.or_else(hit)?;
+            let box_tree = self.gcx.window_state.box_tree.clone();
+            let path = build_ancestor_chain(target, &box_tree.borrow(), PathTree::Logical);
+            self.gcx.window_state.gestures.set_path(&path);
+            Some(path)
+        });
+        let Some(path) = path else {
+            return self.update_hover_from_path(&[]);
+        };
+        let target = path[0];
+        self.dispatch = Some(DispatchSequenceIter::new(path).collect());
+        let stopped = self.dispatch(RouteKind::Directed {
+            target,
+            phases: Phases::STANDARD,
+        });
+        // A view that passed the gesture on to its scroll view can be gone or hidden by now.
+        let root = self.gcx.window_state.root_view_id;
+        if stopped.is_none()
+            && let Some(scroll) = self.gcx.window_state.gestures.scroll(root)
+            && self.given.answer(scroll).is_none()
+        {
+            self.dispatch_event_cx(&Dispatch::target(scroll.element_id()));
         }
     }
 
@@ -919,35 +997,21 @@ impl RouteCx<'_, '_> {
 // ============================================================================
 
 impl RouteCx<'_, '_> {
-    /// Create an `EventCx` for `dispatch_step` and call `dispatch_one`.
+    /// Gives the event to the element of `dispatch_step`, unless a view on its way has passed it
+    /// to the view of that one.
     pub fn dispatch_event_cx(&mut self, dispatch_step: &Dispatch) -> Outcome {
-        if self.event.is_pointer()
-            && dispatch_step.target_element_id.is_view()
-            && dispatch_step
-                .target_element_id
-                .owning_id()
-                .pointer_events_none()
-        {
+        let view = dispatch_step.owning_id;
+        if self.given.passed.iter().any(|(id, _)| *id == view) {
             return Outcome::Continue;
         }
-
-        let Some(world_transform) = self
-            .gcx
-            .window_state
-            .box_tree
-            .borrow_mut()
-            .world_transform(dispatch_step.target_element_id.0)
-        else {
-            // we are storing pending events so it's possible that a node becomes stale. if it
-            // did, don't panic, just continue.
-            return Outcome::Continue;
-        };
-        let world_transform = world_transform.inverse();
-
+        if dispatch_step.phase != Phase::Capture {
+            self.given.routed.push(view);
+        }
         let mut cx = EventCx {
             window_state: self.gcx.window_state,
-            event: self.event.clone().transform(world_transform),
-            world_transform,
+            event: Event::Extracted,
+            window_event: &self.event,
+            world_transform: Affine::IDENTITY,
             triggered_by: self.triggered_by,
             hit_path: self.hit_path.clone(),
             phase: dispatch_step.phase,
@@ -957,8 +1021,9 @@ impl RouteCx<'_, '_> {
             source_id: self.source,
             default_prevented: &mut self.prevent_default,
             stop_immediate: false,
+            given: &mut self.given,
         };
-        cx.dispatch_one()
+        cx.enter()
     }
 }
 
@@ -989,6 +1054,9 @@ pub struct EventCx<'a> {
     default_prevented: &'a mut bool,
     /// Whether stopImmediatePropagation() was called.
     stop_immediate: bool,
+    /// The event in the window's coordinates. A listener has [`Self::event`] taken out.
+    window_event: &'a Event,
+    given: &'a mut Given,
 }
 
 impl<'a> EventCx<'a> {
@@ -1040,6 +1108,87 @@ impl<'a> EventCx<'a> {
             config,
             use_default_preview,
         )
+    }
+
+    /// Gives the event that is being handled to `view` too, at once, and returns whether that one
+    /// lets it go on.
+    ///
+    /// `view` gets it as if it had been for that one: its listeners hear it and it does what it does
+    /// by itself, such as scroll. The views above `view` do not get it. What floem makes of an
+    /// event stays with the view it was for: a press and a release passed to a button give it no
+    /// click, no focus and no `:active` style. A listener returns the answer, so that what `view`
+    /// has no use for goes on from here:
+    ///
+    /// ```
+    /// use floem::prelude::*;
+    ///
+    /// let text = Scroll::new(Label::new("A long text"));
+    /// let scroll = text.view_id();
+    /// // The wheel over the line numbers scrolls the text.
+    /// let numbers = Label::new("1").on_event(listener::PointerWheel, move |cx, _| cx.pass_to(scroll));
+    /// ```
+    ///
+    /// A view gets an event once. Passed to a view that has it already, or that handles it now, it
+    /// goes no further, and the answer is the one that view gave. One that is still at it, or that
+    /// got it on the event's own way, lets it go on. So does a view that is gone, disabled or in
+    /// another window.
+    pub fn pass_to(&mut self, view: ViewId) -> EventPropagation {
+        if !view.is_valid() || view.root() != self.window_state.root_view_id {
+            return EventPropagation::Continue;
+        }
+        let outcome = self.given.answer(view).unwrap_or_else(|| {
+            let at = self.given.passed.len();
+            self.given.passed.push((view, Outcome::Continue));
+            let outcome = EventCx {
+                window_state: self.window_state,
+                event: Event::Extracted,
+                window_event: self.window_event,
+                world_transform: Affine::IDENTITY,
+                triggered_by: self.triggered_by,
+                hit_path: self.hit_path.clone(),
+                phase: Phase::Target,
+                target: view.element_id(),
+                source: self.source,
+                dispatch: self.dispatch.clone(),
+                source_id: self.source_id,
+                default_prevented: self.default_prevented,
+                stop_immediate: false,
+                given: self.given,
+            }
+            .enter();
+            self.given.passed[at].1 = outcome;
+            outcome
+        });
+        match outcome {
+            Outcome::Continue => EventPropagation::Continue,
+            Outcome::Stop => EventPropagation::Stop,
+        }
+    }
+
+    /// Brings the event to the coordinates of the target and gives it to that.
+    fn enter(&mut self) -> Outcome {
+        if self.window_event.is_pointer()
+            && self.target.is_view()
+            && self.target.owning_id().pointer_events_none()
+        {
+            return Outcome::Continue;
+        }
+        let transform = self
+            .window_state
+            .box_tree
+            .borrow_mut()
+            .world_transform(self.target.0);
+        let Some(transform) = transform else {
+            // we are storing pending events so it's possible that a node becomes stale. if it
+            // did, don't panic, just continue.
+            return Outcome::Continue;
+        };
+        self.world_transform = transform.inverse();
+        self.event = self.window_event.clone().transform(self.world_transform);
+        self.given.handling.push(self.target.owning_id());
+        let outcome = self.dispatch_one();
+        self.given.handling.pop();
+        outcome
     }
 
     fn dispatch_one(&mut self) -> Outcome {
@@ -1149,8 +1298,8 @@ impl RouteCx<'_, '_> {
             self.handle_default_behaviors();
         }
 
-        if let Event::Pointer(pe) = &self.event
-            && let Some(pointer_id) = pe.pointer_info().pointer_id
+        if let Some(pointer) = self.event.pointer_info()
+            && let Some(pointer_id) = pointer.pointer_id
         {
             self.process_pending_pointer_capture(pointer_id);
         }
@@ -1241,9 +1390,26 @@ impl RouteCx<'_, '_> {
             _ => None,
         };
         if let Some(pe) = pe {
-            let drag_events = self.gcx.window_state.drag_tracker.on_pointer_up(&pe);
+            let now = self.gcx.window_state.root_view_id.now();
+            let drag_events = self.gcx.window_state.drag_tracker.on_pointer_up(&pe, now);
+            let mut taken_by = None;
             for drag_event in drag_events {
-                self.dispatch_drag_event(drag_event);
+                match drag_event {
+                    DragEventDispatch::Target(target, DragTargetEvent::Drop(dropped)) => {
+                        taken_by = self.dispatch_drop(target, dropped);
+                        if taken_by.is_some() {
+                            self.gcx.window_state.end_drag_in_place();
+                        }
+                    }
+                    DragEventDispatch::Source(source, DragSourceEvent::End(mut end)) => {
+                        end.other_element = taken_by;
+                        self.dispatch_drag_event(DragEventDispatch::Source(
+                            source,
+                            DragSourceEvent::End(end),
+                        ));
+                    }
+                    other => self.dispatch_drag_event(other),
+                }
             }
             if let Some(pointer_id) = pe.pointer.pointer_id {
                 self.gcx
@@ -1258,7 +1424,12 @@ impl RouteCx<'_, '_> {
             _ => None,
         };
         if let Some(pi) = pi {
-            let drag_events = self.gcx.window_state.drag_tracker.on_pointer_cancel(pi);
+            let now = self.gcx.window_state.root_view_id.now();
+            let drag_events = self
+                .gcx
+                .window_state
+                .drag_tracker
+                .on_pointer_cancel(pi, now);
             for drag_event in drag_events {
                 self.dispatch_drag_event(drag_event);
             }
@@ -1354,6 +1525,34 @@ impl RouteCx<'_, '_> {
                 );
             }
         }
+    }
+
+    /// Sends a drop from `target` outwards until a view stops it, and returns the first view that
+    /// took it: that stopped it or prevented its default.
+    fn dispatch_drop(&mut self, target: ElementId, dropped: DragEndEvent) -> Option<ElementId> {
+        let kind = RouteKind::Directed {
+            target,
+            phases: Phases::STANDARD,
+        };
+        let event = Event::Drag(DragEvent::Target(DragTargetEvent::Drop(dropped)));
+        let mut rcx = RouteCx::new(
+            self.gcx,
+            &kind,
+            OverrideKind::Synthetic {
+                event,
+                triggered_by: Some(&self.event),
+            },
+        );
+        let steps = rcx.dispatch.clone()?;
+        let mut taken_by = None;
+        run_dispatch(steps.iter().copied(), |step| {
+            let outcome = rcx.dispatch_event_cx(&step);
+            if outcome.is_stop() || rcx.prevent_default {
+                taken_by.get_or_insert(step.target_element_id);
+            }
+            outcome
+        });
+        taken_by
     }
 
     fn handle_menu_events(&mut self, pbe: &PointerButtonEvent) {
@@ -2335,7 +2534,7 @@ impl RouteCx<'_, '_> {
             );
         } else {
             let events = self.gcx.window_state.hover_state.update_path(path);
-            let use_file_drag = self.gcx.window_state.file_drag_paths.is_some();
+            let use_file_drag = self.gcx.window_state.files_over.is_some();
             Self::push_hover_events(
                 &mut self.pending_events,
                 events,
@@ -2362,11 +2561,11 @@ impl RouteCx<'_, '_> {
                 HoverEvent::Enter(target) => {
                     window_state.mark_style_dirty_selector(target, selector);
                     let event = if use_file_drag {
-                        if let Some(paths) = &window_state.file_drag_paths {
+                        if let Some((paths, position)) = &window_state.files_over {
                             Event::FileDrag(FileDragEvent::Enter(
                                 crate::event::FileDragEnterEvent {
                                     paths: paths.clone(),
-                                    position: window_state.last_pointer.0,
+                                    position: *position,
                                 },
                             ))
                         } else {
@@ -2386,8 +2585,9 @@ impl RouteCx<'_, '_> {
                 HoverEvent::Leave(target) => {
                     window_state.mark_style_dirty_selector(target, selector);
                     let event = if use_file_drag {
+                        let at = window_state.files_over.as_ref().map(|(_, at)| *at);
                         Event::FileDrag(FileDragEvent::Leave(crate::event::FileDragLeaveEvent {
-                            position: window_state.last_pointer.0,
+                            position: at.unwrap_or_default(),
                         }))
                     } else {
                         Event::Pointer(PointerEvent::Leave(window_state.last_pointer.1))
@@ -2621,14 +2821,15 @@ impl RouteCx<'_, '_> {
                     Event::Interaction(InteractionEvent::SecondaryClick),
                 ));
             } else {
-                self.pending_events
-                    .push((route_kind, Event::Interaction(InteractionEvent::Click)));
-                if count > 1 {
+                // The last one pushed is sent first.
+                if count == 2 {
                     self.pending_events.push((
                         route_kind,
                         Event::Interaction(InteractionEvent::DoubleClick),
                     ));
                 }
+                self.pending_events
+                    .push((route_kind, Event::Interaction(InteractionEvent::Click)));
             }
         }
     }
@@ -2683,6 +2884,20 @@ impl KeyEventExt for ui_events::keyboard::KeyboardEvent {
                 | KeyCode::F11
                 | KeyCode::F12
         )
+    }
+}
+
+impl Event {
+    fn is_momentum(&self) -> bool {
+        matches!(self, Self::PointerWheel(wheel) if wheel.source == ScrollSource::Momentum)
+    }
+
+    fn pointer_info(&self) -> Option<PointerInfo> {
+        match self {
+            Self::Pointer(event) => Some(event.pointer_info()),
+            Self::PointerWheel(event) => Some(event.pointer),
+            _ => None,
+        }
     }
 }
 
@@ -2749,6 +2964,51 @@ mod tests {
                 EventPropagation::Continue
             },
         )
+    }
+
+    #[test]
+    fn a_file_dropped_goes_outwards_until_one_stops_it_and_a_file_moved_does_not() {
+        use crate::event::{EventCx, FileDragDropEvent, FileDragMoveEvent};
+
+        let log = Log::default();
+        let heard_here = log.clone();
+        let view = move |_| {
+            let log = heard_here;
+            let heard = |name: &str, then: EventPropagation| {
+                let (log, name) = (log.clone(), name.to_string());
+                move |_: &mut EventCx, _: &FileDragDropEvent| {
+                    log.borrow_mut().push(name.clone());
+                    then
+                }
+            };
+            let moved = |name: &str| {
+                let (log, name) = (log.clone(), format!("{name} move"));
+                move |_: &mut EventCx, _: &FileDragMoveEvent| log.borrow_mut().push(name.clone())
+            };
+            let inner = Empty::new()
+                .style(|s| s.size(50., 50.))
+                .on_event(
+                    listener::FileDragDrop,
+                    heard("inner", EventPropagation::Continue),
+                )
+                .on_event_cont(listener::FileDragMove, moved("inner"));
+            let target = Stack::new().children(inner).on_event(
+                listener::FileDragDrop,
+                heard("target", EventPropagation::Stop),
+            );
+            let target = target.on_event_cont(listener::FileDragMove, moved("target"));
+            Stack::new().children(target).on_event(
+                listener::FileDragDrop,
+                heard("around", EventPropagation::Stop),
+            )
+        };
+        let mut app = crate::Application::new_headless(Default::default())
+            .open_window(view, None)
+            .run_headless();
+        app.settle().unwrap();
+        app.drop_files(app.windows()[0], (10., 10.).into(), ["a.txt"]);
+        let moves = ["inner move", "inner move"];
+        assert_eq!(*log.borrow(), [&moves[..], &["inner", "target"]].concat());
     }
 
     fn press_tab(harness: &mut HeadlessHarness) {

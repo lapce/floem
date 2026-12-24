@@ -1,6 +1,8 @@
 //! # Floem
 //! Floem is a cross-platform GUI library for Rust. It aims to be extremely performant while providing world-class developer ergonomics.
 //!
+//! An app on Floem 0.2 has some changes to make: [Upgrading to 0.3](https://github.com/lapce/floem/blob/main/docs/upgrading-to-0.3.md) goes through them.
+//!
 //! The following is a simple example to demonstrate Floem's API and capabilities.
 //!
 //! ## Example: Counter
@@ -228,6 +230,7 @@ pub use app::{AppConfig, AppEvent, Application, HeadlessApp};
 #[allow(deprecated)]
 #[doc(hidden)]
 pub use app::{launch, quit_app};
+pub use dpi;
 pub use floem_renderer::Renderer;
 pub use floem_renderer::Svg as RendererSvg;
 pub use floem_renderer::gpu_resources::GpuResources;
@@ -282,3 +285,7 @@ pub mod prelude {
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Readme;
+
+#[cfg(doctest)]
+#[doc = include_str!("../docs/upgrading-to-0.3.md")]
+struct UpgradeGuide;

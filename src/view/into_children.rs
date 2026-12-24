@@ -20,6 +20,19 @@ use super::{AnyView, IntoViewIter};
 ///     .children(move || items.get().into_iter().map(Label::new));
 /// ```
 ///
+/// A list of views is a tuple of up to 16, an array, a `Vec`, or an iterator whose last step is a
+/// `map` to views. Collect any other iterator into a `Vec`:
+///
+/// ```rust,no_run
+/// use floem::prelude::*;
+///
+/// Stack::new().children((Label::new("Name"), Empty::new()));
+/// Stack::new().children([Label::new("a"), Label::new("b")]);
+/// Stack::new().children((0..3).map(Label::new));
+/// let shown = [Some("a"), None].into_iter().flatten().map(Label::new);
+/// Stack::new().children(shown.rev().collect::<Vec<_>>());
+/// ```
+///
 /// A closure must be able to run more than once, so one that moves a view out of what it
 /// captures does not compile:
 ///

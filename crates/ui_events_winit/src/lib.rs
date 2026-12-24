@@ -45,7 +45,10 @@ use ui_events::{
     },
 };
 use winit::{
-    event::{ButtonSource, ElementState, Force, MouseScrollDelta, PointerSource, WindowEvent},
+    event::{
+        ButtonSource, ElementState, Force, MouseScrollDelta, PointerKind, PointerSource,
+        WindowEvent,
+    },
     keyboard::ModifiersState,
 };
 
@@ -120,9 +123,15 @@ impl WindowEventReducer {
             WindowEvent::KeyboardInput { event, .. } => Some(WindowEventTranslation::Keyboard(
                 keyboard::from_winit_keyboard_event(event.clone(), self.modifiers),
             )),
-            WindowEvent::PointerEntered { .. } => Some(WindowEventTranslation::Pointer(
-                PointerEvent::Enter(PRIMARY_MOUSE),
-            )),
+            WindowEvent::PointerEntered { position, kind, .. } => {
+                // A wheel or a button can come before the pointer moves.
+                if let PointerKind::Mouse = kind {
+                    self.primary_state.position = PhysicalPosition::new(position.x, position.y);
+                }
+                Some(WindowEventTranslation::Pointer(PointerEvent::Enter(
+                    PRIMARY_MOUSE,
+                )))
+            }
             WindowEvent::PointerLeft { .. } => Some(WindowEventTranslation::Pointer(
                 PointerEvent::Leave(PRIMARY_MOUSE),
             )),

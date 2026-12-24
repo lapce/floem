@@ -7,8 +7,8 @@ use crate::{
     Renderer,
     context::{PaintCx, UpdateCx},
     event::{
-        Event, EventPropagation, ImeEvent, LayoutChanged, PointerScrollEventExt, VisualChanged,
-        listener, listener::UpdatePhaseBoxTreeCommit,
+        Event, EventPropagation, ImeEvent, LayoutChanged, VisualChanged, listener,
+        listener::UpdatePhaseBoxTreeCommit,
     },
     kurbo::{BezPath, Line, Point, Rect, Size, Vec2},
     peniko::Color,
@@ -1386,10 +1386,6 @@ pub fn editor_container_view(
 /// Simply shows line numbers
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn editor_gutter(editor: RwSignal<Editor>) -> impl IntoView {
-    let ed = editor.get_untracked();
-
-    let scroll_delta = ed.scroll_delta;
-
     let gutter_rect = RwSignal::new(Rect::ZERO);
 
     EditorGutterView::new(editor)
@@ -1399,12 +1395,13 @@ pub fn editor_gutter(editor: RwSignal<Editor>) -> impl IntoView {
                 gutter_rect.set(*new_box);
             },
         )
-        .on_event_stop(listener::PointerWheel, move |_cx, pse| {
-            let line_height = ed.line_height(0) as f64;
-            let view_size = ed.viewport.get_untracked().size();
-            let delta =
-                pse.resolve_to_points(Some(Size::new(line_height, line_height)), Some(view_size));
-            scroll_delta.set(-delta);
+        .on_event(listener::PointerWheel, move |cx, _| {
+            // The text is in the scroll that `editor_content` makes.
+            let text = editor.get_untracked().editor_view_id.get_untracked();
+            match text.and_then(|text| text.parent()) {
+                Some(scroll) => cx.pass_to(scroll),
+                None => EventPropagation::Continue,
+            }
         })
 }
 

@@ -25,7 +25,7 @@ use muda::MenuTheme as MudaMenuTheme;
 use crate::platform::{Duration, Instant};
 use ui_events::keyboard::{Key, Modifiers, NamedKey};
 use ui_events::pointer::PointerEvent;
-use ui_events_winit::WindowEventReducer;
+use ui_events_winit::{WindowEventReducer, WindowEventTranslation};
 
 use winit::window::{
     ImeCapabilities, ImeEnableRequest, ImeHint, ImePurpose, ImeRequest, ImeRequestData,
@@ -47,6 +47,7 @@ use winit::{
 use super::clock::Clock;
 use super::current::set_current_root;
 use super::frame_clock::{FrameClock, Next, frame_of};
+use super::gesture::wants_momentum;
 use super::id::{WindowUpdate, update_window};
 use super::state::{PendingFocus, WindowState};
 use super::tracking::{
@@ -61,8 +62,8 @@ use crate::{
     app::UserEvent,
     context::{FrameUpdate, PaintState, StyleCx, UpdateCx},
     event::{
-        Event, FileDragEvent, GlobalEventCx, ImeEvent, LayoutChanged, RouteCx, VisualChanged,
-        WindowEvent, clear_hit_test_cache,
+        Event, FileDragEvent, GlobalEventCx, ImeEvent, LayoutChanged, PointerWheelEvent, RouteCx,
+        ScrollDelta, ScrollPhase, ScrollSource, VisualChanged, WindowEvent, clear_hit_test_cache,
     },
     inspector::{
         self, Capture, CaptureState, CapturedView,
@@ -128,6 +129,9 @@ pub(crate) struct WindowHandle {
     pub(crate) headless: bool,
     /// Whether the window was last told to be shown.
     shown: bool,
+    /// Whether a swipe on a touchpad goes on by floem's own doing, since the system leaves it to
+    /// the app.
+    pub(crate) makes_momentum: bool,
     /// Where this turn of the event loop put the window's frame.
     put_at: Option<Point>,
     /// The size the platform last applied at once, until the window is laid out at it.
@@ -393,6 +397,8 @@ impl WindowHandle {
             id.keep_told_time();
         }
 
+        let makes_momentum = !headless && wants_momentum(&*window);
+
         Self {
             window,
             window_id,
@@ -427,6 +433,7 @@ impl WindowHandle {
             headless,
             recorded_context_menu: None,
             shown: true,
+            makes_momentum,
             put_at: None,
             size_applied: None,
             closing: false,
@@ -578,6 +585,12 @@ impl WindowHandle {
 
     pub fn event(&mut self, event: Event) {
         set_current_root(self.id.root());
+        if event.is_pointer_down() && self.window_state.drag_tracker.is_flying_back() {
+            // Before the press looks for the view it hits.
+            self.window_state.end_drag_in_place();
+            self.window_state.process_pending_box_tree_updates();
+            self.window_state.commit_box_tree();
+        }
 
         let root_element_id = self.window_state.root_view_id.element_id();
         let window_state = &mut self.window_state;
@@ -791,15 +804,16 @@ impl WindowHandle {
     }
 
     pub(crate) fn file_drag_dropped(&mut self, file_drag_event: FileDragEvent) {
-        // Store paths in window state for tracking during drag
-        self.window_state.file_drag_paths = None;
+        self.window_state.files_over = None;
         self.event(Event::FileDrag(file_drag_event));
     }
 
     pub(crate) fn file_drag_start(&mut self, paths: Vec<std::path::PathBuf>, position: Point) {
-        // Store paths and dispatch as a move event to trigger hit testing
+        // What the pointer hovers would not count as entered.
+        self.leave_all_hovered();
         let paths_rc: Rc<[std::path::PathBuf]> = paths.into();
-        self.window_state.file_drag_paths = Some(paths_rc.clone());
+        self.window_state.files_over = Some((paths_rc.clone(), position));
+        // Dispatched as a move, which triggers hit testing
         self.event(Event::FileDrag(FileDragEvent::Move(
             crate::event::FileDragMoveEvent {
                 paths: paths_rc,
@@ -809,29 +823,34 @@ impl WindowHandle {
     }
 
     pub(crate) fn file_drag_move(&mut self, position: Point) {
-        if let Some(paths) = &self.window_state.file_drag_paths {
+        if let Some((paths, at)) = &mut self.window_state.files_over {
+            *at = position;
+            let paths = paths.clone();
             self.event(Event::FileDrag(FileDragEvent::Move(
-                crate::event::FileDragMoveEvent {
-                    paths: paths.clone(),
-                    position,
-                },
+                crate::event::FileDragMoveEvent { paths, position },
             )));
         }
     }
 
     pub(crate) fn file_drag_end(&mut self) {
-        // Clear paths and file hover state
-        self.window_state.file_drag_paths = None;
+        // The views left are told while the files are still known.
+        self.leave_all_hovered();
+        self.window_state.files_over = None;
+        self.process_update();
+    }
+
+    /// Tells the hovered views that what hovers them, the pointer or files, has left them.
+    fn leave_all_hovered(&mut self) {
         set_current_root(self.id.root());
         let root_element_id = self.window_state.root_view_id.element_id();
         GlobalEventCx::new(&mut self.window_state, root_element_id, Event::Extracted)
             .update_hover_from_path(&[]);
-        self.process_update();
     }
 
     pub(crate) fn key_event(&mut self, key_event: crate::event::KeyEvent) {
         let is_altgr = key_event.key == Key::Named(NamedKey::AltGraph);
         if key_event.state.is_down() {
+            self.stop_momentum();
             if is_altgr {
                 self.modifiers.set(Modifiers::ALT_GRAPH, true);
             }
@@ -872,7 +891,86 @@ impl WindowHandle {
     }
 
     pub(crate) fn pointer_event(&mut self, pointer_event: PointerEvent) {
+        match &pointer_event {
+            PointerEvent::Down(_) => self.stop_momentum(),
+            PointerEvent::Move(update) => {
+                let point = update.current.logical_point();
+                self.window_state.gestures.pointer_moved(point);
+            }
+            _ => {}
+        }
         self.event(Event::Pointer(pointer_event));
+    }
+
+    /// The pointer came into the window at `point`, which can be with no move of its own, as when
+    /// the window opened under it.
+    pub(crate) fn pointer_entered(&mut self, point: Point) {
+        self.window_state.last_pointer.0 = point;
+        self.window_state.pointer_is_inside = true;
+        self.event(Event::Window(WindowEvent::ChangeUnderCursor));
+    }
+
+    /// Handles a wheel event of the system's.
+    pub(crate) fn wheel(&mut self, event: PointerWheelEvent) {
+        // A finger on the touchpad or a turn of the wheel ends floem's own momentum.
+        self.stop_momentum();
+        let ends_swipe =
+            event.source == ScrollSource::Touchpad && event.phase == ScrollPhase::Ended;
+        self.route_wheel(event.clone());
+        if ends_swipe && self.makes_momentum {
+            let now = self.id.now();
+            self.window_state.gestures.begin_momentum(event, now);
+        }
+    }
+
+    /// Routes a wheel event as a part of its gesture.
+    fn route_wheel(&mut self, mut event: PointerWheelEvent) {
+        let now = self.id.now();
+        self.window_state.gestures.begin(&mut event, now, self.id);
+        self.event(Event::PointerWheel(event));
+        self.window_state.gestures.end();
+    }
+
+    fn stop_momentum(&mut self) {
+        if let Some(event) = self.window_state.gestures.stop_momentum() {
+            self.route_wheel(event);
+        }
+    }
+
+    /// Takes the momentum of a swipe on by a frame.
+    fn go_on_with_momentum(&mut self) {
+        let now = self.id.now();
+        let pointer = self.window_state.last_pointer.0;
+        let gestures = &mut self.window_state.gestures;
+        let Some(event) = gestures.momentum_at(now, pointer) else {
+            return;
+        };
+        self.route_wheel(event);
+        if self.window_state.gestures.momentum_is_spent(self.id) {
+            self.stop_momentum();
+        }
+    }
+
+    /// A wheel event where the pointer is.
+    pub(crate) fn simulated_wheel(
+        &mut self,
+        delta: ScrollDelta,
+        phase: ScrollPhase,
+        source: ScrollSource,
+    ) {
+        let event = winit::event::WindowEvent::MouseWheel {
+            device_id: None,
+            delta: winit::event::MouseScrollDelta::LineDelta(0.0, 0.0),
+            phase: winit::event::TouchPhase::Moved,
+            source: winit::event::ScrollSource::Unknown,
+        };
+        let scale = self.window_state.effective_scale();
+        let now = self.id.now();
+        let reduced = self.event_reducer.reduce_at(scale, &event, now);
+        if let Some(WindowEventTranslation::Pointer(PointerEvent::Scroll(mut scroll))) = reduced {
+            scroll.delta = delta;
+            self.wheel(PointerWheelEvent::new(scroll, phase, source));
+        }
     }
 
     pub(crate) fn focused(&mut self, focused: bool) {
@@ -1092,7 +1190,8 @@ impl WindowHandle {
     pub(crate) fn ask_for_frame(&mut self, now: Instant) {
         let waits = self.window_state.request_paint
             || !self.window_state.scheduled_updates.is_empty()
-            || !self.frame_actions.is_empty();
+            || !self.frame_actions.is_empty()
+            || self.window_state.gestures.has_momentum();
         if !waits || !self.can_tick() || !self.frame_clock.ask(now) || self.headless {
             return;
         }
@@ -1127,6 +1226,7 @@ impl WindowHandle {
         let clock = self.id.clock();
         let at = self.id.told_time().map_or(point, |told| told.max(point));
         self.id.set_clock(Clock::Held(at));
+        self.window_state.frame = self.frame_clock.frame();
 
         for action in mem::take(&mut self.frame_actions) {
             if Application::quit_asked() {
@@ -1137,6 +1237,7 @@ impl WindowHandle {
                 Effect::batch(|| (action.action)());
             }
         }
+        self.go_on_with_momentum();
         Runtime::drain_pending_work();
         self.process_scheduled_updates();
         if !self.process_update_budgeted(start, Duration::MAX) {
@@ -2072,7 +2173,9 @@ impl WindowHandle {
         use raw_window_handle::HasWindowHandle;
         use raw_window_handle::RawWindowHandle;
 
-        if let RawWindowHandle::AppKit(handle) = self.window.window_handle().unwrap().as_raw() {
+        if let Ok(RawWindowHandle::AppKit(handle)) =
+            self.window.window_handle().map(|handle| handle.as_raw())
+        {
             let ns_view = handle.ns_view.as_ptr() as usize;
             let scale = self.window_state.user_scale;
             let height = self.size.get_untracked().height;
@@ -2109,7 +2212,9 @@ impl WindowHandle {
         use raw_window_handle::HasWindowHandle;
         use raw_window_handle::RawWindowHandle;
 
-        if let RawWindowHandle::Win32(handle) = self.window.window_handle().unwrap().as_raw() {
+        if let Ok(RawWindowHandle::Win32(handle)) =
+            self.window.window_handle().map(|handle| handle.as_raw())
+        {
             unsafe {
                 menu.show_context_menu_for_hwnd(
                     isize::from(handle.hwnd),
@@ -2128,7 +2233,9 @@ impl WindowHandle {
     fn init_menu_for_windows(&self, menu: &muda::Menu) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-        if let RawWindowHandle::Win32(handle) = self.window.window_handle().unwrap().as_raw() {
+        if let Ok(RawWindowHandle::Win32(handle)) =
+            self.window.window_handle().map(|handle| handle.as_raw())
+        {
             unsafe {
                 let menu_theme = match (
                     self.window_state.theme_overriden,
@@ -2149,7 +2256,8 @@ impl WindowHandle {
     pub(crate) fn set_menu_theme_for_windows(&self, theme: winit::window::Theme) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-        if let RawWindowHandle::Win32(handle) = self.window.window_handle().unwrap().as_raw()
+        if let Ok(RawWindowHandle::Win32(handle)) =
+            self.window.window_handle().map(|handle| handle.as_raw())
             && let Some(menu) = &self.native_window_menu
         {
             unsafe {
@@ -5102,6 +5210,69 @@ mod menu_tests {
             .insert(id.clone(), write_both(a, b));
         handle.menu_action(&id);
         assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
+    }
+
+    #[test]
+    fn a_view_hears_files_come_and_go_with_their_place() {
+        use crate::event::{FileDragDropEvent, FileDragEvent, listener};
+        use crate::headless::HeadlessHarness;
+        use crate::views::Decorators;
+        use peniko::kurbo::Point;
+
+        let root = TestRoot::new();
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let (files, enter, leave) = (heard.clone(), heard.clone(), heard.clone());
+        let view = Empty::new()
+            .style(|s| s.absolute().inset(20.0).size(50.0, 50.0))
+            .on_event_cont(listener::AnyFileDrag, move |_, event| {
+                let kind = match event {
+                    FileDragEvent::Enter(_) => "enter",
+                    FileDragEvent::Move(_) => return,
+                    FileDragEvent::Leave(_) => "leave",
+                    FileDragEvent::Drop(_) => "drop",
+                };
+                files.borrow_mut().push((kind, event.logical_point()));
+            })
+            .on_event_cont(listener::PointerEnter, move |_, _| {
+                enter.borrow_mut().push(("pointer enter", Point::ZERO))
+            })
+            .on_event_cont(listener::PointerLeave, move |_, _| {
+                leave.borrow_mut().push(("pointer leave", Point::ZERO))
+            });
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.rebuild();
+        harness.pointer_move(60.0, 60.0);
+        assert_eq!(heard.take(), [("pointer enter", Point::ZERO)]);
+        let paths = || vec![std::path::PathBuf::from("/a.txt")];
+        let at = Point::new;
+
+        harness.with_window(|window| window.file_drag_start(paths(), at(30.0, 40.0)));
+        let came = [("pointer leave", Point::ZERO), ("enter", at(10.0, 20.0))];
+        assert_eq!(heard.take(), came, "over a view that was hovered");
+        harness.with_window(|window| window.file_drag_move(at(100.0, 45.0)));
+        assert_eq!(heard.take(), [("leave", at(80.0, 25.0))], "off the view");
+        harness.with_window(|window| window.file_drag_move(at(35.0, 45.0)));
+        assert_eq!(heard.take(), [("enter", at(15.0, 25.0))], "back on it");
+        harness.with_window(|window| window.file_drag_end());
+        assert_eq!(
+            heard.take(),
+            [("leave", at(15.0, 25.0))],
+            "out of the window"
+        );
+
+        for turn in ["first", "second"] {
+            harness.with_window(|window| {
+                window.file_drag_start(paths(), at(30.0, 40.0));
+                window.file_drag_dropped(FileDragEvent::Drop(FileDragDropEvent {
+                    paths: paths().into(),
+                    position: at(30.0, 40.0),
+                }));
+            });
+            let mut heard = heard.take();
+            heard.retain(|(kind, _)| !kind.starts_with("pointer"));
+            let place = at(10.0, 20.0);
+            assert_eq!(heard, [("enter", place), ("drop", place)], "{turn} drop");
+        }
     }
 
     #[test]

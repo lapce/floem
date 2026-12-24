@@ -34,8 +34,8 @@ use peniko::kurbo::{Point, Size};
 
 use crate::HeadlessApp;
 use crate::context::InteractionState;
-use crate::event::Event;
 use crate::event::path::hit_test;
+use crate::event::{Event, ScrollDelta, ScrollPhase, ScrollSource};
 use crate::paint::PaintRecord;
 use crate::platform::{Duration, Instant};
 use crate::style::{Style, StyleSelector};
@@ -825,15 +825,44 @@ impl HeadlessHarness {
         self.touch_up(x, y)
     }
 
-    fn wheel(&mut self, x: f64, y: f64, delta: winit::event::MouseScrollDelta) -> EventResult {
-        let to = self.mouse_move(x, y);
-        self.send(to);
-        self.send(winit::event::WindowEvent::MouseWheel {
-            device_id: None,
-            delta,
-            phase: winit::event::TouchPhase::Moved,
-            source: winit::event::ScrollSource::Wheel,
-        })
+    /// Sends one wheel event at the given position: the mouse moves there, then the wheel turns.
+    ///
+    /// A listener of [`PointerWheel`](crate::event::listener::PointerWheel) gets `delta`, `phase`
+    /// and `source` as they are, but for a held Shift, which turns a wheel sideways. `delta` has
+    /// the system's sign: negative scrolls down. Its pixels are physical ones and its lines are
+    /// lines, not notches of a wheel.
+    ///
+    /// ```
+    /// use floem::dpi::PhysicalPosition;
+    /// use floem::event::{ScrollDelta, ScrollPhase, ScrollSource};
+    /// use floem::headless::HeadlessHarness;
+    /// use floem::prelude::*;
+    ///
+    /// let list = || Scroll::new(Empty::new().style(|s| s.size(100.0, 1000.0)));
+    /// let mut harness = HeadlessHarness::open(|_| list(), (100.0, 100.0));
+    /// let line = ScrollDelta::LineDelta(0.0, -1.0);
+    /// harness.wheel(50.0, 50.0, line, ScrollPhase::Moved, ScrollSource::Wheel);
+    /// let pixels = ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -12.5));
+    /// harness.wheel(50.0, 50.0, pixels, ScrollPhase::Started, ScrollSource::Touchpad);
+    /// ```
+    pub fn wheel(
+        &mut self,
+        x: f64,
+        y: f64,
+        delta: ScrollDelta,
+        phase: ScrollPhase,
+        source: ScrollSource,
+    ) -> EventResult {
+        self.send(self.mouse_move(x, y));
+        with_app(|app| {
+            let window = app.window_mut(self.window).expect(WINDOW_CLOSED);
+            window.simulated_wheel(delta, phase, source);
+            self.after_event(app);
+        });
+        EventResult {
+            handled: true,
+            consumed: false,
+        }
     }
 
     /// Simulate a scroll wheel event at the given position: the mouse moves there, then the
@@ -842,14 +871,22 @@ impl HeadlessHarness {
     /// `delta_x` and `delta_y` are the scroll amounts in pixels.
     /// These are raw scroll deltas - the scroll view negates them internally.
     /// Typically: negative `delta_y` = scroll down (see lower content).
+    ///
+    /// Each call is a gesture of its own: scroll an inner view to its end, scroll once more, and the
+    /// view around it moves. The events of [`wheel`](Self::wheel) can belong to one gesture.
     pub fn scroll(&mut self, x: f64, y: f64, delta_x: f64, delta_y: f64) -> EventResult {
-        self.wheel(
-            x,
-            y,
-            winit::event::MouseScrollDelta::PixelDelta(dpi::PhysicalPosition::new(
-                delta_x, delta_y,
-            )),
-        )
+        let delta = ScrollDelta::PixelDelta(dpi::PhysicalPosition::new(delta_x, delta_y));
+        self.gesture_of_its_own(x, y, delta)
+    }
+
+    /// Sends a wheel event that belongs to no gesture before it or after it.
+    fn gesture_of_its_own(&mut self, x: f64, y: f64, delta: ScrollDelta) -> EventResult {
+        self.with_window(|window| window.window_state.gestures = Default::default());
+        let result = self.wheel(x, y, delta, ScrollPhase::Moved, ScrollSource::Wheel);
+        if !self.is_window_closed() {
+            self.with_window(|window| window.window_state.gestures = Default::default());
+        }
+        result
     }
 
     /// Simulate scrolling down (to see lower content).
@@ -885,13 +922,20 @@ impl HeadlessHarness {
     /// Simulate a line-based scroll wheel event at the given position.
     ///
     /// `lines_x` and `lines_y` are the number of lines to scroll.
-    /// This is converted to pixel delta using a default line height of 20 pixels.
+    /// A line goes 40 logical pixels for a view that gives no line height of its own, on every
+    /// system. It is a line, not a notch of the wheel, which is 3 lines on Linux and what the user
+    /// has set on Windows.
+    ///
+    /// The content is where the wheel takes it when this returns, though it glides there in a
+    /// window. The clock does not move. After [`wheel`](Self::wheel) it glides as the clock moves.
     pub fn scroll_lines(&mut self, x: f64, y: f64, lines_x: f32, lines_y: f32) -> EventResult {
-        self.wheel(
-            x,
-            y,
-            winit::event::MouseScrollDelta::LineDelta(lines_x, lines_y),
-        )
+        self.with_window(|window| window.window_state.wheel_jumps = true);
+        let delta = ScrollDelta::LineDelta(lines_x, lines_y);
+        let result = self.gesture_of_its_own(x, y, delta);
+        if !self.is_window_closed() {
+            self.with_window(|window| window.window_state.wheel_jumps = false);
+        }
+        result
     }
 
     /// Find the visual id at the given position (hit test).
@@ -1649,7 +1693,7 @@ mod tests {
 
     use super::{Duration, HeadlessHarness, TestRoot, harness_alive_here, with_app};
     use crate::app::headless::tests::{Seen, translated};
-    use crate::event::listener;
+    use crate::event::{EventCx, EventPropagation, listener};
     use crate::reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
     use crate::style::Style;
     use crate::style::StyleThemeExt;
@@ -1938,6 +1982,146 @@ mod tests {
         harness.key_press(row.key.clone(), row.code, row.modifiers);
         harness.settle().unwrap();
         seen.take()
+    }
+
+    /// Rows of 20 in a scroll view of 100 by 100, with nothing at the window's corner, each of which logs when the pointer enters it.
+    fn rows_that_hear_the_pointer() -> (HeadlessHarness, Rc<RefCell<Vec<usize>>>, ViewId) {
+        use crate::event::listener;
+
+        let entered = Rc::new(RefCell::new(Vec::new()));
+        let log = entered.clone();
+        let mut id = None;
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                let rows: Vec<_> = (0..100)
+                    .map(|row| {
+                        let log = log.clone();
+                        Empty::new()
+                            .on_event_cont(listener::PointerEnter, move |_, _| {
+                                log.borrow_mut().push(row)
+                            })
+                            .style(|s| s.size(100.0, 20.0).flex_shrink(0.0))
+                    })
+                    .collect();
+                let rows = Stack::vertical().children(rows);
+                let scroll =
+                    crate::views::Scroll::new(rows).style(|s| s.size(100.0, 100.0).margin(10.0));
+                id = Some(scroll.id());
+                scroll
+            },
+            (120.0, 120.0),
+        );
+        harness.settle().unwrap();
+        (harness, entered, id.unwrap())
+    }
+
+    fn enter(harness: &mut HeadlessHarness, x: f64, y: f64) {
+        let position = harness.physical(x, y);
+        harness.send(winit::event::WindowEvent::PointerEntered {
+            device_id: None,
+            position,
+            primary: true,
+            kind: winit::event::PointerKind::Mouse,
+        });
+        harness.settle().unwrap();
+    }
+
+    /// Fingers that leave the touchpad after a swipe of 200 ms at 800 pixels a second.
+    fn swipe(harness: &mut HeadlessHarness) {
+        use crate::event::{ScrollDelta, ScrollPhase, ScrollSource};
+
+        harness.with_window(|window| window.makes_momentum = true);
+        let pixels = |y| ScrollDelta::PixelDelta((0.0, y).into());
+        let source = ScrollSource::Touchpad;
+        harness.wheel(50.0, 50.0, pixels(0.0), ScrollPhase::Started, source);
+        for _ in 0..20 {
+            harness.advance_clock(Duration::from_millis(10));
+            harness.wheel(50.0, 50.0, pixels(-8.0), ScrollPhase::Moved, source);
+        }
+        harness.wheel(50.0, 50.0, pixels(0.0), ScrollPhase::Ended, source);
+    }
+
+    #[test]
+    fn what_moves_under_the_last_place_of_a_pointer_that_left_is_not_hovered() {
+        let (mut harness, entered, scroll) = rows_that_hear_the_pointer();
+        swipe(&mut harness);
+        harness.pointer_leave();
+        harness.settle().unwrap();
+        assert!(!entered.borrow().is_empty(), "the pointer was there");
+        entered.borrow_mut().clear();
+        // Momentum goes on, and so does a scroll that an app asks for.
+        let before = scroll.child_translation().y;
+        harness.advance_clock(Duration::from_secs(3));
+        assert!(scroll.child_translation().y > before + 100.0);
+        assert_eq!(*entered.borrow(), [0; 0]);
+        assert!(!harness.is_hovered(scroll));
+
+        enter(&mut harness, 50.0, 50.0);
+        assert_eq!(entered.borrow().len(), 1);
+        assert!(harness.is_hovered(scroll));
+    }
+
+    /// On a finer screen the swipe is as many of its pixels, and half as far.
+    #[test]
+    fn momentum_brings_rows_under_a_pointer_that_rests_and_they_hear_it() {
+        for (scale, went, rows) in [(1.0, 360.0, 11..=20), (2.0, 180.0, 7..=11)] {
+            let (mut harness, entered, scroll) = rows_that_hear_the_pointer();
+            harness.set_scale(scale);
+            swipe(&mut harness);
+            harness.settle().unwrap();
+            entered.borrow_mut().clear();
+            harness.advance_clock(Duration::from_secs(3));
+            assert_eq!(scroll.child_translation().y, went, "{scale}");
+            assert_eq!(*entered.borrow(), Vec::from_iter(rows), "{scale}");
+            assert!(harness.is_hovered(scroll));
+        }
+    }
+
+    #[test]
+    fn a_window_under_a_resting_pointer_knows_where_it_is_as_it_enters() {
+        let (mut harness, entered, scroll) = rows_that_hear_the_pointer();
+        enter(&mut harness, 50.0, 70.0);
+        assert_eq!(*entered.borrow(), [3]);
+        // No move of the pointer comes before the wheel.
+        harness.send(winit::event::WindowEvent::MouseWheel {
+            device_id: None,
+            delta: winit::event::MouseScrollDelta::PixelDelta((0.0, -30.0).into()),
+            phase: winit::event::TouchPhase::Moved,
+            source: winit::event::ScrollSource::Finger,
+        });
+        harness.settle().unwrap();
+        assert_eq!(scroll.child_translation().y, 30.0);
+    }
+
+    #[test]
+    fn a_wheel_of_the_platform_keeps_its_phase_and_source() {
+        use crate::event::{PointerWheelEvent, ScrollDelta, ScrollPhase, ScrollSource, listener};
+
+        let seen = Rc::new(RefCell::new(None::<PointerWheelEvent>));
+        let see = seen.clone();
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                Empty::new()
+                    .on_event_stop(listener::PointerWheel, move |_, wheel| {
+                        *see.borrow_mut() = Some(wheel.clone());
+                    })
+                    .style(|s| s.size_full())
+            },
+            (100.0, 100.0),
+        );
+        harness.settle().unwrap();
+        harness.pointer_move(10.0, 10.0);
+        harness.send(winit::event::WindowEvent::MouseWheel {
+            device_id: None,
+            delta: winit::event::MouseScrollDelta::LineDelta(0.0, -1.0),
+            phase: winit::event::TouchPhase::Ended,
+            source: winit::event::ScrollSource::Finger,
+        });
+        let wheel = seen.take().expect("a wheel event");
+        let line = ScrollDelta::LineDelta(0.0, -1.0);
+        assert_eq!(wheel.delta, line, "a line in a headless window is no notch");
+        assert_eq!(wheel.phase, ScrollPhase::Ended);
+        assert_eq!(wheel.source, ScrollSource::Touchpad);
     }
 
     #[test]
@@ -2434,6 +2618,33 @@ mod tests {
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
         harness.double_click(50.0, 50.0);
         assert_eq!(doubles.get(), 1);
+    }
+
+    #[test]
+    fn three_clicks_in_a_row_are_one_double_click_which_comes_after_its_click() {
+        for stop in [false, true] {
+            let heard = Rc::new(RefCell::new(Vec::new()));
+            let then = |name: &'static str| {
+                let heard = heard.clone();
+                move |_: &mut EventCx, _: &()| {
+                    heard.borrow_mut().push(name);
+                    match stop {
+                        true => EventPropagation::Stop,
+                        false => EventPropagation::Continue,
+                    }
+                }
+            };
+            let root = TestRoot::new();
+            let view = Empty::new()
+                .style(|s: Style| s.size(100.0, 100.0))
+                .on_event(listener::DoubleClick, then("double click"))
+                .on_event(listener::Click, then("click"));
+            let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+            for after in [&["click"][..], &["click", "double click"], &["click"]] {
+                harness.click(50.0, 50.0);
+                assert_eq!(heard.take(), after, "each stops the event: {stop}");
+            }
+        }
     }
 
     #[test]
