@@ -953,8 +953,7 @@ pub struct DragEndEvent {
 /// Event data for when a drag operation is cancelled.
 ///
 /// Only sent to the element being dragged via [`DragSourceEvent::Cancel`].
-/// Occurs when the drag is aborted (e.g., Escape key pressed, pointer left window,
-/// or pointer released without a valid drop target accepting the drop).
+/// Occurs when a `PointerCancel` aborts the drag, as when a touch is interrupted.
 #[derive(Clone, Debug)]
 pub struct DragCancelEvent {
     /// The pointer state from when the drag started
@@ -1306,8 +1305,7 @@ pub enum Event {
     /// - [`PointerEvent::Move`]: If the pointer has moved beyond the drag threshold while a button
     ///   is held, begins a drag operation (`DragSourceEvent::Start` fires). While a drag is active,
     ///   fires drag source/target move and enter/leave events as the pointer moves.
-    /// - [`PointerEvent::Up`]: Ends any active drag (fires `DragSourceEvent::End` or
-    ///   `DragSourceEvent::Cancel` depending on whether a target accepted). Releases pointer capture
+    /// - [`PointerEvent::Up`]: Ends any active drag (fires `DragSourceEvent::End`). Releases pointer capture
     ///   unconditionally. On non-macOS platforms, shows the context menu on secondary button release.
     /// - [`PointerEvent::Leave`]: Clears all hover state, firing synthetic `PointerLeave` events
     ///   for all currently-hovered elements.

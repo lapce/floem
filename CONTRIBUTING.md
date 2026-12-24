@@ -28,7 +28,7 @@ Every crate here but `floem-vger` has the version of `[workspace.package]` in th
      | "\($name) asks for \(.name) \(.req), and it is \($versions[.name])"'
    ```
 
-4. Name the version and its date in `CHANGELOG.md`.
+4. In `CHANGELOG.md`, put the date in the heading of the version in place of `Unreleased`, and under it a link to what changed: `https://github.com/lapce/floem/compare/v<last version>...v<version>`. If apps have a lot to change, there is a guide to it in `docs/` as well, linked from the changelog and the README.
 5. Build every crate from its package, without uploading:
 
    ```sh

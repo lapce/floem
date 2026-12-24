@@ -283,3 +283,7 @@ pub mod prelude {
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Readme;
+
+#[cfg(doctest)]
+#[doc = include_str!("../docs/upgrading-to-0.3.md")]
+struct UpgradeGuide;
