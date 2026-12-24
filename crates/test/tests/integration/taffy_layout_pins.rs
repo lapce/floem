@@ -244,7 +244,7 @@ fn grid_item_with_a_full_width_child() {
     let second_id = second.view_id();
     let grid = Stack::new().children((first, second)).style(|s| {
         s.grid()
-            .grid_template_columns([fr(1.0_f32), fr(1.0_f32)])
+            .grid_template_columns([fr(1.0), fr(1.0)])
             .width(400.0)
             .gap(10.0)
     });

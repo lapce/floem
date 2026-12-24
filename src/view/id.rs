@@ -633,8 +633,8 @@ impl ViewId {
     /// moves it.
     ///
     /// In a frame every view of the window reads the same time, the frame's: in the action of a
-    /// [`Timer::next_frame`](crate::Timer::next_frame), in a style pass, in a paint. In an event it
-    /// is the time of the event. It never goes back.
+    /// [`Timer::next_frame`](crate::Timer::next_frame), in a style pass, in a paint. Anywhere else,
+    /// as in an event, it is the time of the call. It never goes back.
     pub fn now(&self) -> Instant {
         let clock = self.clock();
         let now = clock.now();

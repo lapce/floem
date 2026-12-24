@@ -53,6 +53,8 @@ pub struct MockWindow {
     told: Mutex<Vec<String>>,
     #[cfg(test)]
     redraws: AtomicUsize,
+    #[cfg(test)]
+    pub(crate) monitor: Mutex<Option<MonitorHandle>>,
     /// How far the frame reaches past the content.
     #[cfg(test)]
     frame: Mutex<PhysicalInsets<u32>>,
@@ -86,6 +88,8 @@ impl MockWindow {
             told: Default::default(),
             #[cfg(test)]
             redraws: AtomicUsize::new(0),
+            #[cfg(test)]
+            monitor: Mutex::new(None),
             #[cfg(test)]
             frame: Default::default(),
         }
@@ -511,6 +515,9 @@ impl Window for MockWindow {
     }
 
     fn current_monitor(&self) -> Option<MonitorHandle> {
+        #[cfg(test)]
+        return self.monitor.lock().unwrap().clone();
+        #[cfg(not(test))]
         None
     }
 

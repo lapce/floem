@@ -212,6 +212,17 @@ mod tests {
     }
 
     #[test]
+    fn a_tick_that_ends_on_a_point_leaves_it_to_the_next() {
+        for (to, due) in [(10.0, 10.0), (20.0, 20.0), (20.1, 30.0)] {
+            let mut driven = Driven::new(false);
+            driven.ask(0.0);
+            driven.tick(0.0, to, true);
+            driven.ask(to);
+            assert_eq!(driven.due(), due, "it ended at {to}");
+        }
+    }
+
+    #[test]
     fn two_who_ask_get_one_tick() {
         let mut driven = Driven::new(false);
         assert_eq!(driven.clock.next(), None, "nobody asked");

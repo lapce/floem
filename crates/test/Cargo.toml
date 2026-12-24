@@ -26,7 +26,7 @@ wgpu = { workspace = true }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dev-dependencies]
-x11rb = "0.13.2"
+x11rb = { version = "0.13.2", features = ["xtest"] }
 
 [[test]]
 name = "window"
