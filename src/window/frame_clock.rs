@@ -2,12 +2,12 @@
 //! system does not tell of them, and only when something asks.
 
 use std::cell::Cell;
-use std::fmt::Debug;
 use std::rc::Rc;
 
 use winit::monitor::MonitorHandle;
 use winit::window::Window;
 
+use crate::platform::display_calls::DisplayCalls;
 use crate::platform::{Duration, Instant};
 
 /// The length of a frame where the system does not say.
@@ -32,15 +32,6 @@ pub(crate) fn follows_redraw(window: &dyn Window) -> bool {
     cfg!(target_arch = "wasm32") || matches!(handle, Ok(RawWindowHandle::Wayland(_)))
 }
 
-/// The calls a display makes at each of its frames.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) trait DisplayCalls: Debug {
-    fn start(&self);
-    fn pause(&self);
-    /// `None` while the window is on no screen.
-    fn frame_length(&self) -> Option<Duration>;
-}
-
 #[derive(Debug)]
 struct Display {
     calls: Box<dyn DisplayCalls>,
@@ -50,22 +41,7 @@ struct Display {
 }
 
 #[cfg(target_os = "macos")]
-impl DisplayCalls for crate::platform::display_link::DisplayLink {
-    fn start(&self) {
-        self.start();
-    }
-
-    fn pause(&self) {
-        self.pause();
-    }
-
-    fn frame_length(&self) -> Option<Duration> {
-        self.frame_length()
-    }
-}
-
-#[cfg(target_os = "macos")]
-impl crate::platform::display_link::DisplayTicks for Cell<Option<Instant>> {
+impl crate::platform::display_calls::DisplayTicks for Cell<Option<Instant>> {
     fn tick(&self, timestamp: Instant) {
         self.set(Some(timestamp));
     }

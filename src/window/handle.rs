@@ -1301,9 +1301,6 @@ impl WindowHandle {
         if self.live_resize_active() {
             self.window_state.request_paint = true;
             self.schedule_repaint();
-            if self.frame_clock.follows_display() {
-                self.ask_for_frame(now);
-            }
         } else {
             self.live_resize_until = None;
         }

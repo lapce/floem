@@ -89,6 +89,13 @@ pub const ALL: &[Test] = &[
     .only_in(Backend::Window),
     #[cfg(target_os = "macos")]
     Test::new(
+        "the_frames_of_a_macos_window_are_those_of_its_display",
+        loops_of_frames,
+        the_frames_of_a_macos_window_are_those_of_its_display,
+    )
+    .only_in(Backend::Window),
+    #[cfg(target_os = "macos")]
+    Test::new(
         "a_loop_of_frames_begun_as_the_view_is_made_runs_in_a_window_nobody_touches",
         |app| {
             window(app, || {
@@ -964,6 +971,11 @@ fn loops() -> impl IntoView {
     let start = button("move").on_click(move |_| moves.set(true));
     let burst = button("burst").on_click(move |_| change(100, jumps));
     let nested = button("nested").on_click(|_| run_loop_for(NESTED_FOR));
+    #[cfg(target_os = "macos")]
+    let nested = Stack::new().children((
+        nested,
+        button("watch the display").on_click(|_| display::watch()),
+    ));
     let inspect = button("inspect").on_click(|_| Window::current().open_inspector());
     let loops = Stack::new().children(loops);
     Stack::horizontal().children((moving, jumping, start, burst, nested, inspect, loops))
@@ -1029,6 +1041,66 @@ fn a_macos_window_has_the_frames_of_its_display_and_none_at_rest(app: &App) {
     app.counts();
     app.let_pass(Duration::from_millis(500));
     assert_eq!(app.counts().paints, 0, "at rest");
+}
+
+/// A clock of its own at the display's rate has frames as far apart, but not at the same times.
+#[cfg(target_os = "macos")]
+fn the_frames_of_a_macos_window_are_those_of_its_display(app: &App) {
+    app.click(Role::Button, "watch the display");
+    let sorted = gaps_of(app, "work 0");
+    let frame = sorted[sorted.len() / 2];
+    let shown = display::SHOWN.lock().unwrap();
+    // The clock waits for no frame of the display before the first.
+    let off: Vec<_> = FRAMES.lock().unwrap().0[1..]
+        .iter()
+        .map(|painted| {
+            let off = |shown: &Instant| {
+                let apart = painted.max(shown).duration_since(*painted.min(shown));
+                apart.as_secs_f64() * 1e3
+            };
+            shown.iter().map(off).fold(f64::INFINITY, f64::min)
+        })
+        .collect();
+    let strays = off.iter().filter(|off| **off > frame * 0.02).count();
+    assert!(strays <= 2, "from a frame of the display, in ms: {off:?}");
+}
+
+/// The frames of the display that shows the window, by a link of the screen's own.
+#[cfg(target_os = "macos")]
+mod display {
+    use std::{cell::RefCell, rc::Rc, sync::Mutex, time::Instant};
+
+    use objc2::{MainThreadMarker, MainThreadOnly};
+    use objc2_app_kit::NSApplication;
+
+    use crate::display_calls::{DisplayCalls, DisplayTicks};
+    use crate::display_link::DisplayLink;
+
+    pub static SHOWN: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+
+    thread_local! {
+        static LINK: RefCell<Option<DisplayLink>> = const { RefCell::new(None) };
+    }
+
+    struct Watch;
+
+    impl DisplayTicks for Watch {
+        fn tick(&self, timestamp: Instant) {
+            SHOWN.lock().unwrap().push(timestamp);
+        }
+    }
+
+    pub fn watch() {
+        let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+        let screen = app.windows().iter().find_map(|window| window.screen());
+        let screen = screen.expect("a window on a screen");
+        let view = objc2_app_kit::NSView::new(app.mtm());
+        let link = DisplayLink::from_link(&view, Rc::new(Watch), |target, selector| unsafe {
+            screen.displayLinkWithTarget_selector(target, selector)
+        });
+        link.start();
+        LINK.set(Some(link));
+    }
 }
 
 /// The app is not called while one of its handlers runs, and its frames go on after that.

@@ -12,11 +12,7 @@ use objc2_app_kit::NSView;
 use objc2_foundation::{NSObject, NSRunLoop, NSRunLoopCommonModes};
 use objc2_quartz_core::{CACurrentMediaTime, CADisplayLink};
 
-/// Who is told of a display's ticks.
-pub(crate) trait DisplayTicks {
-    /// The display showed a frame at `timestamp`, a little before now.
-    fn tick(&self, timestamp: Instant);
-}
+use super::display_calls::{DisplayCalls, DisplayTicks};
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -53,7 +49,7 @@ pub(crate) fn instant_of(timestamp: f64, media_now: f64, now: Instant) -> Instan
     now.checked_sub(ago).unwrap_or(now)
 }
 
-/// The display link of a view, paused until [`Self::start`] and ended when dropped. It keeps
+/// The display link of a view, paused until [`DisplayCalls::start`] and ended when dropped. It keeps
 /// neither the view nor its window alive.
 #[derive(Debug)]
 pub(crate) struct DisplayLink {
@@ -90,19 +86,18 @@ impl DisplayLink {
             view: Weak::new(view),
         }
     }
+}
 
-    /// Ticks from the display's next frame on, which can come at once or a whole frame later.
-    pub(crate) fn start(&self) {
+impl DisplayCalls for DisplayLink {
+    fn start(&self) {
         self.link.setPaused(false);
     }
 
-    pub(crate) fn pause(&self) {
+    fn pause(&self) {
         self.link.setPaused(true);
     }
 
-    /// The time between two ticks. Until the first one it is that of the screen's highest rate,
-    /// and `None` while the window is on no screen.
-    pub(crate) fn frame_length(&self) -> Option<Duration> {
+    fn frame_length(&self) -> Option<Duration> {
         // 0 until the first tick.
         let ticked = self.link.duration();
         if ticked > 0.0 {

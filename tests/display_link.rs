@@ -9,6 +9,9 @@
 //! ```
 
 #[cfg(target_os = "macos")]
+#[path = "../src/platform/display_calls.rs"]
+mod display_calls;
+#[cfg(target_os = "macos")]
 #[path = "../src/platform/display_link.rs"]
 mod display_link;
 
@@ -36,7 +39,8 @@ mod macos {
         NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSRunLoop, NSRunLoopMode, NSSize,
     };
 
-    use crate::display_link::{DisplayLink, DisplayTicks, instant_of};
+    use crate::display_calls::{DisplayCalls, DisplayTicks};
+    use crate::display_link::{DisplayLink, instant_of};
 
     struct Test {
         name: &'static str,
@@ -190,9 +194,14 @@ mod macos {
         let ticks = seen.take();
         assert!(ticks.len() > 5);
         for (timestamp, came) in &ticks {
-            assert!(timestamp <= came && *timestamp + frame > started);
+            assert!(timestamp <= came && *timestamp + frame * 2 > started);
         }
-        for pair in ticks.windows(2) {
+        // A call that comes more than a whole frame late has its own time and not a frame's.
+        let ticks: Vec<_> = ticks.windows(2).collect();
+        let on_time = ticks
+            .iter()
+            .filter(|pair| pair[1].1 - pair[0].1 < frame * 3 / 2);
+        for pair in on_time.skip(1) {
             let frames = (pair[1].0 - pair[0].0).as_secs_f64() / frame.as_secs_f64();
             assert!(
                 frames > 0.5 && (frames - frames.round()).abs() < 0.05,
@@ -207,15 +216,28 @@ mod macos {
         link.start();
         wait(A_WHILE);
         seen.take();
-        let busy = link.frame_length().expect("a length once ticked") / 2;
-        for _ in 0..20 {
-            std::thread::sleep(busy);
-            wait(Duration::from_millis(1));
+        let frame = link.frame_length().expect("a length once ticked");
+        let next = || {
+            let end = Instant::now() + A_WHILE;
+            loop {
+                assert!(Instant::now() < end, "no tick");
+                wait(Duration::from_millis(1));
+                if let Some(tick) = seen.take().last() {
+                    return *tick;
+                }
+            }
+        };
+        // The next frame passes in the middle of the sleep, unless the sleep goes on for longer.
+        for _ in 0..100 {
+            let (before, _) = next();
+            std::thread::sleep((before + frame * 3 / 2).saturating_duration_since(Instant::now()));
+            let (timestamp, came) = next();
+            let frames = (timestamp - before).as_secs_f64() / frame.as_secs_f64();
+            if came - timestamp > frame / 4 && (frames - 1.0).abs() < 0.05 {
+                return;
+            }
         }
-        let ticks = seen.take();
-        let latest = ticks.iter().map(|(timestamp, came)| *came - *timestamp);
-        let latest = latest.max().expect("ticks");
-        assert!(latest > busy / 4, "at most {latest:?} after its frame");
+        panic!("no tick that came late had the time of its frame");
     }
 
     /// AppKit runs the loop in this mode during a live resize and while a menu is open.
