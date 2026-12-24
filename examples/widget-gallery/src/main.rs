@@ -14,6 +14,7 @@ pub mod labels;
 pub mod lists;
 pub mod radio_buttons;
 pub mod rich_text;
+pub mod scrolling;
 pub mod select;
 pub mod slider;
 pub mod tabs;
@@ -41,6 +42,7 @@ fn app_view(window: Window) -> impl IntoView {
         "Input",
         "Text Editor",
         "Lists",
+        "Scrolling",
         "Image",
         "Dropdown",
         "Checkbox",
@@ -66,6 +68,7 @@ fn app_view(window: Window) -> impl IntoView {
             "Input" => inputs::text_input_view().into_any(),
             "Canvas" => canvas::canvas_view().into_any(),
             "Lists" => lists::list_view().into_any(),
+            "Scrolling" => scrolling::scrolling_view().into_any(),
             "Tabs" => tabs::tab_view().into_any(),
             "Menu" => context_menu::menu_view().into_any(),
             "Rich Text" => rich_text::rich_text_view().into_any(),

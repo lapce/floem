@@ -47,6 +47,7 @@ use winit::{
 use super::clock::Clock;
 use super::current::set_current_root;
 use super::frame_clock::{FrameClock, Next, follows_redraw, frame_of};
+use super::gesture::wants_momentum;
 use super::id::{WindowUpdate, update_window};
 use super::state::{PendingFocus, WindowState};
 use super::tracking::{
@@ -131,6 +132,9 @@ pub(crate) struct WindowHandle {
     /// Whether the clock has winit ask for a redraw even where a time is what it waits for.
     /// Windows runs no timer of winit's while the user holds the title bar, only its redraws.
     asks_winit_too: bool,
+    /// Whether a swipe on a touchpad goes on by floem's own doing, since the system leaves it to
+    /// the app.
+    pub(crate) makes_momentum: bool,
     /// Where this turn of the event loop put the window's frame.
     put_at: Option<Point>,
     /// The size the platform last applied at once, until the window is laid out at it.
@@ -393,6 +397,8 @@ impl WindowHandle {
             id.keep_told_time();
         }
 
+        let makes_momentum = !headless && wants_momentum(&*window);
+
         Self {
             window,
             window_id,
@@ -428,6 +434,7 @@ impl WindowHandle {
             recorded_context_menu: None,
             shown: true,
             asks_winit_too: cfg!(target_os = "windows"),
+            makes_momentum,
             put_at: None,
             size_applied: None,
             closing: false,
@@ -833,6 +840,7 @@ impl WindowHandle {
     pub(crate) fn key_event(&mut self, key_event: crate::event::KeyEvent) {
         let is_altgr = key_event.key == Key::Named(NamedKey::AltGraph);
         if key_event.state.is_down() {
+            self.stop_momentum();
             if is_altgr {
                 self.modifiers.set(Modifiers::ALT_GRAPH, true);
             }
@@ -873,11 +881,56 @@ impl WindowHandle {
     }
 
     pub(crate) fn pointer_event(&mut self, pointer_event: PointerEvent) {
+        match &pointer_event {
+            PointerEvent::Down(_) => self.stop_momentum(),
+            PointerEvent::Move(update) => {
+                let point = update.current.logical_point();
+                self.window_state.gestures.pointer_moved(point);
+            }
+            _ => {}
+        }
         self.event(Event::Pointer(pointer_event));
     }
 
+    /// Handles a wheel event of the system's.
     pub(crate) fn wheel(&mut self, event: PointerWheelEvent) {
+        // A finger on the touchpad or a turn of the wheel ends floem's own momentum.
+        self.stop_momentum();
+        let ends_swipe =
+            event.source == ScrollSource::Touchpad && event.phase == ScrollPhase::Ended;
+        self.route_wheel(event.clone());
+        if ends_swipe && self.makes_momentum {
+            let now = self.id.now();
+            self.window_state.gestures.begin_momentum(event, now);
+        }
+    }
+
+    /// Routes a wheel event as a part of its gesture.
+    fn route_wheel(&mut self, mut event: PointerWheelEvent) {
+        let now = self.id.now();
+        self.window_state.gestures.begin(&mut event, now, self.id);
         self.event(Event::PointerWheel(event));
+        self.window_state.gestures.end();
+    }
+
+    fn stop_momentum(&mut self) {
+        if let Some(event) = self.window_state.gestures.stop_momentum() {
+            self.route_wheel(event);
+        }
+    }
+
+    /// Takes the momentum of a swipe on by a frame.
+    fn go_on_with_momentum(&mut self) {
+        let now = self.id.now();
+        let pointer = self.window_state.last_pointer.0;
+        let gestures = &mut self.window_state.gestures;
+        let Some(event) = gestures.momentum_at(now, pointer) else {
+            return;
+        };
+        self.route_wheel(event);
+        if self.window_state.gestures.momentum_is_spent(self.id) {
+            self.stop_momentum();
+        }
     }
 
     /// A wheel event where the pointer is.
@@ -1119,7 +1172,8 @@ impl WindowHandle {
     pub(crate) fn ask_for_frame(&mut self, now: Instant) {
         let waits = self.window_state.request_paint
             || !self.window_state.scheduled_updates.is_empty()
-            || !self.frame_actions.is_empty();
+            || !self.frame_actions.is_empty()
+            || self.window_state.gestures.has_momentum();
         if !waits || !self.can_tick() || !self.frame_clock.ask(now) || self.headless {
             return;
         }
@@ -1165,6 +1219,7 @@ impl WindowHandle {
                 Effect::batch(|| (action.action)());
             }
         }
+        self.go_on_with_momentum();
         Runtime::drain_pending_work();
         self.process_scheduled_updates();
         if !self.process_update_budgeted(start, Duration::MAX) {

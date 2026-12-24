@@ -433,6 +433,9 @@ impl<'a> GlobalEventCx<'a> {
             let event = rcx.event.clone();
 
             match &event {
+                Event::PointerWheel(_) if rcx.gcx.window_state.gestures.is_routing() => {
+                    rcx.dispatch_wheel_of_gesture();
+                }
                 Event::Pointer(_) | Event::PointerWheel(_) => {
                     // Pointer leave — clear all hover state.
                     let pointer = event.pointer_info();
@@ -865,6 +868,44 @@ impl RouteCx<'_, '_> {
             None
         } else {
             result
+        }
+    }
+
+    /// Dispatches a wheel event along the path its gesture has taken, or lets it take one: to the
+    /// view that has captured the pointer, or the one under it. If nobody stops it on its way, the
+    /// scroll view that has the gesture gets it in any case.
+    fn dispatch_wheel_of_gesture(&mut self) {
+        let pointer = self.event.pointer_info();
+        if let Some(at) = self.event.point().zip(pointer) {
+            self.gcx.window_state.last_pointer = at;
+        }
+        let path = self.gcx.window_state.gestures.path().or_else(|| {
+            let captured = pointer
+                .and_then(|pointer| pointer.pointer_id)
+                .and_then(|id| self.gcx.window_state.get_pointer_capture_target(id));
+            let hit = || self.hit_path.as_ref()?.last().copied();
+            let target = captured.or_else(hit)?;
+            let box_tree = self.gcx.window_state.box_tree.clone();
+            let path = build_ancestor_chain(target, &box_tree.borrow(), PathTree::Logical);
+            self.gcx.window_state.gestures.set_path(&path);
+            Some(path)
+        });
+        let Some(path) = path else {
+            return self.update_hover_from_path(&[]);
+        };
+        let target = path[0];
+        self.dispatch = Some(DispatchSequenceIter::new(path).collect());
+        let stopped = self.dispatch(RouteKind::Directed {
+            target,
+            phases: Phases::STANDARD,
+        });
+        // A view that passed the gesture on to its scroll view can be gone or hidden by now.
+        let root = self.gcx.window_state.root_view_id;
+        if stopped.is_none()
+            && let Some(scroll) = self.gcx.window_state.gestures.scroll(root)
+            && self.given.answer(scroll).is_none()
+        {
+            self.dispatch_event_cx(&Dispatch::target(scroll.element_id()));
         }
     }
 

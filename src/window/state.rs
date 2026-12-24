@@ -130,6 +130,7 @@ pub struct WindowState {
     pub(crate) frame: Duration,
     /// Whether the event that is handled scrolls to its end at once, for a test.
     pub(crate) wheel_jumps: bool,
+    pub(crate) gestures: super::gesture::Gestures,
     pub(crate) layout_tree: Rc<RefCell<taffy::TaffyTree<LayoutNodeCx>>>,
     pub(crate) box_tree: Rc<RefCell<BoxTree>>,
 
@@ -299,6 +300,7 @@ impl WindowState {
             pending_pointer_capture_target: PointerCaptureMap::new(),
             frame: Duration::ZERO,
             wheel_jumps: false,
+            gestures: Default::default(),
             os_scale,
             user_scale: 1.0,
             root_size: Size::ZERO,
