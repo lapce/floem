@@ -61,10 +61,7 @@ impl ImageLayoutData {
 
                 // If only width is set, compute height from aspect ratio
                 if let Some(w) = known_dimensions.width {
-                    let h = known_dimensions.height.unwrap_or_else(|| {
-                        // Use aspect ratio to compute height
-                        w / natural_aspect
-                    });
+                    let h = known_dimensions.height.unwrap_or(w / natural_aspect);
                     return Size {
                         width: w,
                         height: h,
