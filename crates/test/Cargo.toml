@@ -28,6 +28,11 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["r
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dev-dependencies]
 x11rb = { version = "0.13.2", features = ["xtest"] }
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+
 [[test]]
 name = "window"
 harness = false
