@@ -3054,6 +3054,79 @@ mod tests {
         assert_eq!(harness.counts().paints, 0, "nothing changed in a settle");
     }
 
+    /// Draws its number in a box of a fixed size, and asks for a layout when it is given another
+    /// or, if `in_paint`, each time it paints.
+    struct Number {
+        id: ViewId,
+        number: u32,
+        drawn: Rc<RefCell<Vec<u32>>>,
+        in_paint: bool,
+    }
+
+    impl View for Number {
+        fn id(&self) -> ViewId {
+            self.id
+        }
+
+        fn update(&mut self, _: &mut crate::context::UpdateCx, state: Box<dyn std::any::Any>) {
+            self.number = *state.downcast().unwrap();
+            self.id.request_layout();
+        }
+
+        fn paint(&mut self, _: &mut crate::context::PaintCx) {
+            self.drawn.borrow_mut().push(self.number);
+            if self.in_paint {
+                self.id.request_layout();
+            }
+        }
+    }
+
+    type Drawn = Rc<RefCell<Vec<u32>>>;
+
+    fn draws_a_number(in_paint: bool) -> (HeadlessHarness, ViewId, Drawn) {
+        let root = TestRoot::new();
+        let drawn = Drawn::default();
+        let id = ViewId::new();
+        let view = Number {
+            id,
+            number: 0,
+            drawn: drawn.clone(),
+            in_paint,
+        };
+        let view = view.style(|s: Style| s.size(50.0, 20.0));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.settle().unwrap();
+        harness.advance_clock(Duration::from_secs(1));
+        drawn.borrow_mut().clear();
+        harness.counts();
+        (harness, id, drawn)
+    }
+
+    #[test]
+    fn a_view_that_asks_for_a_layout_is_painted_once_though_no_box_moves() {
+        let (mut harness, id, drawn) = draws_a_number(false);
+        for number in [1, 2] {
+            id.update_state(number);
+            for _ in 0..3 {
+                id.request_layout();
+            }
+            harness.advance_clock(Duration::from_secs(1));
+            assert_eq!(drawn.take(), [number]);
+        }
+        harness.counts();
+        harness.advance_clock(Duration::from_secs(1));
+        assert_eq!(harness.counts().paints, 0, "at rest");
+    }
+
+    #[test]
+    fn a_view_that_asks_for_a_layout_as_it_paints_does_not_paint_for_ever() {
+        let (mut harness, id, drawn) = draws_a_number(true);
+        id.update_state(7_u32);
+        harness.advance_clock(Duration::from_secs(1));
+        assert_eq!(drawn.take(), [7]);
+        assert_eq!(harness.counts().paints, 1);
+    }
+
     #[test]
     fn a_view_that_requests_a_paint_while_painting_settles_and_paints_again_at_the_next_pass() {
         let mut harness = painted_by(|cx| cx.target_id.owning_id().request_paint());
