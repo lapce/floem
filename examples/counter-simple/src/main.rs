@@ -10,7 +10,8 @@ fn counter_view() -> impl IntoView {
     Stack::horizontal()
         .children((
             Button::new()
-                .children("Increment")
+                .children(("Increment", Label::new("+1").style(|s| s.color(css::GRAY))))
+                .style(|s| s.gap(6))
                 .on_click(move |_| counter += 1),
             Label::new(move || format!("Value: {counter}")),
             Button::new()

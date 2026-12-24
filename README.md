@@ -14,8 +14,6 @@ A native Rust UI library with fine-grained reactivity and great ergonomics
 
 _The project is still maturing. We will make occasional breaking changes and add missing features on our way to v1._
 
-An app on Floem 0.2 has some changes to make: [Upgrading to 0.3](docs/upgrading-to-0.3.md) goes through them.
-
 ## Quickstart
 
 ```rust,no_run
@@ -30,7 +28,10 @@ fn counter_view() -> impl IntoView {
 
     Stack::horizontal()
         .children((
-            Button::new().children("Increment").on_click(move |_| counter += 1),
+            Button::new()
+                .children(("Increment", Label::new("+1").style(|s| s.color(css::GRAY))))
+                .style(|s| s.gap(6))
+                .on_click(move |_| counter += 1),
             Label::new(move || format!("Value: {counter}")),
             Button::new().children("Decrement").on_click(move |_| counter -= 1),
         ))
