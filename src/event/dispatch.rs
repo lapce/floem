@@ -616,22 +616,22 @@ pub(crate) struct RouteCx<'r, 'w> {
     given: Given,
 }
 
-/// Which elements an event has been given to.
+/// Which views an event has been given to, to the view itself or to an element of it.
 #[derive(Default)]
 struct Given {
     /// By its route, but for the capture phase.
-    routed: SmallVec<[ElementId; 16]>,
+    routed: SmallVec<[ViewId; 16]>,
     /// By [`EventCx::pass_to`], with what each made of it.
-    passed: SmallVec<[(ElementId, Outcome); 2]>,
+    passed: SmallVec<[(ViewId, Outcome); 2]>,
     /// Those that handle it now, in any phase.
-    handling: SmallVec<[ElementId; 4]>,
+    handling: SmallVec<[ViewId; 4]>,
 }
 
 impl Given {
-    /// What `element` made of the event, if it has it already.
-    fn answer(&self, element: ElementId) -> Option<Outcome> {
-        let passed = self.passed.iter().find(|(id, _)| *id == element);
-        let has_it = || self.routed.contains(&element) || self.handling.contains(&element);
+    /// What `view` made of the event, if it has it already.
+    fn answer(&self, view: ViewId) -> Option<Outcome> {
+        let passed = self.passed.iter().find(|(id, _)| *id == view);
+        let has_it = || self.routed.contains(&view) || self.handling.contains(&view);
         passed
             .map(|(_, outcome)| *outcome)
             .or_else(|| has_it().then_some(Outcome::Continue))
@@ -948,14 +948,14 @@ impl RouteCx<'_, '_> {
 
 impl RouteCx<'_, '_> {
     /// Gives the event to the element of `dispatch_step`, unless a view on its way has passed it
-    /// to that one.
+    /// to the view of that one.
     pub fn dispatch_event_cx(&mut self, dispatch_step: &Dispatch) -> Outcome {
-        let element = dispatch_step.target_element_id;
-        if self.given.passed.iter().any(|(id, _)| *id == element) {
+        let view = dispatch_step.owning_id;
+        if self.given.passed.iter().any(|(id, _)| *id == view) {
             return Outcome::Continue;
         }
         if dispatch_step.phase != Phase::Capture {
-            self.given.routed.push(element);
+            self.given.routed.push(view);
         }
         let mut cx = EventCx {
             window_state: self.gcx.window_state,
@@ -965,7 +965,7 @@ impl RouteCx<'_, '_> {
             triggered_by: self.triggered_by,
             hit_path: self.hit_path.clone(),
             phase: dispatch_step.phase,
-            target: element,
+            target: dispatch_step.target_element_id,
             source: self.source,
             dispatch: self.dispatch.clone(),
             source_id: self.source,
@@ -1064,8 +1064,10 @@ impl<'a> EventCx<'a> {
     /// lets it go on.
     ///
     /// `view` gets it as if it had been for that one: its listeners hear it and it does what it does
-    /// by itself, such as scroll. The views above `view` do not get it. A listener returns the
-    /// answer, so that what `view` has no use for goes on from here:
+    /// by itself, such as scroll. The views above `view` do not get it. What floem makes of an
+    /// event stays with the view it was for: a press and a release passed to a button give it no
+    /// click, no focus and no `:active` style. A listener returns the answer, so that what `view`
+    /// has no use for goes on from here:
     ///
     /// ```
     /// use floem::prelude::*;
@@ -1084,10 +1086,9 @@ impl<'a> EventCx<'a> {
         if !view.is_valid() || view.root() != self.window_state.root_view_id {
             return EventPropagation::Continue;
         }
-        let target = view.element_id();
-        let outcome = self.given.answer(target).unwrap_or_else(|| {
+        let outcome = self.given.answer(view).unwrap_or_else(|| {
             let at = self.given.passed.len();
-            self.given.passed.push((target, Outcome::Continue));
+            self.given.passed.push((view, Outcome::Continue));
             let outcome = EventCx {
                 window_state: self.window_state,
                 event: Event::Extracted,
@@ -1096,7 +1097,7 @@ impl<'a> EventCx<'a> {
                 triggered_by: self.triggered_by,
                 hit_path: self.hit_path.clone(),
                 phase: Phase::Target,
-                target,
+                target: view.element_id(),
                 source: self.source,
                 dispatch: self.dispatch.clone(),
                 source_id: self.source_id,
@@ -1134,7 +1135,7 @@ impl<'a> EventCx<'a> {
         };
         self.world_transform = transform.inverse();
         self.event = self.window_event.clone().transform(self.world_transform);
-        self.given.handling.push(self.target);
+        self.given.handling.push(self.target.owning_id());
         let outcome = self.dispatch_one();
         self.given.handling.pop();
         outcome
