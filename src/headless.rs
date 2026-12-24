@@ -1984,6 +1984,98 @@ mod tests {
         seen.take()
     }
 
+    /// Rows of 20 in a scroll view of 100 by 100, each of which logs when the pointer enters it.
+    fn rows_that_hear_the_pointer() -> (HeadlessHarness, Rc<RefCell<Vec<usize>>>, ViewId) {
+        use crate::event::listener;
+
+        let entered = Rc::new(RefCell::new(Vec::new()));
+        let log = entered.clone();
+        let mut id = None;
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                let rows: Vec<_> = (0..100)
+                    .map(|row| {
+                        let log = log.clone();
+                        Empty::new()
+                            .on_event_cont(listener::PointerEnter, move |_, _| {
+                                log.borrow_mut().push(row)
+                            })
+                            .style(|s| s.size(100.0, 20.0).flex_shrink(0.0))
+                    })
+                    .collect();
+                let rows = Stack::vertical().children(rows);
+                let scroll = crate::views::Scroll::new(rows).style(|s| s.size(100.0, 100.0));
+                id = Some(scroll.id());
+                scroll
+            },
+            (100.0, 100.0),
+        );
+        harness.settle().unwrap();
+        (harness, entered, id.unwrap())
+    }
+
+    fn enter(harness: &mut HeadlessHarness, x: f64, y: f64) {
+        let position = harness.physical(x, y);
+        harness.send(winit::event::WindowEvent::PointerEntered {
+            device_id: None,
+            position,
+            primary: true,
+            kind: winit::event::PointerKind::Mouse,
+        });
+        harness.settle().unwrap();
+    }
+
+    /// Fingers that leave the touchpad after a swipe of 200 ms at 800 pixels a second.
+    fn swipe(harness: &mut HeadlessHarness) {
+        use crate::event::{ScrollDelta, ScrollPhase, ScrollSource};
+
+        harness.with_window(|window| window.makes_momentum = true);
+        let pixels = |y| ScrollDelta::PixelDelta((0.0, y).into());
+        let source = ScrollSource::Touchpad;
+        harness.wheel(50.0, 50.0, pixels(0.0), ScrollPhase::Started, source);
+        for _ in 0..20 {
+            harness.advance_clock(Duration::from_millis(10));
+            harness.wheel(50.0, 50.0, pixels(-8.0), ScrollPhase::Moved, source);
+        }
+        harness.wheel(50.0, 50.0, pixels(0.0), ScrollPhase::Ended, source);
+    }
+
+    #[test]
+    fn what_moves_under_the_last_place_of_a_pointer_that_left_is_not_hovered() {
+        let (mut harness, entered, scroll) = rows_that_hear_the_pointer();
+        swipe(&mut harness);
+        harness.pointer_leave();
+        harness.settle().unwrap();
+        assert!(!entered.borrow().is_empty(), "the pointer was there");
+        entered.borrow_mut().clear();
+        // Momentum goes on, and so does a scroll that an app asks for.
+        let before = scroll.child_translation().y;
+        harness.advance_clock(Duration::from_secs(3));
+        assert!(scroll.child_translation().y > before + 100.0);
+        assert_eq!(*entered.borrow(), [0; 0]);
+        assert!(!harness.is_hovered(scroll));
+
+        enter(&mut harness, 50.0, 50.0);
+        assert_eq!(entered.borrow().len(), 1);
+        assert!(harness.is_hovered(scroll));
+    }
+
+    #[test]
+    fn a_window_under_a_resting_pointer_knows_where_it_is_as_it_enters() {
+        let (mut harness, entered, scroll) = rows_that_hear_the_pointer();
+        enter(&mut harness, 50.0, 70.0);
+        assert_eq!(*entered.borrow(), [3]);
+        // No move of the pointer comes before the wheel.
+        harness.send(winit::event::WindowEvent::MouseWheel {
+            device_id: None,
+            delta: winit::event::MouseScrollDelta::PixelDelta((0.0, -30.0).into()),
+            phase: winit::event::TouchPhase::Moved,
+            source: winit::event::ScrollSource::Finger,
+        });
+        harness.settle().unwrap();
+        assert_eq!(scroll.child_translation().y, 30.0);
+    }
+
     #[test]
     fn a_wheel_of_the_platform_keeps_its_phase_and_source() {
         use crate::event::{PointerWheelEvent, ScrollDelta, ScrollPhase, ScrollSource, listener};

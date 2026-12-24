@@ -24,7 +24,7 @@ use crate::{
     context::MenuCallback,
     event::{
         DragEvent, DragToken, Event, EventPropagation, FileDragEvent, FocusEvent, InteractionEvent,
-        Phase, Phases, PointerCaptureEvent, WindowEvent,
+        Phase, Phases, PointerCaptureEvent, ScrollSource, WindowEvent,
         drag_state::DragEventDispatch,
         listener::{self, EventListenerTrait},
         path::{hit_test, hit_test_unplaced},
@@ -445,6 +445,7 @@ impl<'a> GlobalEventCx<'a> {
                         .and_then(|id| rcx.gcx.window_state.get_pointer_capture_target(id));
                     if let Some(at) = point.zip(pointer) {
                         rcx.gcx.window_state.last_pointer = at;
+                        rcx.gcx.window_state.pointer_is_inside = true;
                     }
 
                     if let Some(capture_target) = capture_target {
@@ -557,6 +558,7 @@ impl<'a> GlobalEventCx<'a> {
             }
 
             if let Event::Pointer(PointerEvent::Leave(_)) = &event {
+                rcx.gcx.window_state.pointer_is_inside = false;
                 rcx.update_hover_from_path(&[]);
             }
         })
@@ -813,7 +815,8 @@ impl RouteCx<'_, '_> {
                 Event::Pointer(PointerEvent::Enter(_) | PointerEvent::Leave(_))
                     | Event::FileDrag(FileDragEvent::Enter(_) | FileDragEvent::Leave(_))
             );
-            if (self.event.is_pointer() || self.event.is_file_drag()) && !is_hover_notification {
+            let is_here = self.event.is_pointer() && self.gcx.window_state.pointer_is_inside;
+            if (is_here || self.event.is_file_drag()) && !is_hover_notification {
                 self.update_hover_from_point(self.event.point().unwrap());
             }
             if self.event.is_pointer_down()
@@ -877,6 +880,8 @@ impl RouteCx<'_, '_> {
         let pointer = self.event.pointer_info();
         if let Some(at) = self.event.point().zip(pointer) {
             self.gcx.window_state.last_pointer = at;
+            // Momentum goes on when the pointer has left.
+            self.gcx.window_state.pointer_is_inside |= !self.event.is_momentum();
         }
         let path = self.gcx.window_state.gestures.path().or_else(|| {
             let captured = pointer
@@ -2818,6 +2823,10 @@ impl KeyEventExt for ui_events::keyboard::KeyboardEvent {
 }
 
 impl Event {
+    fn is_momentum(&self) -> bool {
+        matches!(self, Self::PointerWheel(wheel) if wheel.source == ScrollSource::Momentum)
+    }
+
     fn pointer_info(&self) -> Option<PointerInfo> {
         match self {
             Self::Pointer(event) => Some(event.pointer_info()),
