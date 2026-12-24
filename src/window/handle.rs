@@ -46,7 +46,7 @@ use winit::{
 
 use super::clock::Clock;
 use super::current::set_current_root;
-use super::frame_clock::{FrameClock, Next, follows_redraw, frame_of};
+use super::frame_clock::{FrameClock, Next, frame_of};
 use super::gesture::wants_momentum;
 use super::id::{WindowUpdate, update_window};
 use super::state::{PendingFocus, WindowState};
@@ -391,8 +391,11 @@ impl WindowHandle {
         window_state.app_view_id = Some(app_view_id);
 
         let monitor = window.current_monitor();
-        let frame = frame_of(monitor.as_ref());
-        let frame_clock = FrameClock::new(frame, !headless && follows_redraw(&*window));
+        let frame_clock = if headless {
+            FrameClock::new(frame_of(monitor.as_ref()), false)
+        } else {
+            FrameClock::of(&*window, monitor.as_ref())
+        };
         if !headless {
             id.keep_told_time();
         }
@@ -607,7 +610,7 @@ impl WindowHandle {
     pub(crate) fn os_scale(&mut self, os_scale: f64) {
         self.window_state.os_scale = os_scale;
         self.monitor = self.window.current_monitor();
-        self.frame_clock.set_frame(frame_of(self.monitor.as_ref()));
+        self.frame_clock.read_frame(self.monitor.as_ref());
         let scale = self.window_state.effective_scale();
         self.paint_state.set_scale(scale);
         self.event(Event::Window(WindowEvent::ScaleChanged(scale)));
@@ -1193,7 +1196,10 @@ impl WindowHandle {
             || !self.window_state.scheduled_updates.is_empty()
             || !self.frame_actions.is_empty()
             || self.window_state.gestures.has_momentum();
-        if !waits || !self.can_tick() || !self.frame_clock.ask(now) || self.headless {
+        let shows = self.can_tick();
+        let first = waits && shows && self.frame_clock.ask(now);
+        self.frame_clock.run_display(shows);
+        if !first || self.headless {
             return;
         }
         if self.frame_clock.next() == Some(Next::Redraw) || self.asks_winit_too {
@@ -1205,7 +1211,7 @@ impl WindowHandle {
     pub(crate) fn next_tick(&self) -> Option<Instant> {
         match self.frame_clock.next()? {
             Next::At(at) => self.can_tick().then_some(at),
-            Next::Redraw => None,
+            Next::Display | Next::Redraw => None,
         }
     }
 
@@ -1318,7 +1324,7 @@ impl WindowHandle {
         let monitor = self.window.current_monitor();
         if monitor != self.monitor {
             self.monitor = monitor;
-            self.frame_clock.set_frame(frame_of(self.monitor.as_ref()));
+            self.frame_clock.read_frame(self.monitor.as_ref());
         }
     }
 
@@ -1491,6 +1497,7 @@ impl WindowHandle {
 
     pub(crate) fn set_occluded(&mut self, is_occluded: bool) {
         self.is_occluded = is_occluded;
+        self.frame_clock.run_display(self.can_tick());
     }
 
     /// Processes updates up to a shared budget and returns whether this window is quiescent.
@@ -2137,8 +2144,12 @@ impl WindowHandle {
         }
     }
 
+    /// Has the window system ask for the frame that `request_paint` wants, where the clock does not
+    /// paint it by itself.
     fn schedule_repaint(&self) {
-        self.window.request_redraw();
+        if !self.frame_clock.follows_display() {
+            self.window.request_redraw();
+        }
     }
 
     pub(crate) fn destroy(&mut self) {
@@ -2581,6 +2592,29 @@ mod tests {
         asks_in_a_frame(&mut window, || {});
         window.init_renderer();
         assert!(window.next_tick().is_some());
+    }
+
+    #[test]
+    fn frames_asked_for_before_the_renderer_came_follow_the_display_once_it_has() {
+        let display = super::super::frame_clock::tests::TestDisplay::new();
+        let (mut window, mock) = window_that_loses_its_frames();
+        window.frame_clock = display.clock();
+        let (_gpu, waits_for_gpu) = std::sync::mpsc::channel();
+        let pending = PaintState::new_pending(mock, waits_for_gpu, Size::new(80.0, 60.0), 0.0);
+        let ready = mem::replace(&mut window.paint_state, pending);
+        asks_in_a_frame(&mut window, || {});
+        window.ask_for_frame(Instant::now());
+        assert_eq!(window.next_tick(), None, "there is nothing to paint with");
+        window.paint_state = ready;
+        window.init_renderer();
+        let first = window.next_tick().expect("the first frame is its own");
+        assert!(!display.runs.get());
+        assert!(window.tick_if_due(first));
+        // The frame was lost, so it is asked for again.
+        assert!(display.runs.get());
+        assert_eq!(window.next_tick(), None, "it waits for the display");
+        display.called.set(Some(first + Duration::from_millis(16)));
+        assert!(window.tick_if_due(Instant::now()));
     }
 
     #[test]

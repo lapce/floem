@@ -53,6 +53,9 @@ pub(crate) mod context_menu {
         }
     }
 }
+pub(crate) mod display_calls;
+#[cfg(target_os = "macos")]
+pub(crate) mod display_link;
 pub mod file;
 pub mod menu;
 pub(crate) mod menu_types;
