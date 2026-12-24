@@ -580,7 +580,7 @@ pub(crate) fn color_swatch(value: &Color) -> Option<AnyView> {
             )
             .style(|s| {
                 s.grid()
-                    .grid_template_columns([auto(), fr(1.0_f32)])
+                    .grid_template_columns([auto(), fr(1.0)])
                     .justify_center()
                     .items_center()
                     .row_gap(20)
@@ -743,7 +743,7 @@ pub(crate) fn stroke_swatch(value: &Stroke) -> Option<AnyView> {
 
         Stack::vertical().children(rows).style(|s| {
             s.grid()
-                .grid_template_columns([auto(), fr(1.0_f32)])
+                .grid_template_columns([auto(), fr(1.0)])
                 .justify_center()
                 .items_center()
                 .row_gap(12)
@@ -938,7 +938,7 @@ pub(crate) fn affine_swatch(value: &Affine) -> Option<AnyView> {
             )
             .style(|s| {
                 s.grid()
-                    .grid_template_columns([auto(), fr(1.0_f32)])
+                    .grid_template_columns([auto(), fr(1.0)])
                     .justify_center()
                     .items_center()
                     .row_gap(8)
@@ -1507,7 +1507,7 @@ pub(crate) fn transition_swatch(transition: &Transition) -> AnyView {
 
         Stack::vertical().children(rows).style(|s| {
             s.grid()
-                .grid_template_columns([auto(), fr(1.0_f32)])
+                .grid_template_columns([auto(), fr(1.0)])
                 .justify_center()
                 .items_center()
                 .row_gap(12)

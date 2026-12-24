@@ -252,7 +252,7 @@ impl FrameClock {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     const FRAME: Duration = Duration::from_millis(10);
@@ -265,9 +265,9 @@ mod tests {
 
     /// A display whose calls the test makes.
     #[derive(Clone, Debug, Default)]
-    struct TestDisplay {
-        called: Rc<Cell<Option<Instant>>>,
-        runs: Rc<Cell<bool>>,
+    pub(crate) struct TestDisplay {
+        pub(crate) called: Rc<Cell<Option<Instant>>>,
+        pub(crate) runs: Rc<Cell<bool>>,
         frame: Rc<Cell<Option<Duration>>>,
     }
 
@@ -286,13 +286,13 @@ mod tests {
     }
 
     impl TestDisplay {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let display = Self::default();
             display.frame.set(Some(FRAME));
             display
         }
 
-        fn clock(&self) -> FrameClock {
+        pub(crate) fn clock(&self) -> FrameClock {
             FrameClock::following(Display {
                 calls: Box::new(self.clone()),
                 called: self.called.clone(),
@@ -389,6 +389,17 @@ mod tests {
         assert_eq!(driven.tick(34.0, 35.0, true), 30.0);
         driven.ask(35.0);
         assert_eq!(driven.due(), 40.0);
+    }
+
+    #[test]
+    fn a_tick_that_ends_on_a_point_leaves_it_to_the_next() {
+        for (to, due) in [(10.0, 10.0), (20.0, 20.0), (20.1, 30.0)] {
+            let mut driven = Driven::new(false);
+            driven.ask(0.0);
+            driven.tick(0.0, to, true);
+            driven.ask(to);
+            assert_eq!(driven.due(), due, "it ended at {to}");
+        }
     }
 
     #[test]

@@ -68,6 +68,28 @@ pub const ALL: &[Test] = &[
     .only_in(Backend::Window),
     #[cfg(target_os = "macos")]
     Test::new(
+        "a_loop_of_frames_begun_as_the_view_is_made_runs_in_a_window_nobody_touches",
+        |app| {
+            window(app, || {
+                let view = Empty::new().style(|s| s.size(20.0, 20.0));
+                *FRAMES.lock().unwrap() = Default::default();
+                frame(view.view_id(), Duration::ZERO);
+                view
+            })
+        },
+        |_| {
+            // Asking the app for anything would wake it.
+            let end = Instant::now() + Duration::from_secs(5);
+            while !FRAMES.lock().unwrap().1 {
+                let frames = FRAMES.lock().unwrap().0.len();
+                assert!(Instant::now() < end, "stopped after {frames} frames");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        },
+    )
+    .only_in(Backend::Window),
+    #[cfg(target_os = "macos")]
+    Test::new(
         "a_run_loop_inside_a_handler_only_holds_the_frames_up",
         loops_of_frames,
         a_run_loop_inside_a_handler_only_holds_the_frames_up,
@@ -89,6 +111,19 @@ pub const ALL: &[Test] = &[
     )
     .only_in(Backend::Window)
     .env(x11::ONLY),
+    Test::new(
+        "a_capture_by_the_inspector_does_not_stop_the_frames",
+        loops_behind_the_inspector,
+        a_capture_does_not_stop_the_frames,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Test::new(
+        "a_hundred_turns_of_the_wheel_at_once_paint_an_x11_window_a_few_times",
+        counts_wheel_events,
+        a_hundred_turns_of_the_wheel_paint_a_few_times,
+    )
+    .only_in(Backend::Window)
+    .env(x11::AT_SCALE_1),
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     Test::new(
         "an_x11_window_shows_its_own_content_once_uncovered",
@@ -847,65 +882,70 @@ fn run_loop_for(time: Duration) {
 #[cfg(not(target_os = "macos"))]
 fn run_loop_for(_: Duration) {}
 
+/// Goes on with the loop, with `work` in each frame.
+fn frame(id: ViewId, work: Duration) {
+    Timer::next_frame(move || {
+        let mut frames = FRAMES.lock().unwrap();
+        frames.0.push(id.now());
+        frames.1 = frames.0.len() == FRAMES_IN_A_LOOP;
+        if !frames.1 {
+            let end = Instant::now() + work;
+            while Instant::now() < end {}
+            frame(id, work);
+        }
+    });
+}
+
 /// Buttons that run a loop of frames, each with some work, or change a colour in a transition or
 /// a hundred times in a row, or run a loop of the system.
 fn loops_of_frames(app: Application) -> Application {
-    fn frame(id: ViewId, work: Duration) {
-        Timer::next_frame(move || {
-            let mut frames = FRAMES.lock().unwrap();
-            frames.0.push(id.now());
-            frames.1 = frames.0.len() == FRAMES_IN_A_LOOP;
-            if !frames.1 {
-                let end = Instant::now() + work;
-                while Instant::now() < end {}
-                frame(id, work);
-            }
-        });
-    }
+    window(app, loops)
+}
+
+fn loops() -> impl IntoView {
     fn change(left: u32, blue: RwSignal<bool>) {
         blue.update(|blue| *blue = !*blue);
         if left > 0 {
             Timer::after(Duration::ZERO, move || change(left - 1, blue));
         }
     }
-    window(app, || {
-        let (moves, jumps) = (RwSignal::new(false), RwSignal::new(false));
-        let colour = |blue| if blue { css::BLUE } else { css::RED };
-        let moving = Empty::new().style(move |s| {
-            s.size(20.0, 20.0)
-                .transition(Background, Transition::linear(Duration::from_millis(300)))
-                .background(colour(moves.get()))
-        });
-        let jumping = Empty::new().style(move |s| {
-            let s = s.size(20.0, 20.0);
-            s.background(colour(jumps.get()))
-        });
-        let button = |name: &'static str| {
-            Empty::new()
-                .accessible_role(Role::Button)
-                .accessible_label(name)
-                .style(|s| s.size(20.0, 20.0))
-        };
-        let loops = [
-            ("work 0", 0),
-            ("work 3", 3),
-            ("work 10", 10),
-            ("work 20", 20),
-        ];
-        let loops = loops.map(|(name, work)| {
-            let button = button(name);
-            let id = button.view_id();
-            button.on_click(move |_| {
-                *FRAMES.lock().unwrap() = Default::default();
-                frame(id, Duration::from_millis(work));
-            })
-        });
-        let start = button("move").on_click(move |_| moves.set(true));
-        let burst = button("burst").on_click(move |_| change(100, jumps));
-        let nested = button("nested").on_click(|_| run_loop_for(NESTED));
-        let loops = Stack::new().children(loops);
-        Stack::horizontal().children((moving, jumping, start, burst, nested, loops))
-    })
+    let (moves, jumps) = (RwSignal::new(false), RwSignal::new(false));
+    let colour = |blue| if blue { css::BLUE } else { css::RED };
+    let moving = Empty::new().style(move |s| {
+        s.size(20.0, 20.0)
+            .transition(Background, Transition::linear(Duration::from_millis(300)))
+            .background(colour(moves.get()))
+    });
+    let jumping = Empty::new().style(move |s| {
+        let s = s.size(20.0, 20.0);
+        s.background(colour(jumps.get()))
+    });
+    let button = |name: &'static str| {
+        Empty::new()
+            .accessible_role(Role::Button)
+            .accessible_label(name)
+            .style(|s| s.size(20.0, 20.0))
+    };
+    let loops = [
+        ("work 0", 0),
+        ("work 3", 3),
+        ("work 10", 10),
+        ("work 20", 20),
+    ];
+    let loops = loops.map(|(name, work)| {
+        let button = button(name);
+        let id = button.view_id();
+        button.on_click(move |_| {
+            *FRAMES.lock().unwrap() = Default::default();
+            frame(id, Duration::from_millis(work));
+        })
+    });
+    let start = button("move").on_click(move |_| moves.set(true));
+    let burst = button("burst").on_click(move |_| change(100, jumps));
+    let nested = button("nested").on_click(|_| run_loop_for(NESTED));
+    let inspect = button("inspect").on_click(|_| Window::current().open_inspector());
+    let loops = Stack::new().children(loops);
+    Stack::horizontal().children((moving, jumping, start, burst, nested, inspect, loops))
 }
 
 /// The times between the frames of the loop the button `name` runs, from the shortest.
@@ -1005,6 +1045,58 @@ fn a_transition_and_a_burst_of_changes_paint_once_a_frame(app: &App) {
         let paints = app.counts().paints;
         assert!((2..=most).contains(&paints), "{name}: {paints} of {most}");
     }
+}
+
+/// [`loops_of_frames`] in a window larger than the inspector's: a covered one has no frames.
+fn loops_behind_the_inspector(app: Application) -> Application {
+    let config = WindowConfig::default().size((1400.0, 1000.0)).title(TITLE);
+    app.open_window(|_| loops(), Some(config))
+}
+
+fn a_capture_does_not_stop_the_frames(app: &App) {
+    gaps_of(app, "work 0");
+    app.click(Role::Button, "inspect");
+    app.until("the inspector is open", || app.windows().len() == 2);
+    // The first capture comes with a change of the focus, which can wake the window by itself. A
+    // window waits for the system only after a frame that painted.
+    app.click(Role::Button, "burst");
+    app.let_pass(Duration::from_millis(500));
+    // The views of the capture before read its signals once more.
+    app.expect_diagnostic(DiagnosticKind::DisposedReader);
+    app.other().click(Role::Button, "Recapture");
+    gaps_of(app, "work 0");
+}
+
+/// How many wheel events `counts_wheel_events` had.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+static TURNS: AtomicUsize = AtomicUsize::new(0);
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn counts_wheel_events(app: Application) -> Application {
+    window(app, || {
+        let turns = RwSignal::new(0);
+        Label::new(move || format!("{} turns", turns.get()))
+            .accessible_role(Role::Image)
+            .accessible_label("wheel")
+            .style(|s| s.size(200.0, 100.0))
+            .on_event_stop(listener::PointerWheel, move |_, _| {
+                turns.update(|turns| *turns += 1);
+                TURNS.fetch_add(1, Ordering::Relaxed);
+            })
+    })
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn a_hundred_turns_of_the_wheel_paint_a_few_times(app: &App) {
+    let wheel = x11::Spot::of(TITLE, app.middle_of(Role::Image, "wheel"));
+    app.counts();
+    wheel.turn_wheel(100);
+    app.until("the wheel has turned", || {
+        TURNS.load(Ordering::Relaxed) == 100
+    });
+    app.let_pass(Duration::from_millis(100));
+    let paints = app.counts().paints;
+    assert!((1..=5).contains(&paints), "{paints}");
 }
 
 /// Prevents the first request to close its window.

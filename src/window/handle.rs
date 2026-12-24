@@ -128,6 +128,9 @@ pub(crate) struct WindowHandle {
     pub(crate) headless: bool,
     /// Whether the window was last told to be shown.
     shown: bool,
+    /// Whether the clock has winit ask for a redraw even where a time is what it waits for.
+    /// Windows runs no timer of winit's while the user holds the title bar, only its redraws.
+    asks_winit_too: bool,
     /// Where this turn of the event loop put the window's frame.
     put_at: Option<Point>,
     /// The size the platform last applied at once, until the window is laid out at it.
@@ -427,6 +430,7 @@ impl WindowHandle {
             headless,
             recorded_context_menu: None,
             shown: true,
+            asks_winit_too: cfg!(target_os = "windows"),
             put_at: None,
             size_applied: None,
             closing: false,
@@ -573,6 +577,7 @@ impl WindowHandle {
             self.paint_frame();
         }
         self.window.set_visible(self.shown);
+        self.ask_for_frame(Instant::now());
     }
 
     pub fn event(&mut self, event: Event) {
@@ -786,7 +791,6 @@ impl WindowHandle {
     }
 
     pub(crate) fn position(&mut self, point: Point) {
-        self.follow_monitor();
         self.event(Event::Window(WindowEvent::Moved(point)));
     }
 
@@ -1099,8 +1103,7 @@ impl WindowHandle {
         if !first || self.headless {
             return;
         }
-        // Windows runs no timer of winit's while the user holds the title bar, only its redraw.
-        if self.frame_clock.next() == Some(Next::Redraw) || cfg!(target_os = "windows") {
+        if self.frame_clock.next() == Some(Next::Redraw) || self.asks_winit_too {
             self.window.request_redraw();
         }
     }
@@ -1126,6 +1129,7 @@ impl WindowHandle {
     /// one time.
     fn tick(&mut self, now: Instant) {
         let start = Instant::now();
+        self.follow_monitor();
         let point = self.frame_clock.begin(now);
         let clock = self.id.clock();
         let at = self.id.told_time().map_or(point, |told| told.max(point));
@@ -1178,9 +1182,13 @@ impl WindowHandle {
         }
         if self.frame_clock.next() == Some(Next::Redraw) {
             self.tick(now);
-        } else if self.window_state.request_paint || cfg!(not(target_os = "windows")) {
-            // On Windows it can be the answer to `ask_for_frame`, whose frame has been painted.
+        } else if self.window_state.request_paint || !self.asks_winit_too {
+            // Where winit is asked too it can be the answer to `ask_for_frame`, whose frame has been painted.
             self.paint_frame();
+            self.ask_for_frame(now);
+        }
+        if self.asks_winit_too && self.next_tick().is_some() {
+            self.window.request_redraw();
         }
 
         if self.live_resize_active() {
@@ -1206,8 +1214,9 @@ impl WindowHandle {
         presented
     }
 
-    /// Reads the length of a frame again if the window has come to another monitor.
-    pub(crate) fn follow_monitor(&mut self) {
+    /// Reads the length of a frame again if the window has come to another monitor. Wayland does
+    /// not tell when it does, nor on which one it opens.
+    fn follow_monitor(&mut self) {
         let monitor = self.window.current_monitor();
         if monitor != self.monitor {
             self.monitor = monitor;
@@ -2428,6 +2437,141 @@ mod tests {
         window_handle.destroy();
 
         assert_eq!(closed_count.get(), 1);
+    }
+
+    /// A window that is not headless and paints with a renderer that loses each frame.
+    fn window_that_loses_its_frames() -> (WindowHandle, Arc<super::super::mock::MockWindow>) {
+        let (root, size) = (ViewId::new_root(), Size::new(80.0, 60.0));
+        set_current_root(root);
+        let mock = Arc::new(super::super::mock::MockWindow::with_size(80, 60));
+        let mut window = WindowHandle::new_headless_on(
+            root,
+            || Empty::new().into_any(),
+            mock.clone(),
+            size,
+            1.0,
+            false,
+            HeadlessConfig::default(),
+        );
+        window.process_update();
+        window.paint_state = PaintState::Initialized {
+            renderer: crate::paint::Renderer::Uninitialized { size },
+        };
+        window.headless = false;
+        window.window_state.request_paint = false;
+        (window, mock)
+    }
+
+    fn asks_in_a_frame(window: &mut WindowHandle, action: impl FnOnce() + 'static) {
+        window.frame_actions.push(FrameAction {
+            timer: crate::Timer::after(Duration::ZERO, || {}),
+            action: Box::new(action),
+        });
+    }
+
+    #[test]
+    fn what_was_asked_for_before_the_renderer_came_is_asked_for_when_it_has() {
+        let (mut window, _) = window_that_loses_its_frames();
+        asks_in_a_frame(&mut window, || {});
+        window.init_renderer();
+        assert!(window.next_tick().is_some());
+    }
+
+    #[test]
+    fn frames_asked_for_before_the_renderer_came_follow_the_display_once_it_has() {
+        let display = super::super::frame_clock::tests::TestDisplay::new();
+        let (mut window, mock) = window_that_loses_its_frames();
+        window.frame_clock = display.clock();
+        let (_gpu, waits_for_gpu) = std::sync::mpsc::channel();
+        let pending = PaintState::new_pending(mock, waits_for_gpu, Size::new(80.0, 60.0), 0.0);
+        let ready = mem::replace(&mut window.paint_state, pending);
+        asks_in_a_frame(&mut window, || {});
+        window.ask_for_frame(Instant::now());
+        assert_eq!(window.next_tick(), None, "there is nothing to paint with");
+        window.paint_state = ready;
+        window.init_renderer();
+        let first = window.next_tick().expect("the first frame is its own");
+        assert!(!display.runs.get());
+        assert!(window.tick_if_due(first));
+        // The frame was lost, so it is asked for again.
+        assert!(display.runs.get());
+        assert_eq!(window.next_tick(), None, "it waits for the display");
+        display.called.set(Some(first + Duration::from_millis(16)));
+        assert!(window.tick_if_due(Instant::now()));
+    }
+
+    #[test]
+    fn a_frame_of_the_systems_own_that_is_lost_is_asked_for_again() {
+        let (mut window, _) = window_that_loses_its_frames();
+        window.asks_winit_too = false;
+        window.redraw_requested(Instant::now());
+        assert!(window.window_state.request_paint, "the frame was lost");
+        assert!(window.next_tick().is_some());
+    }
+
+    /// Only winit's redraws come while the user holds a title bar of Windows.
+    #[test]
+    fn redraws_alone_keep_frames_coming_where_winit_is_asked_too() {
+        let (mut window, mock) = window_that_loses_its_frames();
+        window.asks_winit_too = true;
+        let ran = Rc::new(Cell::new(false));
+        let run = ran.clone();
+        let start = Instant::now();
+        asks_in_a_frame(&mut window, || {});
+        window.ask_for_frame(start);
+        assert!(window.tick_if_due(start));
+        window.window_state.request_paint = false;
+        asks_in_a_frame(&mut window, move || run.set(true));
+        window.ask_for_frame(start);
+        let (mut now, mut redraws) = (start, 0);
+        while !ran.get() {
+            assert!(mock.redraws() > redraws, "stopped at {:?}", now - start);
+            redraws = mock.redraws();
+            // What the app does with a redraw.
+            window.tick_if_due(now);
+            window.redraw_requested(now);
+            now += Duration::from_millis(1);
+        }
+        assert!((16..=18).contains(&(now - start).as_millis()));
+    }
+
+    #[test]
+    fn a_window_follows_its_monitor_without_being_told_of_it() {
+        #[derive(Debug)]
+        struct At144;
+        impl winit::monitor::MonitorHandleProvider for At144 {
+            fn id(&self) -> u128 {
+                144
+            }
+            fn native_id(&self) -> u64 {
+                144
+            }
+            fn name(&self) -> Option<std::borrow::Cow<'_, str>> {
+                None
+            }
+            fn position(&self) -> Option<winit::dpi::PhysicalPosition<i32>> {
+                None
+            }
+            fn scale_factor(&self) -> f64 {
+                1.0
+            }
+            fn current_video_mode(&self) -> Option<winit::monitor::VideoMode> {
+                let rate = std::num::NonZeroU32::new(144_000);
+                Some(winit::monitor::VideoMode::new((9, 9).into(), None, rate))
+            }
+            fn video_modes(&self) -> Box<dyn Iterator<Item = winit::monitor::VideoMode>> {
+                Box::new(std::iter::empty())
+            }
+        }
+        let (mut window, mock) = window_that_loses_its_frames();
+        *mock.monitor.lock().unwrap() = Some(winit::monitor::MonitorHandle(Arc::new(At144)));
+        let start = Instant::now();
+        asks_in_a_frame(&mut window, || {});
+        window.ask_for_frame(start);
+        assert!(window.tick_if_due(start));
+        // The frame was lost, so it is asked for again.
+        let gap = window.next_tick().unwrap() - start;
+        assert_eq!(gap.as_nanos(), 1_000_000_000 / 144);
     }
 
     /// In a browser an app that wakes itself before the GPU has arrived never lets it arrive.
