@@ -577,6 +577,34 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_frame_first_asked_for_in_a_layout_comes_as_the_clock_moves() {
+        let width = RwSignal::new(10.0);
+        let laid_out = Rc::new(RefCell::new(None::<Box<dyn Fn()>>));
+        let call = laid_out.clone();
+        let mut harness = HeadlessHarness::open(
+            move |_| {
+                Empty::new()
+                    .style(move |s| s.width(width.get()).height(10.0))
+                    .on_event_cont(crate::event::listener::LayoutChanged, move |_, _| {
+                        if let Some(call) = &*call.borrow() {
+                            call();
+                        }
+                    })
+            },
+            (100.0, 100.0),
+        );
+        harness.settle().unwrap();
+        let (root, seen) = (harness.root_id(), Log::default());
+        let (start, frames) = (root.now(), seen.clone());
+        *laid_out.borrow_mut() = Some(Box::new(move || {
+            Timer::next_frame(log(&frames, root, start, "frame"));
+        }));
+        width.set(20.0);
+        harness.advance_clock(Duration::from_secs(1));
+        assert_eq!(*seen.borrow(), [("frame", 0.0)]);
+    }
+
+    #[test]
     fn all_who_wait_for_a_frame_get_the_same_one_and_who_asks_in_it_the_next() {
         let (mut harness, root, seen) = harness();
         let start = root.now();
