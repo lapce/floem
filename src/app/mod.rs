@@ -373,6 +373,10 @@ impl ApplicationHandler for Application {
         window_id: WindowId,
         event: WindowEvent,
     ) {
+        #[cfg(target_os = "macos")]
+        if Waker::comes_before(&event) && Waker::was_woken() {
+            self.proxy_wake_up(event_loop);
+        }
         self.handle.handle_timer(event_loop);
         self.handle
             .handle_window_event(window_id, event, event_loop);
