@@ -218,6 +218,12 @@ impl HeadlessApp {
     /// Does what was asked before the clock moves, so that it knows the timers and frames.
     fn take_requests(&mut self) {
         self.pump();
+        // What the test changed since waits in the windows, and nothing has told the app of it. Its
+        // layout can ask for the first frame.
+        for window in self.handle.window_handles.values_mut() {
+            window.process_update_no_paint();
+        }
+        self.pump();
         for window in self.handle.window_handles.values_mut() {
             window.ask_for_frame(self.now);
         }
