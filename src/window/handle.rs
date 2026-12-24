@@ -2173,7 +2173,9 @@ impl WindowHandle {
         use raw_window_handle::HasWindowHandle;
         use raw_window_handle::RawWindowHandle;
 
-        if let RawWindowHandle::AppKit(handle) = self.window.window_handle().unwrap().as_raw() {
+        if let Ok(RawWindowHandle::AppKit(handle)) =
+            self.window.window_handle().map(|handle| handle.as_raw())
+        {
             let ns_view = handle.ns_view.as_ptr() as usize;
             let scale = self.window_state.user_scale;
             let height = self.size.get_untracked().height;
@@ -2210,7 +2212,9 @@ impl WindowHandle {
         use raw_window_handle::HasWindowHandle;
         use raw_window_handle::RawWindowHandle;
 
-        if let RawWindowHandle::Win32(handle) = self.window.window_handle().unwrap().as_raw() {
+        if let Ok(RawWindowHandle::Win32(handle)) =
+            self.window.window_handle().map(|handle| handle.as_raw())
+        {
             unsafe {
                 menu.show_context_menu_for_hwnd(
                     isize::from(handle.hwnd),
@@ -2229,7 +2233,9 @@ impl WindowHandle {
     fn init_menu_for_windows(&self, menu: &muda::Menu) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-        if let RawWindowHandle::Win32(handle) = self.window.window_handle().unwrap().as_raw() {
+        if let Ok(RawWindowHandle::Win32(handle)) =
+            self.window.window_handle().map(|handle| handle.as_raw())
+        {
             unsafe {
                 let menu_theme = match (
                     self.window_state.theme_overriden,
@@ -2250,7 +2256,8 @@ impl WindowHandle {
     pub(crate) fn set_menu_theme_for_windows(&self, theme: winit::window::Theme) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-        if let RawWindowHandle::Win32(handle) = self.window.window_handle().unwrap().as_raw()
+        if let Ok(RawWindowHandle::Win32(handle)) =
+            self.window.window_handle().map(|handle| handle.as_raw())
             && let Some(menu) = &self.native_window_menu
         {
             unsafe {

@@ -2628,6 +2628,84 @@ mod tests {
         assert_eq!(shown, [120.0, 120.0]);
     }
 
+    /// A pixel is one of the screen's.
+    #[test]
+    fn a_view_leaves_its_end_when_it_is_sent_a_pixel_of_a_finer_screen_away() {
+        let to = RwSignal::new(None);
+        let root = TestRoot::new();
+        let content = Empty::new().style(|s| s.size(100.0, 300.25).flex_shrink(0.0));
+        let scroll = Scroll::new(content)
+            .style(|s| s.size(100.0, 100.0))
+            .scroll_to(move || to.get());
+        let id = scroll.id();
+        let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+        harness.set_scale(2.0);
+        for (sent, shown) in [(1000.0, 200.25), (200.0, 200.25), (199.5, 199.5)] {
+            to.set(Some(Point::new(0.0, sent)));
+            harness.settle().unwrap();
+            assert_eq!(id.child_translation().y, shown, "sent to {sent}");
+        }
+    }
+
+    /// Fingers move the inner view alone, by less than a pixel too, and the outer one once the
+    /// inner is at its end.
+    #[test]
+    fn fingers_on_a_view_in_another_move_one_of_the_two() {
+        let mut ids = None;
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                let tall = |height: f64| {
+                    Empty::new().style(move |s| s.size(100.0, height).flex_shrink(0.0))
+                };
+                let inner =
+                    Scroll::new(tall(150.0)).style(|s| s.size(100.0, 100.0).flex_shrink(0.0));
+                let inner_id = inner.id();
+                let content = Stack::vertical().children((inner, tall(500.0)));
+                let outer = Scroll::new(content).style(|s| s.size(100.0, 100.0));
+                ids = Some([inner_id, outer.id()]);
+                outer
+            },
+            (100.0, 100.0),
+        );
+        harness.settle().unwrap();
+        let mut swipe = |by: &[f64]| {
+            let source = ScrollSource::Touchpad;
+            let pixels = |y: f64| ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -y));
+            harness.wheel(50.0, 50.0, pixels(0.0), ScrollPhase::Started, source);
+            for by in by {
+                harness.wheel(50.0, 50.0, pixels(*by), ScrollPhase::Moved, source);
+            }
+            harness.wheel(50.0, 50.0, pixels(0.0), ScrollPhase::Ended, source);
+            harness.advance_clock(Duration::from_secs(1));
+            harness.settle().unwrap();
+            ids.unwrap().map(|id| id.child_translation().y)
+        };
+        assert_eq!(swipe(&[20.0]), [20.0, 0.0]);
+        assert_eq!(
+            swipe(&[0.25, 0.25]),
+            [21.0, 0.0],
+            "half a pixel, which rounds up"
+        );
+        assert_eq!(swipe(&[100.0]), [50.0, 0.0], "no further in this swipe");
+        assert_eq!(
+            swipe(&[30.0]),
+            [50.0, 30.0],
+            "at its end it lets the next go on"
+        );
+
+        // Fingers end a glide, and the view that glided keeps them.
+        let places = |harness: &mut HeadlessHarness, time| {
+            harness.advance_clock(time);
+            ids.unwrap().map(|id| id.child_translation().y)
+        };
+        let notch = ScrollDelta::LineDelta(0.0, 1.0);
+        harness.wheel(50.0, 20.0, notch, ScrollPhase::Moved, ScrollSource::Wheel);
+        assert_eq!(places(&mut harness, FRAME), [29.0, 30.0]);
+        let by = ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 5.0));
+        harness.wheel(50.0, 20.0, by, ScrollPhase::Started, ScrollSource::Touchpad);
+        assert_eq!(places(&mut harness, Duration::from_secs(1)), [24.0, 30.0]);
+    }
+
     /// Two views in step whose ends lie at different heights, and not on a pixel.
     #[test]
     fn a_view_at_its_end_stays_there_when_another_sends_it_less_than_a_pixel_off() {

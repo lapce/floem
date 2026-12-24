@@ -524,7 +524,7 @@ mod tests {
     #[test]
     fn the_system_s_momentum_belongs_to_the_swipe_before_it_however_late() {
         let (mut window, inner, outer) = nested(|s| s);
-        window.swipe(&[(0.0, 150.0)]);
+        window.swipe(&[(0.0, 250.0)]);
         window.pass(Duration::from_secs(3));
         for phase in [ScrollPhase::Started, ScrollPhase::Moved, ScrollPhase::Ended] {
             window.event(ScrollSource::Momentum, phase, (0.0, 40.0));
@@ -828,6 +828,19 @@ mod tests {
         view.window.update();
         view.window.turn(30.0);
         assert_eq!(y(view.outer), 30.0);
+    }
+
+    #[test]
+    fn a_wheel_whose_scroll_view_is_hidden_works_on_with_its_next_turn() {
+        let hidden = RwSignal::new(false);
+        let (mut window, inner, outer) =
+            nested(|s| s.style(move |s| s.apply_if(hidden.get(), |s| s.hide())));
+        window.turn(30.0);
+        assert_eq!((y(inner), y(outer)), (30.0, 0.0));
+        hidden.set(true);
+        window.update();
+        window.turn(30.0);
+        assert_eq!(y(outer), 30.0);
     }
 
     #[test]

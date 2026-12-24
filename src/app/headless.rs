@@ -29,7 +29,7 @@ use crate::view::{View, ViewId};
 use crate::window::clock::Clock;
 use crate::window::current::set_current_root;
 use crate::window::handle::{HeadlessConfig, WindowHandle};
-use crate::window::mock::{MockDisplayHandle, MockWindow};
+use crate::window::mock::{MockWindow, NoHandle};
 
 /// A running headless app: floem's own app code, with mock platform windows and no event
 /// loop. Each step runs when the caller asks for it.
@@ -507,7 +507,7 @@ impl ActiveEventLoop for HeadlessEventLoop {
         panic!("a headless app has no display")
     }
     fn rwh_06_handle(&self) -> &dyn raw_window_handle::HasDisplayHandle {
-        &MockDisplayHandle
+        &NoHandle
     }
 }
 
@@ -2720,6 +2720,42 @@ pub(crate) mod tests {
             .expect("the view")
             .layout_rect_in_parent()
             .width()
+    }
+
+    /// Each of these reaches for the platform's window on macOS, and a headless one has none.
+    fn a_window_opens_with(config: WindowConfig) {
+        let app = Application::new_headless(AppConfig::default());
+        let mut app = app
+            .open_window(|_| Empty::new(), Some(config))
+            .run_headless();
+        app.settle().unwrap();
+        assert_eq!(app.windows().len(), 1);
+    }
+
+    #[test]
+    fn a_headless_window_without_a_title_bar_opens() {
+        a_window_opens_with(WindowConfig::default().show_titlebar(false));
+    }
+
+    #[test]
+    fn a_headless_window_that_says_whether_it_moves_opens() {
+        a_window_opens_with(WindowConfig::default().mac_os_config(|mac| mac.movable(true)));
+    }
+
+    #[test]
+    fn a_headless_window_with_its_traffic_lights_moved_opens() {
+        let lights = |mac: crate::window::MacOsWindowConfig| mac.traffic_lights_offset((10.0, 8.0));
+        a_window_opens_with(WindowConfig::default().mac_os_config(lights));
+    }
+
+    #[test]
+    fn a_headless_window_has_no_handle_of_the_platforms() {
+        use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+
+        let window = MockWindow::with_size(10, 10);
+        let window: &dyn winit::window::Window = &window;
+        assert!(window.window_handle().is_err());
+        assert!(window.display_handle().is_err());
     }
 
     #[test]

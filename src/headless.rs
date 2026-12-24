@@ -2061,6 +2061,22 @@ mod tests {
         assert!(harness.is_hovered(scroll));
     }
 
+    /// On a finer screen the swipe is as many of its pixels, and half as far.
+    #[test]
+    fn momentum_brings_rows_under_a_pointer_that_rests_and_they_hear_it() {
+        for (scale, went, rows) in [(1.0, 360.0, 11..=20), (2.0, 180.0, 7..=11)] {
+            let (mut harness, entered, scroll) = rows_that_hear_the_pointer();
+            harness.set_scale(scale);
+            swipe(&mut harness);
+            harness.settle().unwrap();
+            entered.borrow_mut().clear();
+            harness.advance_clock(Duration::from_secs(3));
+            assert_eq!(scroll.child_translation().y, went, "{scale}");
+            assert_eq!(*entered.borrow(), Vec::from_iter(rows), "{scale}");
+            assert!(harness.is_hovered(scroll));
+        }
+    }
+
     #[test]
     fn a_window_under_a_resting_pointer_knows_where_it_is_as_it_enters() {
         let (mut harness, entered, scroll) = rows_that_hear_the_pointer();
