@@ -2959,8 +2959,8 @@ mod tests {
     }
 
     #[test]
-    fn a_file_dropped_goes_outwards_from_the_view_under_it_until_one_stops_it() {
-        use crate::event::{EventCx, FileDragDropEvent, FileDragEvent};
+    fn a_file_dropped_goes_outwards_until_one_stops_it_and_a_file_moved_does_not() {
+        use crate::event::{EventCx, FileDragDropEvent, FileDragEvent, FileDragMoveEvent};
 
         let root = TestRoot::new();
         let log = Log::default();
@@ -2971,25 +2971,39 @@ mod tests {
                 then
             }
         };
-        let inner = Empty::new().style(|s| s.size(50., 50.)).on_event(
-            listener::FileDragDrop,
-            heard("inner", EventPropagation::Continue),
-        );
+        let moved = |name: &str| {
+            let (log, name) = (log.clone(), format!("{name} move"));
+            move |_: &mut EventCx, _: &FileDragMoveEvent| log.borrow_mut().push(name.clone())
+        };
+        let inner = Empty::new()
+            .style(|s| s.size(50., 50.))
+            .on_event(
+                listener::FileDragDrop,
+                heard("inner", EventPropagation::Continue),
+            )
+            .on_event_cont(listener::FileDragMove, moved("inner"));
         let target = Stack::new().children(inner).on_event(
             listener::FileDragDrop,
             heard("target", EventPropagation::Stop),
         );
+        let target = target.on_event_cont(listener::FileDragMove, moved("target"));
         let view = Stack::new().children(target).on_event(
             listener::FileDragDrop,
             heard("around", EventPropagation::Stop),
         );
         let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
         harness.rebuild();
-        harness.dispatch_event(Event::FileDrag(FileDragEvent::Drop(FileDragDropEvent {
-            paths: vec!["a.txt".into()].into(),
-            position: peniko::kurbo::Point::new(10., 10.),
+        let paths: Rc<[std::path::PathBuf]> = vec!["a.txt".into()].into();
+        let position = peniko::kurbo::Point::new(10., 10.);
+        harness.dispatch_event(Event::FileDrag(FileDragEvent::Move(FileDragMoveEvent {
+            paths: paths.clone(),
+            position,
         })));
-        assert_eq!(*log.borrow(), ["inner", "target"]);
+        harness.dispatch_event(Event::FileDrag(FileDragEvent::Drop(FileDragDropEvent {
+            paths,
+            position,
+        })));
+        assert_eq!(*log.borrow(), ["inner move", "inner", "target"]);
     }
 
     fn press_tab(harness: &mut HeadlessHarness) {
