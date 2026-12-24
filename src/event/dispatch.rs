@@ -2814,14 +2814,15 @@ impl RouteCx<'_, '_> {
                     Event::Interaction(InteractionEvent::SecondaryClick),
                 ));
             } else {
-                self.pending_events
-                    .push((route_kind, Event::Interaction(InteractionEvent::Click)));
-                if count > 1 {
+                // The last one pushed is sent first.
+                if count == 2 {
                     self.pending_events.push((
                         route_kind,
                         Event::Interaction(InteractionEvent::DoubleClick),
                     ));
                 }
+                self.pending_events
+                    .push((route_kind, Event::Interaction(InteractionEvent::Click)));
             }
         }
     }

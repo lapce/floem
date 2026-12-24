@@ -331,7 +331,8 @@ mod inner {
 
     event_listener!(
         /// Receives [`Event::Interaction`] `DoubleClick` variant — fired when two rapid pointer
-        /// clicks occur (pointer up count > 1). Dispatched immediately after the second [`Click`].
+        /// clicks occur, and not again for a third. Dispatched immediately after the second
+        /// [`Click`], also when that was stopped.
         ///
         /// # Routing
         /// Dispatched via Capture → Target → Bubble to the common ancestor of the pointer targets.

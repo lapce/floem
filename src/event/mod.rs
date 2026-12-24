@@ -699,7 +699,7 @@ pub enum InteractionEvent {
     /// No preventable default action. This event is itself a default action of
     /// [`Event::Pointer`] and [`Event::Key`] events.
     Click,
-    /// A double click, generated when two rapid pointer clicks occur (pointer up count > 1).
+    /// A double click, generated when two rapid pointer clicks occur, and not again for a third.
     /// Dispatched immediately after the second [`InteractionEvent::Click`].
     ///
     /// No preventable default action.
@@ -1607,7 +1607,7 @@ pub enum Event {
     ///
     /// - `Click`: Generated when pointer down+up occur on the same view within threshold,
     ///   OR when Space/Enter pressed on focused view
-    /// - `DoubleClick`: Generated when two clicks occur rapidly (count > 1)
+    /// - `DoubleClick`: Generated when two clicks occur rapidly. A third in a row makes none
     /// - `SecondaryClick`: Generated from right-click (secondary button)
     ///
     /// # Click Detection
