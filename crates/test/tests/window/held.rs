@@ -25,9 +25,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_ESCAPE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GUI_INMENUMODE, GUI_INMOVESIZE, GUITHREADINFO, GetGUIThreadInfo, GetWindowRect,
-    GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, SC_KEYMENU, SC_MOVE,
-    SC_SIZE, SetCursorPos, WM_CANCELMODE, WM_KEYDOWN, WM_KEYUP, WM_SYSCOMMAND,
+    EnumWindows, GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE,
+    GUITHREADINFO, GetGUIThreadInfo, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    IsWindowVisible, PostMessageW, SC_KEYMENU, SC_MOVE, SC_SIZE, SetCursorPos, WM_CANCELMODE,
+    WM_CONTEXTMENU, WM_KEYDOWN, WM_KEYUP, WM_SYSCOMMAND,
 };
 
 use crate::driver::App;
@@ -229,7 +230,7 @@ impl Loop {
     fn runs(self, window: HWND) -> bool {
         let flag = match self {
             Loop::Move | Loop::Size => GUI_INMOVESIZE,
-            Loop::Menu => GUI_INMENUMODE,
+            Loop::Menu => GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE,
         };
         // SAFETY: the info is a plain struct whose size is set, and lives through the call.
         let info = unsafe {
@@ -254,8 +255,8 @@ impl Loop {
         true
     }
 
-    /// Puts `window` in this loop.
-    fn enter(self, window: HWND) -> Held {
+    /// Puts `window` in this loop, or returns `None` for a menu that does not open here.
+    fn enter(self, window: HWND) -> Option<Held> {
         let mut held = Held {
             window,
             by: self,
@@ -269,18 +270,32 @@ impl Loop {
         // The window's own menu opens at a space.
         let key = if self == Loop::Menu { ' ' as LPARAM } else { 0 };
         post(window, WM_SYSCOMMAND, command as usize, key);
-        if !self.comes_to(window, true) && self == Loop::Move {
-            // Wine ends this loop at once with no button down.
-            press_the_title_bar(window);
-            held.pressed = true;
+        let mut by = "a command";
+        if !self.comes_to(window, true) {
+            match self {
+                // Wine ends this loop at once with no button down.
+                Loop::Move => {
+                    by = "a press";
+                    press_the_title_bar(window);
+                    held.pressed = true;
+                }
+                // Windows opens no menu at a key for a window that is not in front.
+                Loop::Menu => {
+                    by = "a right click";
+                    let (x, y) = on_the_title_bar(window);
+                    let point = (y as u16 as u32) << 16 | x as u16 as u32;
+                    post(window, WM_CONTEXTMENU, window as usize, point as LPARAM);
+                }
+                Loop::Size => {}
+            }
         }
-        assert!(
-            self.comes_to(window, true),
-            "Windows did not begin its loop {self:?} for the window"
-        );
-        let by = if held.pressed { "a press" } else { "a command" };
+        if !self.comes_to(window, true) {
+            assert_eq!(self, Loop::Menu, "Windows did not begin its loop");
+            println!("not measured: the window's menu does not open on this desktop");
+            return None;
+        }
         println!("{self:?} entered by {by}");
-        held
+        Some(held)
     }
 }
 
@@ -331,13 +346,20 @@ fn post(window: HWND, message: u32, w: usize, l: LPARAM) {
     assert_ne!(posted, 0, "a message to the window");
 }
 
-fn press_the_title_bar(window: HWND) {
-    // SAFETY: the first call writes the rect it is given, the second takes numbers.
-    unsafe {
+fn on_the_title_bar(window: HWND) -> (i32, i32) {
+    // SAFETY: the call writes the rect it is given.
+    let rect = unsafe {
         let mut rect = std::mem::zeroed();
         assert_ne!(GetWindowRect(window, &mut rect), 0);
-        SetCursorPos((rect.left + rect.right) / 2, rect.top + 12);
-    }
+        rect
+    };
+    ((rect.left + rect.right) / 2, rect.top + 12)
+}
+
+fn press_the_title_bar(window: HWND) {
+    let (x, y) = on_the_title_bar(window);
+    // SAFETY: it takes numbers.
+    unsafe { SetCursorPos(x, y) };
     mouse(MOUSEEVENTF_LEFTDOWN);
 }
 
@@ -353,7 +375,9 @@ fn mouse(event: MOUSE_EVENT_FLAGS) {
 
 fn goes_on_in(app: &App, held: Loop) {
     let window = start(app);
-    let in_loop = held.enter(window);
+    let Some(in_loop) = held.enter(window) else {
+        return;
+    };
     holds(&format!("{held:?}"));
     assert!(held.runs(window), "it was over before the measurement was");
     in_loop.leave();
