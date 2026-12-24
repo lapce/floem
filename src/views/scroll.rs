@@ -2425,8 +2425,9 @@ mod tests {
             let mut view = Wheeled::new();
             view.harness.set_scale(scale);
             let tenth = Duration::from_secs_f64(length / 1e4);
-            view.harness
-                .with_window(|window| window.frame_clock.set_frame(tenth));
+            view.harness.with_window(|window| {
+                window.frame_clock = crate::window::frame_clock::FrameClock::new(tenth, false)
+            });
             view.turn(way);
             assert!(view.offsets(Duration::ZERO).is_empty(), "the clock stands");
             // It sets out one frame before the first, which comes at the notch's own time.
@@ -2703,8 +2704,9 @@ mod tests {
         for rate in [60.0, 144.0] {
             let mut view = Wheeled::with(|s| s, 20_000.0);
             let frame = Duration::from_secs_f64(1.0 / rate);
-            view.harness
-                .with_window(|window| window.frame_clock.set_frame(frame));
+            view.harness.with_window(|window| {
+                window.frame_clock = crate::window::frame_clock::FrameClock::new(frame, false)
+            });
             view.turn(10_000.0);
             let offsets = view.frames(frame);
             assert_eq!(offsets.len() as f64, (rate * 0.1).ceil());

@@ -54,11 +54,75 @@ pub const ALL: &[Test] = &[
         hears_another_thread,
         a_value_from_another_thread_wakes_an_idle_app,
     ),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "values_sent_during_a_run_loop_inside_a_handler_come_after_it",
+        runs_a_loop_inside_a_handler,
+        values_sent_during_a_run_loop_inside_a_handler_come_after_it,
+    )
+    .only_in(Backend::Window),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "a_value_comes_while_the_queue_is_never_out_of_events",
+        never_out_of_events,
+        a_value_comes_while_the_queue_is_never_out_of_events,
+    )
+    .only_in(Backend::Window),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "a_window_that_opens_does_not_hold_its_app_up",
+        tells_when_its_view_was_made,
+        a_window_that_opens_does_not_hold_its_app_up,
+    )
+    .only_in(Backend::Window),
     Test::new(
         "a_loop_of_frames_that_changes_nothing_runs_at_the_frame_rate",
         loops_of_frames,
         a_loop_of_frames_that_changes_nothing_runs_at_the_frame_rate,
     ),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "a_macos_window_has_the_frames_of_its_display_and_none_at_rest",
+        loops_of_frames,
+        a_macos_window_has_the_frames_of_its_display_and_none_at_rest,
+    )
+    .only_in(Backend::Window),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "the_frames_of_a_macos_window_are_those_of_its_display",
+        loops_of_frames,
+        the_frames_of_a_macos_window_are_those_of_its_display,
+    )
+    .only_in(Backend::Window),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "a_loop_of_frames_begun_as_the_view_is_made_runs_in_a_window_nobody_touches",
+        |app| {
+            window(app, || {
+                let view = Empty::new().style(|s| s.size(20.0, 20.0));
+                *FRAMES.lock().unwrap() = Default::default();
+                frame(view.view_id(), Duration::ZERO);
+                view
+            })
+        },
+        |_| {
+            // Asking the app for anything would wake it.
+            let end = Instant::now() + Duration::from_secs(5);
+            while !FRAMES.lock().unwrap().1 {
+                let frames = FRAMES.lock().unwrap().0.len();
+                assert!(Instant::now() < end, "stopped after {frames} frames");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        },
+    )
+    .only_in(Backend::Window),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "a_run_loop_inside_a_handler_only_holds_the_frames_up",
+        loops_of_frames,
+        a_run_loop_inside_a_handler_only_holds_the_frames_up,
+    )
+    .only_in(Backend::Window),
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     Test::new(
         "the_frames_of_an_x11_window_are_whole_frames_apart_however_long_each_works",
@@ -832,6 +896,20 @@ static FRAMES: Mutex<(Vec<Instant>, bool)> = Mutex::new((Vec::new(), true));
 
 const FRAMES_IN_A_LOOP: usize = 40;
 
+/// How long the button "nested" runs the loop of the system inside its handler.
+const NESTED_FOR: Duration = Duration::from_millis(100);
+
+/// Runs the system's loop inside the caller, as a dialog that blocks does.
+#[cfg(target_os = "macos")]
+fn run_loop_for(time: Duration) {
+    use objc2_foundation::{NSDate, NSRunLoop};
+    let end = NSDate::dateWithTimeIntervalSinceNow(time.as_secs_f64());
+    NSRunLoop::currentRunLoop().runUntilDate(&end);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn run_loop_for(_: Duration) {}
+
 /// Goes on with the loop, with `work` in each frame.
 fn frame(id: ViewId, work: Duration) {
     Timer::next_frame(move || {
@@ -847,7 +925,7 @@ fn frame(id: ViewId, work: Duration) {
 }
 
 /// Buttons that run a loop of frames, each with some work, or change a colour in a transition or
-/// a hundred times in a row.
+/// a hundred times in a row, or run a loop of the system.
 fn loops_of_frames(app: Application) -> Application {
     window(app, loops)
 }
@@ -892,9 +970,15 @@ fn loops() -> impl IntoView {
     });
     let start = button("move").on_click(move |_| moves.set(true));
     let burst = button("burst").on_click(move |_| change(100, jumps));
+    let nested = button("nested").on_click(|_| run_loop_for(NESTED_FOR));
+    #[cfg(target_os = "macos")]
+    let nested = Stack::new().children((
+        nested,
+        button("watch the display").on_click(|_| display::watch()),
+    ));
     let inspect = button("inspect").on_click(|_| Window::current().open_inspector());
     let loops = Stack::new().children(loops);
-    Stack::horizontal().children((moving, jumping, start, burst, inspect, loops))
+    Stack::horizontal().children((moving, jumping, start, burst, nested, inspect, loops))
 }
 
 /// The times between the frames of the loop the button `name` runs, from the shortest.
@@ -913,6 +997,126 @@ fn a_loop_of_frames_that_changes_nothing_runs_at_the_frame_rate(app: &App) {
     let middle = gaps[gaps.len() / 2];
     // The fastest screens show about 500 frames a second, the slowest 24.
     assert!((1.9..45.0).contains(&middle), "{gaps:?}");
+}
+
+/// The times between the frames of the last loop in their order, in ms. Before the first the clock
+/// waits for no frame of the display, so that gap is left out.
+#[cfg(target_os = "macos")]
+fn gaps_in_order() -> Vec<f64> {
+    let frames = &FRAMES.lock().unwrap().0;
+    let gap = |two: &[Instant]| (two[1] - two[0]).as_secs_f64() * 1e3;
+    frames.windows(2).skip(1).map(gap).collect()
+}
+
+#[cfg(target_os = "macos")]
+fn a_macos_window_has_the_frames_of_its_display_and_none_at_rest(app: &App) {
+    let sorted = gaps_of(app, "work 0");
+    let frame = sorted[sorted.len() / 2];
+    for work in [0.0, 3.0, 10.0, 20.0] {
+        let sorted = gaps_of(app, &format!("work {work}"));
+        // Once the app is a whole frame behind, the display calls at that very moment, between two
+        // of its frames, and with the next call it is back at them.
+        let may_be_late = work > frame;
+        let mut since_a_frame = 0.0;
+        for gap in gaps_in_order() {
+            let was_late = since_a_frame > 0.0;
+            since_a_frame += gap;
+            let frames = since_a_frame / frame;
+            if frames > 0.5 && (frames - frames.round()).abs() < 0.02 {
+                since_a_frame = 0.0;
+            } else {
+                let all = gaps_in_order();
+                assert!(may_be_late && !was_late, "{work} of {frame}: {all:?}");
+            }
+        }
+        if work < frame * 0.7 {
+            let middle = sorted[sorted.len() / 2];
+            assert!(
+                (middle - frame).abs() < 0.1,
+                "{work} of {frame}: {sorted:?}"
+            );
+        }
+    }
+    app.let_pass(Duration::from_millis(100));
+    app.counts();
+    app.let_pass(Duration::from_millis(500));
+    assert_eq!(app.counts().paints, 0, "at rest");
+}
+
+/// A clock of its own at the display's rate has frames as far apart, but not at the same times.
+#[cfg(target_os = "macos")]
+fn the_frames_of_a_macos_window_are_those_of_its_display(app: &App) {
+    app.click(Role::Button, "watch the display");
+    let sorted = gaps_of(app, "work 0");
+    let frame = sorted[sorted.len() / 2];
+    let shown = display::SHOWN.lock().unwrap();
+    // The clock waits for no frame of the display before the first.
+    let off: Vec<_> = FRAMES.lock().unwrap().0[1..]
+        .iter()
+        .map(|painted| {
+            let off = |shown: &Instant| {
+                let apart = painted.max(shown).duration_since(*painted.min(shown));
+                apart.as_secs_f64() * 1e3
+            };
+            shown.iter().map(off).fold(f64::INFINITY, f64::min)
+        })
+        .collect();
+    let strays = off.iter().filter(|off| **off > frame * 0.02).count();
+    assert!(strays <= 2, "from a frame of the display, in ms: {off:?}");
+}
+
+/// The frames of the display that shows the window, by a link of the screen's own.
+#[cfg(target_os = "macos")]
+mod display {
+    use std::{cell::RefCell, rc::Rc, sync::Mutex, time::Instant};
+
+    use objc2::{MainThreadMarker, MainThreadOnly};
+    use objc2_app_kit::NSApplication;
+
+    use crate::display_calls::{DisplayCalls, DisplayTicks};
+    use crate::display_link::DisplayLink;
+
+    pub static SHOWN: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+
+    thread_local! {
+        static LINK: RefCell<Option<DisplayLink>> = const { RefCell::new(None) };
+    }
+
+    struct Watch;
+
+    impl DisplayTicks for Watch {
+        fn tick(&self, timestamp: Instant) {
+            SHOWN.lock().unwrap().push(timestamp);
+        }
+    }
+
+    pub fn watch() {
+        let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+        let screen = app.windows().iter().find_map(|window| window.screen());
+        let screen = screen.expect("a window on a screen");
+        let view = objc2_app_kit::NSView::new(app.mtm());
+        let link = DisplayLink::from_link(&view, Rc::new(Watch), |target, selector| unsafe {
+            screen.displayLinkWithTarget_selector(target, selector)
+        });
+        link.start();
+        LINK.set(Some(link));
+    }
+}
+
+/// The app is not called while one of its handlers runs, and its frames go on after that.
+#[cfg(target_os = "macos")]
+fn a_run_loop_inside_a_handler_only_holds_the_frames_up(app: &App) {
+    app.click(Role::Button, "work 3");
+    app.until("the loop is on its way", || {
+        FRAMES.lock().unwrap().0.len() > 3
+    });
+    app.click(Role::Button, "nested");
+    assert!(!FRAMES.lock().unwrap().1, "the loop is over too soon");
+    app.until("the loop ends", || FRAMES.lock().unwrap().1);
+    let gaps = gaps_in_order();
+    let held = NESTED_FOR.as_secs_f64() * 1e3 * 0.8;
+    let late = gaps.iter().filter(|gap| **gap > held).count();
+    assert_eq!(late, 1, "one frame waits for the handler: {gaps:?}");
 }
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -1104,7 +1308,8 @@ fn a_window_closed_in_the_turn_it_opened_leaves_the_others_running(app: &App) {
     app.until("only the first window is open", || app.windows().len() == 1);
     app.counts();
     app.click(Role::Image, "box");
-    assert!(app.counts().paints > 0, "the first window paints");
+    // A settle does not wait for the paint, which comes with the next frame.
+    app.until("the first window paints", || app.counts().paints > 0);
     assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
     app.click(Role::Button, "open");
     let later = app.other();
@@ -1586,6 +1791,169 @@ fn a_value_from_another_thread_wakes_an_idle_app(app: &App) {
     }
     app.let_pass(Duration::ZERO);
     app.tree().get_by_label("a value");
+}
+
+/// The values another thread sent while a handler ran a loop inside it, in the order they came,
+/// and when that handler ended.
+#[cfg(target_os = "macos")]
+static NESTED: Mutex<(Vec<usize>, Option<Instant>)> = Mutex::new((Vec::new(), None));
+
+/// How many values are sent while the handler runs.
+#[cfg(target_os = "macos")]
+const SENT_MEANWHILE: usize = 20;
+
+/// Runs the system's loop inside a timer's action, as a dialog that blocks does, while another
+/// thread sends the app values.
+#[cfg(target_os = "macos")]
+fn runs_a_loop_inside_a_handler(app: Application) -> Application {
+    use objc2_foundation::{NSDate, NSRunLoop};
+
+    fn run() {
+        let value = |value| {
+            Scope::new().create_sender(move |()| {
+                let mut nested = NESTED.lock().unwrap();
+                assert!(nested.1.is_some(), "{value} came into the handler");
+                nested.0.push(value);
+            })
+        };
+        let values: Vec<_> = (0..SENT_MEANWHILE).map(value).collect();
+        // The app has an update to do already, so that nothing after the loop wakes it for one.
+        Timer::after(Duration::from_secs(3600), || {});
+        let sends = std::thread::spawn(move || {
+            for send in values {
+                std::thread::sleep(Duration::from_millis(4));
+                send(());
+            }
+        });
+        while !sends.is_finished() {
+            let end = NSDate::dateWithTimeIntervalSinceNow(0.05);
+            NSRunLoop::currentRunLoop().runUntilDate(&end);
+        }
+        NESTED.lock().unwrap().1 = Some(Instant::now());
+    }
+    window(app, || {
+        // Winit's own timer leaves a wake behind when it is due, so a second one, due at once, runs
+        // the loop.
+        Timer::after(Duration::from_millis(300), || {
+            Timer::after(Duration::ZERO, run);
+        });
+        Empty::new().style(|s| s.size(20.0, 20.0))
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn values_sent_during_a_run_loop_inside_a_handler_come_after_it(_: &App) {
+    // Asking the app anything would wake it.
+    let started = Instant::now();
+    loop {
+        let (heard, ended) = NESTED.lock().unwrap().clone();
+        if heard.len() == SENT_MEANWHILE {
+            assert_eq!(heard, (0..SENT_MEANWHILE).collect::<Vec<_>>());
+            return;
+        }
+        let asleep = ended.map_or(Duration::ZERO, |ended| ended.elapsed());
+        assert!(asleep < Duration::from_secs(1), "it sleeps on: {heard:?}");
+        assert!(started.elapsed() < DEFAULT_SETTLE_BOUND / 2, "no loop ran");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// How long the queue of [`never_out_of_events`] stays full.
+#[cfg(target_os = "macos")]
+const FLOOD: Duration = Duration::from_millis(1500);
+
+/// How many events the view has had, and how many had come when another thread's value did.
+#[cfg(target_os = "macos")]
+static MOVES: Mutex<(usize, Option<usize>)> = Mutex::new((0, None));
+
+/// A view that puts another event into the app's queue for each one it hears, so that the queue
+/// has one for as long as [`FLOOD`]. Another thread sends a value meanwhile.
+#[cfg(target_os = "macos")]
+fn never_out_of_events(app: Application) -> Application {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType};
+    use objc2_foundation::NSPoint;
+
+    fn post_a_move() {
+        let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+        let Some(window) = app.windows().firstObject() else {
+            return;
+        };
+        let x = 50.0 + (MOVES.lock().unwrap().0 % 100) as f64;
+        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType::MouseMoved,
+            NSPoint::new(x, 100.0),
+            NSEventModifierFlags::empty(),
+            0.0,
+            window.windowNumber(),
+            None,
+            0,
+            0,
+            0.0,
+        );
+        app.postEvent_atStart(&event.unwrap(), false);
+    }
+
+    window(app, || {
+        let until = std::cell::Cell::new(None);
+        Timer::after(Duration::from_millis(500), || {
+            let send = Scope::new().create_sender(|()| {
+                let mut moves = MOVES.lock().unwrap();
+                moves.1 = Some(moves.0);
+            });
+            std::thread::spawn(move || {
+                std::thread::sleep(FLOOD / 5);
+                send(());
+            });
+            // Two, so that one waits while the other is handled.
+            post_a_move();
+            post_a_move();
+        });
+        Empty::new()
+            .style(|s| s.size_full())
+            .on_event_cont(listener::PointerMove, move |_, _| {
+                let now = Instant::now();
+                let end = until.get().unwrap_or(now + FLOOD);
+                until.set(Some(end));
+                MOVES.lock().unwrap().0 += 1;
+                if now < end {
+                    post_a_move();
+                }
+            })
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn a_value_comes_while_the_queue_is_never_out_of_events(_: &App) {
+    // Asking the app anything would wake it.
+    std::thread::sleep(Duration::from_millis(700) + FLOOD);
+    let (moves, at) = *MOVES.lock().unwrap();
+    assert!(moves > 100, "the queue ran out: {moves} events");
+    let at = at.expect("the value came");
+    assert!(at < moves / 2, "it came after {at} of {moves} events");
+}
+
+/// When the app made the view of its window.
+#[cfg(target_os = "macos")]
+static VIEW_MADE: Mutex<Option<Instant>> = Mutex::new(None);
+
+#[cfg(target_os = "macos")]
+fn tells_when_its_view_was_made(app: Application) -> Application {
+    window(app, || {
+        *VIEW_MADE.lock().unwrap() = Some(Instant::now());
+        colour_box()
+    })
+}
+
+/// What a window's renderer needs can come while AppKit is inside a call of its own. A paint there
+/// waits a second for the screen, and the app with it.
+#[cfg(target_os = "macos")]
+fn a_window_that_opens_does_not_hold_its_app_up(app: &App) {
+    app.until("the window has painted", || app.counts().paints > 0);
+    app.click(Role::Image, "box");
+    app.until("it paints again", || app.counts().paints > 0);
+    let took = VIEW_MADE.lock().unwrap().unwrap().elapsed();
+    assert!(took < Duration::from_millis(700), "{took:?}");
 }
 
 fn panics_on_a_click(app: Application) -> Application {

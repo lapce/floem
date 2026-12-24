@@ -378,8 +378,8 @@ mod tests {
     use super::dyn_stack;
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::style::{Background, FontSize, NthChild, Style, TextColor};
-    use crate::view::{View, ViewId};
-    use crate::views::{Decorators, Empty};
+    use crate::view::{ParentView, View, ViewId};
+    use crate::views::{Decorators, Empty, Stack};
     use crate::{HasViewId, IntoView, style_class};
 
     style_class!(Item);
@@ -501,6 +501,59 @@ mod tests {
     #[test]
     fn structural_rules_under_an_active_selector_follow_list_changes() {
         run_steps(false, true);
+    }
+
+    /// Replaces a list's row twice before the next update, so that the second row goes before
+    /// its children are attached, and compares the children built with those cleaned up.
+    fn replace_a_row_twice(row: impl Fn(Rc<dyn Fn() -> Empty>) -> Stack + 'static) {
+        let root = TestRoot::new();
+        let items = RwSignal::new(vec![1]);
+        let (built, cleaned) = (Rc::new(RefCell::new(vec![])), Rc::new(RefCell::new(vec![])));
+        let (b, c) = (built.clone(), cleaned.clone());
+        let view = dyn_stack(
+            move || items.get(),
+            |item| *item,
+            move |item| {
+                let (b, c) = (b.clone(), c.clone());
+                row(Rc::new(move || {
+                    let c = c.clone();
+                    let child = Empty::new().on_cleanup(move || c.borrow_mut().push(item));
+                    b.borrow_mut().push((item, child.view_id()));
+                    child
+                }))
+            },
+        )
+        .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        items.set(vec![2]);
+        items.set(vec![3]);
+        harness.rebuild();
+        let (left, there): (Vec<_>, Vec<_>) =
+            built.borrow().iter().partition(|(item, _)| *item != 3);
+        let left_items: Vec<_> = left.iter().map(|(item, _)| *item).collect();
+        assert_eq!(*cleaned.borrow(), left_items);
+        assert!(
+            left.iter().all(|(_, id)| !id.is_valid()),
+            "views stay stored"
+        );
+        assert!(there.len() == 1 && there[0].1.is_valid());
+        let leaving = crate::view::VIEW_STORAGE.with_borrow(|s| s.leaving.len());
+        assert_eq!(leaving, 0, "removed views are still leaving");
+    }
+
+    #[test]
+    fn a_row_replaced_before_its_children_are_attached_is_cleaned_up() {
+        replace_a_row_twice(|child| Stack::new().children(child()));
+        replace_a_row_twice(|child| Stack::new().children(Stack::new().children(child())));
+    }
+
+    #[test]
+    fn a_row_replaced_before_its_reactive_children_are_built_leaves_none() {
+        replace_a_row_twice(|child| Stack::new().children(move || child()));
+        replace_a_row_twice(|child| Stack::new().stateful_children(|| (), move |_| [child()]));
+        replace_a_row_twice(|child| {
+            Stack::new().keyed_children(|| [0], |key| *key, move |_| child())
+        });
     }
 
     /// A view that counts its style passes.

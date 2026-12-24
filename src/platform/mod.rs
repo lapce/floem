@@ -55,6 +55,9 @@ pub(crate) mod context_menu {
 }
 #[cfg(target_os = "windows")]
 pub(crate) mod compositor;
+pub(crate) mod display_calls;
+#[cfg(target_os = "macos")]
+pub(crate) mod display_link;
 pub mod file;
 pub mod menu;
 pub(crate) mod menu_types;

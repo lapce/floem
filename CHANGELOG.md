@@ -121,7 +121,7 @@
 - A virtual stack with a padding shows every item there is room for [#1329](https://github.com/lapce/floem/pull/1329).
 - The wheel works in a window that opened under a resting pointer. It did nothing there until the pointer moved [#1360](https://github.com/lapce/floem/pull/1360).
 - A scroll view in a tab keeps its place when another tab was shown [#722](https://github.com/lapce/floem/pull/722).
-- A removed view's cleanup runs before its signals go [#1225](https://github.com/lapce/floem/pull/1225), also when its window closes [#1213](https://github.com/lapce/floem/pull/1213), and a message still on its way to it does no harm [#1306](https://github.com/lapce/floem/pull/1306).
+- A removed view's cleanup runs before its signals go [#1225](https://github.com/lapce/floem/pull/1225), also when its window closes [#1213](https://github.com/lapce/floem/pull/1213) or when it goes before it was attached [#1370](https://github.com/lapce/floem/pull/1370), and a message still on its way to it does no harm [#1306](https://github.com/lapce/floem/pull/1306).
 - With several windows, what a view asks of its window reaches that window [#1317](https://github.com/lapce/floem/pull/1317). `Window::move_by` and `set_outer_bounds` do what they say [#1315](https://github.com/lapce/floem/pull/1315).
 - A context menu on Linux opens its submenus [#735](https://github.com/lapce/floem/pull/735).
 - A timer that is cancelled does not run, and a debounced action is not lost [#1322](https://github.com/lapce/floem/pull/1322).

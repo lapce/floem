@@ -35,6 +35,8 @@ use crate::view::{paint_bg, paint_border, paint_outline};
 use crate::window::state::WindowState;
 
 std::thread_local! {
+    /// Whether a window of this thread paints its views now.
+    static PAINTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Holds the ID of a View being painted very briefly if it is being rendered as
     /// a moving drag image.  Since that is a relatively unusual thing to need, it
     /// makes more sense to use a thread local for it and avoid cluttering the fields
@@ -42,6 +44,26 @@ std::thread_local! {
     /// This is ephemerally set before paint calls that are painting the view in a
     /// location other than its natural one for purposes of drag and drop.
     pub(crate) static CURRENT_DRAG_PAINTING_ID : std::cell::Cell<Option<ElementId>> = const { std::cell::Cell::new(None) };
+}
+
+/// While it lives the views of this thread are being painted.
+pub(crate) struct Painting(());
+
+impl Painting {
+    pub(crate) fn begin() -> Self {
+        PAINTING.set(true);
+        Self(())
+    }
+
+    pub(crate) fn is_on() -> bool {
+        PAINTING.get()
+    }
+}
+
+impl Drop for Painting {
+    fn drop(&mut self) {
+        PAINTING.set(false);
+    }
 }
 
 /// What every view of a paint pass shares.

@@ -1192,7 +1192,10 @@ impl WindowHandle {
             || !self.window_state.scheduled_updates.is_empty()
             || !self.frame_actions.is_empty()
             || self.window_state.gestures.has_momentum();
-        if !waits || !self.can_tick() || !self.frame_clock.ask(now) || self.headless {
+        let shows = self.can_tick();
+        let first = waits && shows && self.frame_clock.ask(now);
+        self.frame_clock.run_display(shows);
+        if !first || self.headless {
             return;
         }
         if self.frame_clock.next() == Some(Next::Redraw) {
@@ -1204,7 +1207,7 @@ impl WindowHandle {
     pub(crate) fn next_tick(&self) -> Option<Instant> {
         match self.frame_clock.next()? {
             Next::At(at) => self.can_tick().then_some(at),
-            Next::Redraw => None,
+            Next::Display | Next::Redraw => None,
         }
     }
 
@@ -1394,7 +1397,9 @@ impl WindowHandle {
         }
 
         // Paint main tree with overlays using explicit traversal
+        let painting = crate::paint::Painting::begin();
         cx.paint_with_traversal(self.id);
+        drop(painting);
 
         let root_element_id = cx.window_state.root_view_id.element_id();
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::PaintPresent));
@@ -1478,6 +1483,7 @@ impl WindowHandle {
 
     pub(crate) fn set_occluded(&mut self, is_occluded: bool) {
         self.is_occluded = is_occluded;
+        self.frame_clock.run_display(self.can_tick());
     }
 
     /// Processes updates up to a shared budget and returns whether this window is quiescent.
@@ -1732,6 +1738,10 @@ impl WindowHandle {
                         self.window_state.mark_style_dirty_with(id, reason);
                     }
                     UpdateMessage::RequestLayout => {
+                        self.window_state.needs_layout = true;
+                        self.window_state.request_paint = true;
+                    }
+                    UpdateMessage::RequestQuietLayout => {
                         self.window_state.needs_layout = true;
                     }
                     UpdateMessage::MarkViewLayoutDirty(id) => {
@@ -2120,8 +2130,12 @@ impl WindowHandle {
         }
     }
 
+    /// Has the window system ask for the frame that `request_paint` wants, where the clock does not
+    /// paint it by itself.
     fn schedule_repaint(&self) {
-        self.window.request_redraw();
+        if !self.frame_clock.is_called() {
+            self.window.request_redraw();
+        }
     }
 
     pub(crate) fn destroy(&mut self) {
@@ -2564,6 +2578,29 @@ mod tests {
         asks_in_a_frame(&mut window, || {});
         window.init_renderer();
         assert!(window.next_tick().is_some());
+    }
+
+    #[test]
+    fn frames_asked_for_before_the_renderer_came_follow_the_display_once_it_has() {
+        let display = super::super::frame_clock::tests::TestDisplay::new();
+        let (mut window, mock) = window_that_loses_its_frames();
+        window.frame_clock = display.clock();
+        let (_gpu, waits_for_gpu) = std::sync::mpsc::channel();
+        let pending = PaintState::new_pending(mock, waits_for_gpu, Size::new(80.0, 60.0), 0.0);
+        let ready = mem::replace(&mut window.paint_state, pending);
+        asks_in_a_frame(&mut window, || {});
+        window.ask_for_frame(Instant::now());
+        assert_eq!(window.next_tick(), None, "there is nothing to paint with");
+        window.paint_state = ready;
+        window.init_renderer();
+        let first = window.next_tick().expect("the first frame is its own");
+        assert!(!display.runs.get());
+        assert!(window.tick_if_due(first));
+        // The frame was lost, so it is asked for again.
+        assert!(display.runs.get());
+        assert_eq!(window.next_tick(), None, "it waits for the display");
+        display.called.set(Some(first + Duration::from_millis(16)));
+        assert!(window.tick_if_due(Instant::now()));
     }
 
     #[test]
