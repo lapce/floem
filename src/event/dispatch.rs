@@ -878,8 +878,7 @@ impl RouteCx<'_, '_> {
         if let Some(at) = self.event.point().zip(pointer) {
             self.gcx.window_state.last_pointer = at;
         }
-        let root = self.gcx.window_state.root_view_id;
-        let path = self.gcx.window_state.gestures.path(root).or_else(|| {
+        let path = self.gcx.window_state.gestures.path().or_else(|| {
             let captured = pointer
                 .and_then(|pointer| pointer.pointer_id)
                 .and_then(|id| self.gcx.window_state.get_pointer_capture_target(id));
@@ -890,11 +889,8 @@ impl RouteCx<'_, '_> {
             self.gcx.window_state.gestures.set_path(&path);
             Some(path)
         });
-        let Some(path) = path.filter(|path| !path.is_empty()) else {
-            if self.hit_path.is_none() {
-                self.update_hover_from_path(&[]);
-            }
-            return;
+        let Some(path) = path else {
+            return self.update_hover_from_path(&[]);
         };
         let target = path[0];
         self.dispatch = Some(DispatchSequenceIter::new(path).collect());

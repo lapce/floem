@@ -145,10 +145,10 @@ impl Gesture {
             .is_some_and(|view| is_gone(view, root) || view.local_rect().area() <= 0.0)
     }
 
-    /// Whether `event` is another turn of the wheel this is of.
+    /// Whether `event` is another turn of the wheel this is of. The pointer's moves come to
+    /// [`Gestures::pointer_moved`].
     fn goes_on_with(&self, event: &PointerWheelEvent, now: Instant, root: ViewId) -> bool {
         now.saturating_duration_since(self.last) < WHEEL_REST
-            && event.state.logical_point().distance(self.at) < WHEEL_ROOM
             && event.state.modifiers == self.modifiers
             && !self.has_lost_its_scroll(root)
     }
@@ -293,12 +293,10 @@ impl Gestures {
         self.now = None;
     }
 
-    /// The path of the gesture whose event is routed, without the views that are gone. None if it
-    /// has not begun one.
-    pub(crate) fn path(&self, root: ViewId) -> Option<SmallVec<[ElementId; 64]>> {
-        let path = self.current()?.path.as_ref()?;
-        let still_there = |element: &&ElementId| !is_gone(element.owning_id(), root);
-        Some(path.iter().filter(still_there).copied().collect())
+    /// The path of the gesture whose event is routed. None if it has not taken one. An event does
+    /// nothing at a view of it that is gone.
+    pub(crate) fn path(&self) -> Option<SmallVec<[ElementId; 64]>> {
+        Some(self.current()?.path.as_deref()?.into())
     }
 
     /// Whether the event that is routed belongs to a gesture.
@@ -385,14 +383,16 @@ impl Gestures {
     }
 
     /// Whether momentum has nothing more to move, once its last event has been routed: the scroll
-    /// view that has it is at its end, or no view of its path is left.
+    /// view that has it is at its end or gone, or the view it goes to is gone.
     pub(crate) fn momentum_is_spent(&self, root: ViewId) -> bool {
         let (Some(momentum), Some(swipe)) = (&self.momentum, &self.touchpad) else {
             return true;
         };
-        let has_gone = |path: &Path| path.iter().all(|id| is_gone(id.owning_id(), root));
         let is_at_end = swipe.scroll.is_some() && !self.has_moved && momentum.told != Vec2::ZERO;
-        is_at_end || swipe.path.as_ref().is_none_or(has_gone)
+        let target = swipe.path.as_ref().and_then(|path| path.first());
+        is_at_end
+            || swipe.has_lost_its_scroll(root)
+            || target.is_none_or(|target| is_gone(target.owning_id(), root))
     }
 
     /// Ends momentum, and returns the event that says so if one said that it began.
@@ -559,6 +559,38 @@ mod tests {
             let moved = if anew { 30.0 } else { 0.0 };
             assert_eq!((y(inner), y(outer)), (200.0, moved), "{name}");
         }
+    }
+
+    #[test]
+    fn a_wheel_that_keeps_turning_is_one_gesture_however_long() {
+        let (mut window, inner, outer) = nested(|s| s);
+        window.turn(250.0);
+        for _ in 0..5 {
+            window.pass(Duration::from_millis(400));
+            window.turn(30.0);
+        }
+        assert_eq!((y(inner), y(outer)), (200.0, 0.0));
+    }
+
+    #[test]
+    fn moves_after_the_end_of_a_swipe_are_another_though_no_event_says_that_it_began() {
+        let (mut window, inner, outer) = nested(|s| s);
+        window.swipe(&[(0.0, 250.0)]);
+        window.touch(ScrollPhase::Moved, (0.0, 30.0));
+        assert_eq!((y(inner), y(outer)), (200.0, 30.0));
+    }
+
+    /// Fingers that come down on a list which glides stop it. That is no way for it to go yet.
+    #[test]
+    fn a_swipe_that_stops_a_glide_is_given_away_by_its_first_way() {
+        let (mut window, inner, outer) = nested(|s| s);
+        window.harness.scroll_down(50.0, 150.0, 60.0);
+        window.at = (50.0, 20.0);
+        let line = ScrollDelta::LineDelta(0.0, -1.0);
+        let (phase, source) = (ScrollPhase::Moved, ScrollSource::Wheel);
+        window.harness.wheel(50.0, 20.0, line, phase, source);
+        window.swipe(&[(0.0, -30.0)]);
+        assert_eq!((y(inner), y(outer)), (0.0, 30.0));
     }
 
     /// The first event that moves decides, not one that only says that fingers came.
@@ -933,6 +965,8 @@ mod tests {
         }
         window.pass(Duration::from_secs(1));
         assert_eq!((y(id), heard.borrow().len()), (190.0, 3));
+        swipe_at(&mut window, 800.0);
+        assert!(!goes_on(&window));
     }
 
     #[test]
@@ -982,11 +1016,34 @@ mod tests {
         assert!(!goes_on(&window));
         assert_eq!(heard.borrow().last().unwrap().1, ScrollPhase::Ended);
 
-        let (mut window, inner, outer) = nested(|s| s);
+        for lets_out in [true, false] {
+            let (mut window, inner, outer) =
+                nested(|s| s.scroll_style(move |s| s.propagate_pointer_wheel(lets_out)));
+            window.harness.with_window(|w| w.makes_momentum = true);
+            swipe_at(&mut window, 800.0);
+            window.pass(Duration::from_secs(1));
+            assert_eq!((y(inner), y(outer)), (200.0, 0.0), "it is not handed on");
+            assert!(!goes_on(&window));
+        }
+        // One that cannot move at all, but keeps the wheel.
+        let (mut window, inner, _) =
+            nested(|s| s.scroll_style(|s| s.propagate_pointer_wheel(false)));
+        window.harness.scroll_down(50.0, 50.0, 1000.0);
         window.harness.with_window(|w| w.makes_momentum = true);
         swipe_at(&mut window, 800.0);
-        window.pass(Duration::from_secs(1));
-        assert_eq!((y(inner), y(outer)), (200.0, 0.0), "it is not handed on");
+        window.pass(FRAME * 3);
+        assert_eq!((y(inner), goes_on(&window)), (200.0, false));
+
+        let mut view = removable();
+        let harness = &view.window.harness;
+        harness.with_window(|w| w.makes_momentum = true);
+        swipe_at(&mut view.window, 300.0);
+        view.window.pass(FRAME * 3);
+        assert!(goes_on(&view.window));
+        view.inner_shows.set(false);
+        view.window.update();
+        view.window.pass(FRAME);
+        assert_eq!((y(view.outer), goes_on(&view.window)), (0.0, false));
     }
 
     /// A view that takes the wheel by itself, as a terminal does, hears all of it.
@@ -1003,5 +1060,25 @@ mod tests {
         swipe_at(&mut window, 800.0);
         window.pass(Duration::from_secs(3));
         assert!((*went.borrow() - 360.0).abs() < 1e-6, "{}", went.borrow());
+    }
+
+    #[test]
+    fn momentum_ends_with_the_listener_it_went_to() {
+        let mut shows = None;
+        let mut window = Window::open(|| {
+            let is_there = *shows.insert(RwSignal::new(true));
+            Stack::new().children(move || {
+                is_there.track();
+                tall(100.0).on_event_stop(listener::PointerWheel, |_, _| {})
+            })
+        });
+        window.harness.with_window(|w| w.makes_momentum = true);
+        swipe_at(&mut window, 800.0);
+        window.pass(FRAME * 3);
+        assert!(goes_on(&window));
+        shows.unwrap().set(false);
+        window.update();
+        window.pass(FRAME);
+        assert!(!goes_on(&window));
     }
 }
