@@ -806,6 +806,7 @@ Every public name of 0.2 that is not in 0.3, by its module. A name that `floem::
 | 0.2 | 0.3 |
 |---|---|
 | `ComputeLayoutCx`, `LayoutCx` | nothing took their place |
+| `PaintState` | nothing. It was floem's own. |
 | `DragState` | `WindowState::is_dragging` |
 | `EventCallback`, `ResizeCallback`, `MenuCallback` | nothing. No function took one. |
 | `app_state`, `app_state_mut` of `EventCx`, `StyleCx` and `UpdateCx` | the field `window_state` |
@@ -856,6 +857,7 @@ Every public name of 0.2 that is not in 0.3, by its module. A name that `floem::
 | `virtual_list`, `VirtualList`, `VirtualDirection`, `VirtualItemSize` | `VirtualStack` |
 | `ImageStyle`, `ObjectFit`, `ObjectPosition`, `HorizPosition`, `VertPosition` | `Style::object_fit`, `Style::object_position` |
 | `BorderColor`, the prop | `BorderTopColor` and one for each other side |
+| `Diff` | nothing. It was floem's own. |
 | `ToggleButtonBehavior`, `ToggleHandleBehavior`, `ToggleButtonCustomStyle::behavior` | nothing. The handle follows the pointer. |
 | `Direction`, the enum | `floem::taffy::FlexDirection` |
 | `Label::on_text_overflow` | `listener::TextOverflowChanged` |
@@ -1043,6 +1045,7 @@ These still work and will go in a later version. The warning says the same. Func
 | `scroll::Handle` | `ScrollHandleClass` |
 | `scroll::scroll` | `Scroll::new` |
 | `scroll::Track` | `ScrollTrackClass` |
+| `ScrollCustomStyle::vertical_track_inset`, `horizontal_track_inset` | `vertical_bar_inset`, `horizontal_bar_inset` |
 | `ScrollExt::scroll` | `Scroll::new(..)` |
 | `SimpleStyling::set_stretch` | `set_font_width` |
 | `slider::AccentBarClass` | `SliderAccentBarClass` |
@@ -1056,3 +1059,4 @@ These still work and will go in a later version. The warning says the same. Func
 | `WindowConfig::with_mac_os_config` | `mac_os_config` |
 | `WindowConfig::with_transparent` | `transparent` |
 | `WindowConfig::with_web_config` | `web_config` |
+| `WindowState::is_clicking`, which was `AppState`'s | `WindowState::is_active` |
