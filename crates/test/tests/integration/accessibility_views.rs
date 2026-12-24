@@ -1,5 +1,8 @@
 //! What floem's built-in views report in the semantics tree, and the actions they take.
 
+use std::time::Duration;
+
+use floem::event::{ScrollDelta, ScrollPhase, ScrollSource};
 use floem::text::{Attrs, AttrsList};
 use floem::unit::Pct;
 use floem::views::dropdown::Dropdown;
@@ -696,6 +699,23 @@ fn offsets(harness: &HeadlessHarness) -> (Option<f64>, Option<f64>) {
     let tree = harness.accessibility_tree();
     let node = tree.get_by_role(Role::ScrollView);
     (node.data().scroll_x(), node.data().scroll_y())
+}
+
+#[test]
+#[serial]
+fn a_step_in_a_wheels_glide_counts_from_where_the_glide_ends() {
+    let root = TestRoot::new();
+    let mut harness = HeadlessHarness::new_with_size(root, scroll_view(), 400.0, 400.0);
+    let (delta, source) = (ScrollDelta::LineDelta(0.0, -5.0), ScrollSource::Wheel);
+    harness.wheel(50.0, 50.0, delta, ScrollPhase::Moved, source);
+    harness.advance_clock(Duration::from_millis(1));
+    let at = offsets(&harness).1.unwrap();
+    assert!((1.0..199.0).contains(&at), "it is on its way: {at}");
+    act_on_role(&mut harness, Role::ScrollView, Action::ScrollDown, None);
+    assert_eq!(offsets(&harness), (Some(0.0), Some(240.0)));
+    act_on_role(&mut harness, Role::ScrollView, Action::ScrollUp, None);
+    harness.advance_clock(Duration::from_secs(1));
+    assert_eq!(offsets(&harness), (Some(0.0), Some(200.0)));
 }
 
 #[test]

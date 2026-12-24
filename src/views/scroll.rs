@@ -2437,6 +2437,69 @@ mod tests {
         assert_eq!(view.offset(), 42.5 / 85.0 * 9900.0, "the track");
     }
 
+    #[test]
+    fn a_glide_ends_when_half_a_pixel_of_the_screen_is_left() {
+        // 100 ms take 90 % of 100: 0.5 is left after 230.1 ms, 0.25 after 260.2 ms.
+        for (scale, frames) in [(1.0, 14), (2.0, 16)] {
+            let mut view = Wheeled::new();
+            view.harness.set_scale(scale);
+            view.turn(100.0);
+            let offsets = view.offsets(Duration::from_secs(1));
+            assert_eq!(offsets.len(), frames, "at {scale}: {offsets:?}");
+        }
+    }
+
+    #[test]
+    fn the_first_frame_of_a_glide_comes_and_moves_as_soon_as_the_clock_does() {
+        let mut view = Wheeled::new();
+        view.turn(100.0);
+        let first = view.offsets(Duration::from_nanos(1));
+        assert_eq!(first.len(), 1);
+        assert!((first[0] - on_the_way(100.0, 1000.0 / 60.0)).abs() < 1e-3);
+    }
+
+    /// In a glide the content ends where it would if the wheel had jumped.
+    #[test]
+    fn what_asks_for_a_step_or_a_part_in_a_glide_counts_from_its_end() {
+        let root = TestRoot::new();
+        let (by, part) = (RwSignal::new(0.0), RwSignal::new(None));
+        let content = Empty::new().style(|s| s.size(100.0, 10_000.0).flex_shrink(0.0));
+        let scroll = Scroll::new(content)
+            .style(|s| s.size(100.0, 100.0))
+            .scroll_delta(move || peniko::kurbo::Vec2::new(0.0, by.get()))
+            .ensure_visible_when(move || part.get());
+        let id = scroll.id();
+        let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+        let begin = |harness: &mut HeadlessHarness| {
+            harness.scroll_up(50.0, 50.0, 10_000.0);
+            let (delta, source) = (ScrollDelta::LineDelta(0.0, -5.0), ScrollSource::Wheel);
+            harness.wheel(50.0, 50.0, delta, ScrollPhase::Moved, source);
+            harness.advance_clock(FRAME);
+            let at = id.child_translation().y;
+            assert!((1.0..199.0).contains(&at), "it is on its way: {at}");
+        };
+        let ends_at = |harness: &mut HeadlessHarness, end: f64, what: &str| {
+            harness.settle().unwrap();
+            harness.advance_clock(Duration::from_secs(1));
+            assert_eq!(id.child_translation().y, end, "{what}");
+        };
+
+        begin(&mut harness);
+        by.set(30.0);
+        ends_at(&mut harness, 230.0, "scroll_delta");
+
+        begin(&mut harness);
+        part.set(Some(Rect::new(0.0, 210.0, 10.0, 290.0)));
+        ends_at(&mut harness, 200.0, "a part that shows at the end");
+        begin(&mut harness);
+        part.set(Some(Rect::new(0.0, 250.0, 10.0, 320.0)));
+        ends_at(&mut harness, 220.0, "a part that shows in part");
+
+        begin(&mut harness);
+        id.update_state(super::ScrollState::ScrollDelta(peniko::kurbo::Vec2::ZERO));
+        ends_at(&mut harness, 200.0, "no step");
+    }
+
     /// Whether the window asks for another frame.
     fn waits(harness: &HeadlessHarness) -> bool {
         harness.with_window(|window| window.next_tick().is_some())

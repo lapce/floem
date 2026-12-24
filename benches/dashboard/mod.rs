@@ -9,9 +9,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::rc::Rc;
+use std::time::Duration;
 
 use floem::ViewId;
-use floem::event::Event;
+use floem::event::{Event, ScrollDelta, ScrollPhase, ScrollSource};
 use floem::headless::{HeadlessHarness, TestRoot};
 use floem::kurbo::{Point, Rect};
 use floem::peniko::Color;
@@ -24,6 +25,9 @@ use floem::ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, M
 pub const WINDOW: (f64, f64) = (1200.0, 800.0);
 
 const ROW_HEIGHT: f64 = 32.0;
+
+/// A frame of a headless window.
+const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
@@ -429,6 +433,21 @@ impl Dashboard {
     pub fn search_restore(&mut self) {
         self.search.set(String::new());
         self.harness.rebuild();
+    }
+
+    /// Turns the wheel and lets the first frame of its glide pass, so that the next one,
+    /// [`Self::glide_frame`], moves the list about as far as [`Self::scroll`] does.
+    pub fn begin_glide(&mut self) {
+        let at = self.list.visual_rect().center();
+        let lines = ScrollDelta::LineDelta(0.0, -11.0);
+        let (phase, source) = (ScrollPhase::Moved, ScrollSource::Wheel);
+        let y = at.y.min(WINDOW.1 / 2.0);
+        self.harness.wheel(at.x, y, lines, phase, source);
+        self.harness.advance_clock(Duration::from_nanos(1));
+    }
+
+    pub fn glide_frame(&mut self) {
+        self.harness.advance_clock(FRAME);
     }
 
     pub fn scroll(&mut self) {

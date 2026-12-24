@@ -112,6 +112,23 @@ fn scroll_moves_the_list() {
 
 #[test]
 #[serial]
+fn a_frame_of_a_glide_moves_the_list_as_far_as_a_scroll_does() {
+    let moved = |step: fn(&mut Dashboard), begin: fn(&mut Dashboard)| {
+        // The glide needs a list longer than its way.
+        let mut d = Dashboard::new(100);
+        let first = d.row(d.shown_order_ids()[0]).row;
+        begin(&mut d);
+        let before = origin(first).y;
+        step(&mut d);
+        before - origin(first).y
+    };
+    let scrolled = moved(Dashboard::scroll, |_| {});
+    let glided = moved(Dashboard::glide_frame, Dashboard::begin_glide);
+    assert!((glided - scrolled).abs() <= 1.0, "{glided} {scrolled}");
+}
+
+#[test]
+#[serial]
 fn page_switches_show_the_other_page() {
     let mut d = Dashboard::new(ROWS);
     assert_eq!(d.page.get_untracked(), Page::Orders);
