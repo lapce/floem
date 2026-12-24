@@ -512,6 +512,8 @@ mod tests {
     use std::collections::HashMap;
     use std::rc::Rc;
 
+    use raw_window_handle::RawWindowHandle;
+
     use super::*;
     #[allow(deprecated)]
     use crate::action::*;
@@ -525,6 +527,7 @@ mod tests {
     use crate::window::current::tests::{Two, open, with_root};
     use crate::window::current::{outside_windows, set_current_root};
     use crate::window::handle::WindowHandle;
+    use crate::window::mock::WebHandle;
     #[allow(deprecated)]
     use crate::window::{WindowIdExt, close_window, new_window};
 
@@ -709,6 +712,7 @@ mod tests {
         let two = open({
             let mut mock = MockWindow::with_size(300, 200);
             mock.set_scale_factor(2.0);
+            mock.web_handle = Some(WebHandle(7));
             mock
         });
         let [first, second] = [&one, &two].map(|handle| Window::from(handle.window_id()));
@@ -735,10 +739,16 @@ mod tests {
             assert_eq!(window.inner_bounds(), Some(content));
             assert_eq!(window.outer_position(), Some(Point::ZERO));
             assert_eq!(window.inner_position(), Some(content.origin()));
-            assert_eq!(window.with_window_handle(|_| 7), Some(7));
             assert_eq!(window.id(), Some(handle.window_id()));
             assert_eq!(window.root_view(), Some(handle.id));
         }
+        let web = |window: Window| {
+            window.with_window_handle(|handle| match handle.as_raw() {
+                RawWindowHandle::Web(web) => web.id,
+                other => panic!("{other:?}"),
+            })
+        };
+        assert_eq!((web(first), web(second)), (None, Some(7)));
         let redraws = |handle: &WindowHandle| {
             let mock = handle.window.cast_ref::<MockWindow>().unwrap();
             mock.redraws()

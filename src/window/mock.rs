@@ -57,6 +57,9 @@ pub struct MockWindow {
     /// How far the frame reaches past the content.
     #[cfg(test)]
     frame: Mutex<PhysicalInsets<u32>>,
+    /// A handle of the web is a number, so nothing can follow it.
+    #[cfg(test)]
+    pub(crate) web_handle: Option<WebHandle>,
 }
 
 impl MockWindow {
@@ -91,6 +94,8 @@ impl MockWindow {
             monitor: Mutex::new(None),
             #[cfg(test)]
             frame: Default::default(),
+            #[cfg(test)]
+            web_handle: None,
         }
     }
 
@@ -233,6 +238,18 @@ impl HasDisplayHandle for NoHandle {
 impl HasWindowHandle for NoHandle {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
         Err(HandleError::NotSupported)
+    }
+}
+
+#[cfg(test)]
+pub(crate) struct WebHandle(pub(crate) u32);
+
+#[cfg(test)]
+impl HasWindowHandle for WebHandle {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let handle = raw_window_handle::WebWindowHandle::new(self.0);
+        // SAFETY: the handle holds a number and no pointer.
+        Ok(unsafe { WindowHandle::borrow_raw(handle.into()) })
     }
 }
 
@@ -523,6 +540,10 @@ impl Window for MockWindow {
     }
 
     fn rwh_06_window_handle(&self) -> &dyn HasWindowHandle {
+        #[cfg(test)]
+        if let Some(handle) = &self.web_handle {
+            return handle;
+        }
         &NoHandle
     }
 }
