@@ -1984,7 +1984,7 @@ mod tests {
         seen.take()
     }
 
-    /// Rows of 20 in a scroll view of 100 by 100, each of which logs when the pointer enters it.
+    /// Rows of 20 in a scroll view of 100 by 100, with nothing at the window's corner, each of which logs when the pointer enters it.
     fn rows_that_hear_the_pointer() -> (HeadlessHarness, Rc<RefCell<Vec<usize>>>, ViewId) {
         use crate::event::listener;
 
@@ -2004,11 +2004,12 @@ mod tests {
                     })
                     .collect();
                 let rows = Stack::vertical().children(rows);
-                let scroll = crate::views::Scroll::new(rows).style(|s| s.size(100.0, 100.0));
+                let scroll =
+                    crate::views::Scroll::new(rows).style(|s| s.size(100.0, 100.0).margin(10.0));
                 id = Some(scroll.id());
                 scroll
             },
-            (100.0, 100.0),
+            (120.0, 120.0),
         );
         harness.settle().unwrap();
         (harness, entered, id.unwrap())
