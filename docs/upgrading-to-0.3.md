@@ -22,6 +22,8 @@ Features that are gone:
 | `rfd-async-std`, `rfd-tokio` | File dialogs are always there. Take the feature out. |
 | `futures` | Streams and futures are always there. Take the feature out. |
 
+The channels of `crossbeam` need the feature `crossbeam`, which is off by default. 0.2's `create_signal_from_channel` and `update_signal_from_channel` took a receiver of those. `ChannelSignal` always takes one of `std::sync::mpsc`; without the feature `update_signal_from_channel` takes that too.
+
 `serde` is on by default now. With `default-features = false`, name one of `vger`, `vello` and `skia`, or Floem does not compile.
 
 If the app names one of these crates itself, because it hands their types to Floem or gets them from it, it needs the version Floem has. `floem::peniko`, `floem::kurbo` and `floem::taffy` are the same crates and always match. Take `im` out once the app uses `floem::imbl`.
@@ -29,11 +31,13 @@ If the app names one of these crates itself, because it hands their types to Flo
 | Crate | Floem 0.2 | Floem 0.3 |
 |---|---|---|
 | `peniko` | 0.2 | 0.6 |
+| `kurbo` | 0.11 | 0.13 |
 | `taffy` | 0.4 | 0.16 |
 | `wgpu` | 22 | 27 |
 | `im` | 15 | `imbl` 7, as `floem::imbl` |
 | `floem-winit` | 0.29 | `winit` 0.31.0-beta.5 |
 | `lapce-xi-rope` | 0.3 | 0.4 |
+| `strum`, whose traits the editor's commands have | 0.26 | 0.28 |
 | `cosmic-text`, for text layout | 0.12 | `parley` 0.14 |
 
 The examples below start with `use floem::prelude::*`. What they need besides has its own `use`. These are often needed too:
@@ -619,7 +623,7 @@ A signal and an effect belong to the UI thread: they are not `Send`. Send a valu
 | 0.2 | 0.3 |
 |---|---|
 | `create_ext_action(scope, action)` | `scope.create_sender(action)`. The old one still works. |
-| `create_signal_from_channel(receiver)` | `ChannelSignal::new(receiver)` |
+| `create_signal_from_channel(receiver)` | `ChannelSignal::new(receiver)`, for a `crossbeam` receiver with the [feature](#cargotoml) |
 | `create_signal_from_tokio_channel(receiver)` | `ChannelSignal::builder(receiver).tokio_spawn().build()` |
 | `create_signal_from_stream(initial, stream)` | `StreamSignal::with_initial(stream, initial)` |
 | `create_get_update(signal, get, update)` | `DerivedRwSignal::new(signal, get, update)`, with the same closures |
@@ -687,7 +691,8 @@ impl IntoView for Note {
 ### Layout and styles
 
 - **`row_gap` and `column_gap` changed places.** `column_gap` is the space between columns now, and `row_gap` the one between rows, as in CSS. An app that uses either swaps the two. `gap` and `row_col_gap(between_columns, between_rows)` do what they did.
-- A height in percent needs a parent with a height. One that only has `min_height` does not count, and the child is as high as its content. Give the parent a `height`, or the child `flex_grow(1.0)`.
+- A height in percent of a parent that only has `min_height` is the content's height where that parent is in a row that does not stretch it, as with `items_start` or `items_center`. Give the parent a `height`. In a column, and in a row that stretches, it is as before.
+- `z_index` orders a view among its siblings, for events as for painting. It used to lift the view over the whole window, and in painting alone. A view that has to lie over the rest of the window goes into an `Overlay`.
 - An svg takes only its own color. It used to take the text color of the view around it. Set `color` or `svg_color` on the svg.
 - `active` styles hold for as long as the button is held. They used to go when the pointer left the view.
 - `5.minutes()` is 5 minutes. For a whole number it used to be 5 seconds.
@@ -702,6 +707,8 @@ impl IntoView for Note {
 - A `Memo` computes when something reads it. It used to compute at each write.
 - A key that the focused view does not use goes on to the view around it, and so on outwards, as a click does. It used to go straight to the view that the window's function returned. With nothing focused that view hears the keys, as before.
 - A view with `PointerDown` or `KeyDown` disabled still hears a `Click`. Disable `Click` too.
+- A view that listens for `Click` and `DoubleClick` hears both at the second press of a double click, the click first. A `DoubleClick` listener that stopped the event used to keep that click away.
+- The space bar and Enter click the focused view when the key is let go. They used to on the press.
 - When the focused view is hidden or removed, the focus goes to the nearest view around it that can have it. It used to stay on a hidden view, and to go with a removed one.
 - The Tab key passes over the views inside a disabled view.
 - A `popout_menu` opens when the button is let go. It used to open on the press.
@@ -857,7 +864,7 @@ Every public name of 0.2 that is not in 0.3, by its module. A name that `floem::
 | `virtual_list`, `VirtualList`, `VirtualDirection`, `VirtualItemSize` | `VirtualStack` |
 | `ImageStyle`, `ObjectFit`, `ObjectPosition`, `HorizPosition`, `VertPosition` | `Style::object_fit`, `Style::object_position` |
 | `BorderColor`, the prop | `BorderTopColor` and one for each other side |
-| `Diff` | nothing. It was floem's own. |
+| `Diff`, `Movement` | nothing. They were floem's own. |
 | `ToggleButtonBehavior`, `ToggleHandleBehavior`, `ToggleButtonCustomStyle::behavior` | nothing. The handle follows the pointer. |
 | `Direction`, the enum | `floem::taffy::FlexDirection` |
 | `Label::on_text_overflow` | `listener::TextOverflowChanged` |
@@ -897,6 +904,11 @@ Every public name of 0.2 that is not in 0.3, by its module. A name that `floem::
 | 0.2 | 0.3 |
 |---|---|
 | `text::TextLayout`, `HitPoint`, `HitPosition`, `Cursor`, `LayoutLine`, `LayoutGlyph` | `floem::text::TextLayout`, `floem::text::Cursor` |
+| `TextLayout::hit_point`, `hit` | `hit_test`, then `cursor_to_byte_index` for the place in the text. It gives the nearest place for a point outside too: compare the point with `size()`. |
+| `TextLayout::hit_position`, `line_col_position` | `cursor_point`, whose `y` is the baseline, and `line_metrics_at` for the ascent and descent |
+| `TextLayout::layout_runs`, `lines`, `layout_cursor` | `visual_line_count`, `visual_line_metrics`, or `parley_layout` for the glyphs |
+| `TextLayout::lines_range` | `visual_line_text_range`, for a line as it is wrapped |
+| `TextLayout::set_wrap` | `set_text_wrap_mode`, `set_overflow_wrap` |
 | `text::Weight`, `Style`, `Stretch`, `Wrap`, `Family` | `FontWeight`, `FontStyle`, `FontWidth`, `TextWrapMode`, `FamilyOwned` |
 | `text::FONT_SYSTEM`, `fontdb` | `floem::text::FONT_CONTEXT` |
 | `swash`, `SwashScaler`, `SwashCache`, `SwashContent`, `CacheKey`, `SubpixelBin` | inside the renderers |
