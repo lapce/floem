@@ -934,6 +934,10 @@ impl ViewId {
 
     /// How far this view, such as a scroll view, is scrolled. A child shows that much further up
     /// and to the left than layout placed it.
+    ///
+    /// A [`Scroll`](crate::views::Scroll) shows its content on whole pixels of the screen, but for
+    /// the end of the content. [`ScrollChanged`](crate::views::scroll::ScrollChanged) tells the same
+    /// place.
     pub fn child_translation(&self) -> peniko::kurbo::Vec2 {
         self.state().borrow().child_translation
     }
@@ -1013,12 +1017,19 @@ impl ViewId {
         crate::accessibility::mark(*self, SemanticsMark::Rebuild);
     }
 
-    /// Asks for a layout of the window in the next update.
+    /// Asks for a layout of the window in the next update, and for a paint after it. A view asks
+    /// for it when what it shows has changed and may need another size, and needs no
+    /// [`request_paint`](Self::request_paint) beside it. Asked for in a view's `paint` it paints
+    /// again only if the layout moves something.
     ///
     /// Layout keeps the sizes of what has not changed. A view whose content has another size calls
     /// [`mark_view_layout_dirty`](Self::mark_view_layout_dirty) too, or it is not measured again.
     pub fn request_layout(&self) {
-        self.add_update_message(UpdateMessage::RequestLayout);
+        self.add_update_message(match crate::paint::Painting::is_on() {
+            // The window would paint for ever.
+            true => UpdateMessage::RequestQuietLayout,
+            false => UpdateMessage::RequestLayout,
+        });
     }
 
     /// [`mark_view_layout_dirty`](Self::mark_view_layout_dirty) in the next update in place of now,
@@ -1059,7 +1070,8 @@ impl ViewId {
         self.window().id()
     }
 
-    /// Request that this view have it's paint pass run
+    /// Asks for a paint of the window, for a view that looks different at the size it has. One whose
+    /// size may change asks for [`request_layout`](Self::request_layout), which paints too.
     pub fn request_paint(&self) {
         self.add_update_message(UpdateMessage::RequestPaint);
     }

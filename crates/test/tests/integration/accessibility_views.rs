@@ -1,5 +1,8 @@
 //! What floem's built-in views report in the semantics tree, and the actions they take.
 
+use std::time::Duration;
+
+use floem::event::{ScrollDelta, ScrollPhase, ScrollSource};
 use floem::text::{Attrs, AttrsList};
 use floem::unit::Pct;
 use floem::views::dropdown::Dropdown;
@@ -700,6 +703,23 @@ fn offsets(harness: &HeadlessHarness) -> (Option<f64>, Option<f64>) {
 
 #[test]
 #[serial]
+fn a_step_in_a_wheels_glide_counts_from_where_the_glide_ends() {
+    let root = TestRoot::new();
+    let mut harness = HeadlessHarness::new_with_size(root, scroll_view(), 400.0, 400.0);
+    let (delta, source) = (ScrollDelta::LineDelta(0.0, -5.0), ScrollSource::Wheel);
+    harness.wheel(50.0, 50.0, delta, ScrollPhase::Moved, source);
+    harness.advance_clock(Duration::from_millis(1));
+    let at = offsets(&harness).1.unwrap();
+    assert!((1.0..199.0).contains(&at), "it is on its way: {at}");
+    act_on_role(&mut harness, Role::ScrollView, Action::ScrollDown, None);
+    assert_eq!(offsets(&harness), (Some(0.0), Some(240.0)));
+    act_on_role(&mut harness, Role::ScrollView, Action::ScrollUp, None);
+    harness.advance_clock(Duration::from_secs(1));
+    assert_eq!(offsets(&harness), (Some(0.0), Some(200.0)));
+}
+
+#[test]
+#[serial]
 fn a_scroll_reports_its_offset_and_range() {
     let root = TestRoot::new();
     let mut harness = HeadlessHarness::new_with_size(root, scroll_view(), 400.0, 400.0);
@@ -731,21 +751,21 @@ fn scroll_actions_move_by_a_line_or_a_page_and_clamp() {
     let page = Some(ActionData::ScrollUnit(ScrollUnit::Page));
 
     act_on_role(&mut harness, Role::ScrollView, Action::ScrollDown, None);
-    assert_eq!(offsets(&harness), (Some(0.0), Some(20.0)), "a wheel line");
+    assert_eq!(offsets(&harness), (Some(0.0), Some(40.0)), "a wheel line");
     act_on_role(
         &mut harness,
         Role::ScrollView,
         Action::ScrollDown,
         page.clone(),
     );
-    assert_eq!(offsets(&harness), (Some(0.0), Some(120.0)), "a viewport");
+    assert_eq!(offsets(&harness), (Some(0.0), Some(140.0)), "a viewport");
     act_on_role(
         &mut harness,
         Role::ScrollView,
         Action::ScrollRight,
         Some(ActionData::ScrollUnit(ScrollUnit::Item)),
     );
-    assert_eq!(offsets(&harness), (Some(20.0), Some(120.0)));
+    assert_eq!(offsets(&harness), (Some(40.0), Some(140.0)));
     act_on_role(
         &mut harness,
         Role::ScrollView,
@@ -760,7 +780,7 @@ fn scroll_actions_move_by_a_line_or_a_page_and_clamp() {
     );
     assert_eq!(
         offsets(&harness),
-        (Some(200.0), Some(120.0)),
+        (Some(200.0), Some(140.0)),
         "clamped at the right"
     );
     act_on_role(
@@ -781,7 +801,7 @@ fn scroll_actions_move_by_a_line_or_a_page_and_clamp() {
         "clamped at the top"
     );
     act_on_role(&mut harness, Role::ScrollView, Action::ScrollLeft, None);
-    assert_eq!(offsets(&harness), (Some(180.0), Some(0.0)));
+    assert_eq!(offsets(&harness), (Some(160.0), Some(0.0)));
 }
 
 #[test]

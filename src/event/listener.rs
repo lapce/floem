@@ -110,7 +110,7 @@ mod inner {
         keyboard::KeyState,
         pointer::{
             PointerButtonEvent, PointerEvent, PointerGestureEvent, PointerId, PointerInfo,
-            PointerScrollEvent, PointerUpdate,
+            PointerUpdate,
         },
     };
 
@@ -118,7 +118,7 @@ mod inner {
         CustomEventData, DragCancelEvent, DragEndEvent, DragEnterEvent, DragEvent, DragLeaveEvent,
         DragMoveEvent, DragSourceEvent, DragStartEvent, DragTargetEvent, DragToken, Event,
         FileDragEvent, FiredBy, FocusEvent, ImeEvent, InteractionEvent, PointerCaptureEvent,
-        UpdatePhaseEvent, WindowEvent,
+        PointerWheelEvent, UpdatePhaseEvent, WindowEvent,
     };
 
     // EventListener using the same pattern as StyleClass
@@ -331,7 +331,8 @@ mod inner {
 
     event_listener!(
         /// Receives [`Event::Interaction`] `DoubleClick` variant — fired when two rapid pointer
-        /// clicks occur (pointer up count > 1). Dispatched immediately after the second [`Click`].
+        /// clicks occur, and not again for a third. Dispatched immediately after the second
+        /// [`Click`], also when that was stopped.
         ///
         /// # Routing
         /// Dispatched via Capture → Target → Bubble to the common ancestor of the pointer targets.
@@ -445,8 +446,7 @@ mod inner {
 
     event_listener!(
         /// Receives [`DragSourceEvent::End`] — sent to the element being dragged when the pointer
-        /// is released. `other_element` is `Some(target_id)` if released over a drop target,
-        /// or `None` if released without a target under the pointer.
+        /// is released. `other_element` is the view that took the drop, or `None` if nobody did.
         ///
         /// # Routing
         /// Dispatched to **Target phase only** on the dragged element.
@@ -465,10 +465,8 @@ mod inner {
 
     event_listener!(
         /// Receives [`DragSourceEvent::Cancel`] — sent to the element being dragged when the drag
-        /// is cancelled. Cancellation occurs when:
-        /// - The pointer is released but no drop target called `cx.prevent_default()` to accept
-        /// - The pointer leaves the window
-        /// - `PointerCancel` fires (e.g., touch interrupted)
+        /// is cancelled by a `PointerCancel`, as when a touch is interrupted. A release never cancels:
+        /// it sends `DragEnd`, over a drop target or not.
         ///
         /// # Routing
         /// Dispatched to **Target phase only** on the dragged element.
@@ -512,8 +510,7 @@ mod inner {
         /// a dragged element is over it. `other_element` identifies the element being dragged.
         ///
         /// # Routing
-        /// Dispatched via Capture → Target → Bubble on the drop target element (the only drag
-        /// target event that uses standard phases).
+        /// Dispatched via Capture → Target → Bubble on the drop target element.
         ///
         /// # Default Actions
         /// No preventable default action.
@@ -545,19 +542,19 @@ mod inner {
     );
 
     event_listener!(
-        /// Receives [`DragTargetEvent::Drop`] — sent to a drop target when a dragged element is
-        /// released over it. `other_element` identifies the element being dragged.
+        /// Receives [`DragTargetEvent::Drop`] — sent when a dragged element is released over a view.
+        /// `other_element` identifies the element being dragged, which can be the view itself.
         ///
         /// # Routing
-        /// Dispatched to **Target phase only** on the drop target element.
+        /// Dispatched via Capture → Target → Bubble to the view under the pointer: it goes from
+        /// there outwards until a view stops it.
         ///
-        /// The drag source receives [`DragSourceEvent::End`] right after this event, with
-        /// `other_element` set to this target's ID. The source only receives [`DragSourceEvent::Cancel`] if the
-        /// drag was aborted by a `PointerCancel` event (e.g., touch interrupted), not based on
-        /// whether this event is handled.
+        /// A view takes the drop by stopping it or by `cx.prevent_default()`. The drag source
+        /// receives [`DragSourceEvent::End`] right after, whose `other_element` is the first view
+        /// that took it.
         ///
-        /// # Default Actions
-        /// No preventable default action.
+        /// # Default Actions (preventable with `cx.prevent_default()`)
+        /// The dragged view flies back to its place, unless a view took the drop.
         pub DragTargetDrop: DragEndEvent,
         |event| {
             if let Event::Drag(DragEvent::Target(DragTargetEvent::Drop(dde))) = event {
@@ -614,8 +611,7 @@ mod inner {
         /// Bubble. If the pointer is captured by an element, routed directly to that element instead.
         ///
         /// # Default Actions (preventable with `cx.prevent_default()`)
-        /// - Ends any active drag (fires `DragSourceEvent::End` or `DragSourceEvent::Cancel`
-        ///   depending on whether a target accepted).
+        /// - Ends any active drag (fires `DragSourceEvent::End`).
         /// - Releases pointer capture unconditionally.
         /// - On non-macOS platforms: shows context menu on secondary button release.
         pub PointerUp: PointerButtonEvent,
@@ -836,18 +832,27 @@ mod inner {
     );
 
     event_listener!(
-        /// Receives [`Event::Pointer`] `Scroll` variant — fired for scroll wheel or touchpad scroll.
+        /// Receives [`Event::PointerWheel`]: a wheel turns or fingers scroll on a touchpad.
         ///
         /// # Routing
         /// Spatially hit-tested at the pointer location, then dispatched via Capture → Target → Bubble.
         ///
+        /// The events of a gesture take the path the first of them took, whatever comes under the
+        /// pointer meanwhile, and one [`Scroll`](crate::views::Scroll) of it scrolls: the first from
+        /// the inside that can move that way. A gesture is a swipe on a touchpad, with the momentum
+        /// after it, or the turns of a wheel until it rests for half a second, the pointer moves on
+        /// or another modifier is held. A swipe near an axis has a delta along that axis only.
+        ///
+        /// Momentum comes with the source [`Momentum`](crate::event::ScrollSource::Momentum), from
+        /// `Started` to `Ended`: the system's on macOS, floem's own on Wayland. X11, Windows and the
+        /// web do not tell when the fingers leave, and have none of floem's.
+        ///
         /// # Default Actions
-        /// No preventable default action. Use [`PointerScrollEventExt::resolve_to_points`](crate::event::PointerScrollEventExt::resolve_to_points) to
-        /// convert scroll deltas to pixel values accounting for line and page sizes.
-        pub PointerWheel: PointerScrollEvent,
+        /// No preventable default action. [`PointerWheelEvent::scroll_delta`] is how far it scrolls.
+        pub PointerWheel: PointerWheelEvent,
         |event| {
-            if let Event::Pointer(PointerEvent::Scroll(pse)) = event {
-                return Some(pse as &dyn Any);
+            if let Event::PointerWheel(wheel) = event {
+                return Some(wheel as &dyn Any);
             }
             None
         }
@@ -1291,7 +1296,8 @@ mod inner {
         /// Receives [`FileDragEvent::Drop`] — fired when files are dropped onto a view.
         ///
         /// # Routing
-        /// Spatially hit-tested at the drop location. Dispatched to **Target phase only**.
+        /// Spatially hit-tested at the drop location, then dispatched via Capture → Target →
+        /// Bubble: it goes from the view under the pointer outwards until a view stops it.
         ///
         /// # Default Actions
         /// No preventable default action. The application must handle the dropped files. Note:
@@ -1447,7 +1453,8 @@ mod inner {
     // ============================================================================
 
     event_listener!(
-        /// Receives any `Event::Pointer` variant.
+        /// Receives any `Event::Pointer` variant. A wheel is not one of them: it is heard by
+        /// [`PointerWheel`], and goes on where this is disabled.
         pub AnyPointer: PointerEvent,
         |event| {
             if let Event::Pointer(pe) = event {

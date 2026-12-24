@@ -8,8 +8,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use raw_window_handle::{
-    AppKitDisplayHandle, AppKitWindowHandle, DisplayHandle, HandleError, HasDisplayHandle,
-    HasWindowHandle, RawDisplayHandle, RawWindowHandle, WindowHandle,
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
 };
 use winit::cursor::Cursor;
 use winit::dpi::{PhysicalInsets, PhysicalPosition, PhysicalSize, Position, Size};
@@ -58,6 +57,9 @@ pub struct MockWindow {
     /// How far the frame reaches past the content.
     #[cfg(test)]
     frame: Mutex<PhysicalInsets<u32>>,
+    /// A handle of the web is a number, so nothing can follow it.
+    #[cfg(test)]
+    pub(crate) web_handle: Option<WebHandle>,
 }
 
 impl MockWindow {
@@ -92,6 +94,8 @@ impl MockWindow {
             monitor: Mutex::new(None),
             #[cfg(test)]
             frame: Default::default(),
+            #[cfg(test)]
+            web_handle: None,
         }
     }
 
@@ -220,30 +224,32 @@ impl fmt::Debug for MockWindow {
     }
 }
 
-/// Mock display handle for raw-window-handle.
-pub(crate) struct MockDisplayHandle;
+/// A mock window has no window of the platform. What takes a handle believes it: a made-up one is
+/// a pointer that AppKit follows.
+#[derive(Debug)]
+pub(crate) struct NoHandle;
 
-impl HasDisplayHandle for MockDisplayHandle {
+impl HasDisplayHandle for NoHandle {
     fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
-        // Return a no-op display handle
-        // SAFETY: This is a mock that won't be used for real rendering
-        Ok(unsafe {
-            DisplayHandle::borrow_raw(RawDisplayHandle::AppKit(AppKitDisplayHandle::new()))
-        })
+        Err(HandleError::NotSupported)
     }
 }
 
-/// Mock window handle for raw-window-handle.
-struct MockWindowHandle;
-
-impl HasWindowHandle for MockWindowHandle {
+impl HasWindowHandle for NoHandle {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-        // Return a no-op window handle
-        // SAFETY: This is a mock that won't be used for real rendering
-        use std::ptr::NonNull;
-        let ptr = NonNull::new(std::ptr::dangling_mut::<std::ffi::c_void>()).unwrap();
-        let handle = AppKitWindowHandle::new(ptr);
-        Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::AppKit(handle)) })
+        Err(HandleError::NotSupported)
+    }
+}
+
+#[cfg(test)]
+pub(crate) struct WebHandle(pub(crate) u32);
+
+#[cfg(test)]
+impl HasWindowHandle for WebHandle {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let handle = raw_window_handle::WebWindowHandle::new(self.0);
+        // SAFETY: the handle holds a number and no pointer.
+        Ok(unsafe { WindowHandle::borrow_raw(handle.into()) })
     }
 }
 
@@ -530,15 +536,15 @@ impl Window for MockWindow {
     }
 
     fn rwh_06_display_handle(&self) -> &dyn HasDisplayHandle {
-        // Return a static reference to our mock display handle
-        static MOCK_DISPLAY: MockDisplayHandle = MockDisplayHandle;
-        &MOCK_DISPLAY
+        &NoHandle
     }
 
     fn rwh_06_window_handle(&self) -> &dyn HasWindowHandle {
-        // Return a static reference to our mock window handle
-        static MOCK_WINDOW: MockWindowHandle = MockWindowHandle;
-        &MOCK_WINDOW
+        #[cfg(test)]
+        if let Some(handle) = &self.web_handle {
+            return handle;
+        }
+        &NoHandle
     }
 }
 

@@ -192,6 +192,7 @@ windows-sys = { version = "0.61", features = [
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", default-features = false }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFRunLoop"] }
 objc2-foundation = { version = "0.3", default-features = false }
 objc2-app-kit = { version = "0.3", features = [
   "NSApplication",

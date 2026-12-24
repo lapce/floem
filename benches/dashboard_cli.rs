@@ -55,7 +55,7 @@ fn median(mut times: Vec<Duration>) -> Duration {
 }
 
 fn quick(rows: usize, reps: usize) {
-    let dashboard: [Step<Dashboard>; 16] = [
+    let dashboard: [Step<Dashboard>; 17] = [
         ("hover_row", Dashboard::hover_row),
         ("hover_nav", Dashboard::hover_nav),
         ("toggle", Dashboard::toggle),
@@ -66,6 +66,7 @@ fn quick(rows: usize, reps: usize) {
         ("search_hide", Dashboard::search_hide),
         ("search_restore", Dashboard::search_restore),
         ("scroll", Dashboard::scroll),
+        ("glide_frame", Dashboard::glide_frame),
         ("page_overview", Dashboard::page_overview),
         ("page_messages", Dashboard::page_messages),
         ("relayout_noop", Dashboard::relayout_noop),
@@ -79,6 +80,9 @@ fn quick(rows: usize, reps: usize) {
                 let mut d = Dashboard::new(rows);
                 if name == "type" {
                     d.focus_search();
+                }
+                if name == "glide_frame" {
+                    d.begin_glide();
                 }
                 if name == "search_restore" {
                     d.search_hide();

@@ -174,6 +174,10 @@ impl FrameClock {
         }
     }
 
+    pub(crate) fn frame(&self) -> Duration {
+        self.frame
+    }
+
     /// What the tick asked for waits for, if one is.
     pub(crate) fn next(&self) -> Option<Next> {
         self.next
@@ -681,23 +685,37 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_hidden_window_has_its_frame_once_it_shows() {
-        let (mut harness, root, seen) = harness();
-        let start = root.now();
-        let window = crate::Window::current();
-        Timer::next_frame(log(&seen, root, start, "asked before"));
-        window.set_visible(false);
-        harness.settle().unwrap();
-        Timer::next_frame(log(&seen, root, start, "asked while hidden"));
-        harness.advance_clock(Duration::from_secs(1));
-        assert_eq!(*seen.borrow(), []);
-        window.set_visible(true);
-        harness.settle().unwrap();
-        harness.advance_clock(Duration::from_millis(1));
-        assert_eq!(
-            *seen.borrow(),
-            [("asked before", 1000.0), ("asked while hidden", 1000.0)]
-        );
+    fn a_hidden_or_covered_window_has_its_frame_once_it_shows() {
+        type Show = fn(&mut HeadlessHarness, bool);
+        let ways: [(&str, Show); 2] = [
+            ("hidden", |_, shows| {
+                crate::Window::current().set_visible(shows)
+            }),
+            ("covered", |harness, shows| {
+                harness.send(winit::event::WindowEvent::Occluded(!shows));
+            }),
+        ];
+        for (way, show) in ways {
+            let (mut harness, root, seen) = harness();
+            let start = root.now();
+            Timer::next_frame(log(&seen, root, start, "asked before"));
+            show(&mut harness, false);
+            harness.settle().unwrap();
+            Timer::next_frame(log(&seen, root, start, "asked while it does not show"));
+            harness.advance_clock(Duration::from_secs(1));
+            assert_eq!(*seen.borrow(), [], "{way}");
+            show(&mut harness, true);
+            harness.settle().unwrap();
+            harness.advance_clock(Duration::from_millis(1));
+            assert_eq!(
+                *seen.borrow(),
+                [
+                    ("asked before", 1000.0),
+                    ("asked while it does not show", 1000.0)
+                ],
+                "{way}"
+            );
+        }
     }
 
     #[test]
@@ -726,6 +744,8 @@ pub(crate) mod tests {
         let moving = paints(&mut harness, second);
         assert!((6..=8).contains(&moving), "{moving} in 100 ms");
         assert_eq!(paints(&mut harness, second), 0);
+        let next = harness.with_window(|window| window.next_tick());
+        assert_eq!(next, None, "at rest");
     }
 
     #[test]

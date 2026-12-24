@@ -652,13 +652,20 @@ mod tests {
         );
         harness.paint();
         let central = CENTRAL_UPDATE_MESSAGES.with_borrow(|msgs| {
-            msgs.iter()
-                .any(|(_, m)| matches!(m, UpdateMessage::RequestLayout))
+            msgs.iter().any(|(_, m)| {
+                matches!(
+                    m,
+                    UpdateMessage::RequestLayout | UpdateMessage::RequestQuietLayout
+                )
+            })
         });
         let local = UPDATE_MESSAGES.with_borrow(|msgs| {
-            msgs.values()
-                .flatten()
-                .any(|m| matches!(m, UpdateMessage::RequestLayout))
+            msgs.values().flatten().any(|m| {
+                matches!(
+                    m,
+                    UpdateMessage::RequestLayout | UpdateMessage::RequestQuietLayout
+                )
+            })
         });
         assert!(!central && !local, "the paint requested a layout");
     }

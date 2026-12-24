@@ -200,7 +200,10 @@ pub enum UpdateMessage {
     },
     WindowScale(f64),
     RequestPaint,
+    /// Lays the window out, and paints it whether anything moved or not.
     RequestLayout,
+    /// Lays the window out, and paints it if anything moved.
+    RequestQuietLayout,
     /// Request that the box tree be updated from the layout tree (full walk) and committed
     RequestBoxTreeUpdate,
     /// Request that a specific view's box tree node be updated and committed
@@ -311,6 +314,7 @@ impl UpdateMessage {
             | Self::WindowScale(_)
             | Self::RequestPaint
             | Self::RequestLayout
+            | Self::RequestQuietLayout
             | Self::RequestBoxTreeUpdate
             | Self::RequestBoxTreeCommit
             | Self::ToggleWindowMaximized
