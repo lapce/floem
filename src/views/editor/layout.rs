@@ -42,15 +42,15 @@ fn has_visible_content(full_text: &str, range: &Range<usize>) -> bool {
 }
 
 impl TextLayoutLine {
-    /// The number of line breaks in the text layout. Always at least `1`.
-    /// Only counts non-empty visual lines (matching old relevant_layouts behavior).
+    /// How many rows the line takes on screen, wrapped as it is. Always at least `1`.
     pub fn line_count(&self) -> usize {
         self.relevant_layout_count().max(1)
     }
 
-    /// Count of visual lines that contain non-whitespace content.
-    /// Parley's whitespace-only lines are always trailing, so we scan
-    /// backwards to find the last visible line rather than filtering all lines.
+    /// The number of rows up to the last with something other than whitespace on it.
+    ///
+    /// A row of whitespace before that one counts, as it takes its place on screen: the
+    /// indent, where the first word is too long to follow it.
     pub fn relevant_layout_count(&self) -> usize {
         let count = self.text.visual_line_count();
         let full_text = self.text.text();
@@ -64,35 +64,41 @@ impl TextLayoutLine {
             .map_or(0, |last| last + 1)
     }
 
+    /// The text of each row that [`Self::relevant_layout_count`] counts, or where the line
+    /// starts if it has nothing but whitespace.
+    fn rows(&self) -> impl Iterator<Item = Range<usize>> + '_ {
+        let count = self.relevant_layout_count();
+        let blank = (count == 0 && self.text.visual_line_count() > 0)
+            .then(|| {
+                let mut paragraphs = paragraph_ranges(self.text.text());
+                let start = paragraphs.next().map_or(0, |range| range.start);
+                paragraphs.next().is_none().then_some(start..start)
+            })
+            .flatten();
+        let rows = (0..count).map(|row| self.text.visual_line_text_range(row).unwrap_or_default());
+        blank.into_iter().chain(rows)
+    }
+
+    /// Where the text of a row ends for the caret: before the whitespace after its last word,
+    /// or, on a row of whitespace alone, before its line ending.
+    fn row_text_end(&self, row: &Range<usize>) -> usize {
+        let full_text = self.text.text();
+        let text = &full_text[row.start..row.end.min(full_text.len())];
+        let words = text.trim_end_matches([' ', '\t', '\n', '\r']);
+        let shown = if words.is_empty() {
+            text.trim_end_matches(['\n', '\r'])
+        } else {
+            words
+        };
+        row.start + shown.len()
+    }
+
     /// Iterator over the (start, end) columns of the relevant layouts.
     pub fn layout_cols<'a>(
         &'a self,
         text_prov: impl TextLayoutProvider + 'a,
         line: usize,
     ) -> impl Iterator<Item = (usize, usize)> + 'a {
-        let visual_line_count = self.text.visual_line_count();
-        let full_text = self.text.text();
-
-        // Single pass: collect visible ranges and determine prefix.
-        let visual_ranges: Vec<_> = (0..visual_line_count)
-            .filter_map(|i| {
-                let range = self.text.visual_line_text_range(i)?;
-                has_visible_content(full_text, &range).then_some(range)
-            })
-            .collect();
-
-        let prefix = if visual_ranges.is_empty()
-            && paragraph_ranges(full_text).count() == 1
-            && visual_line_count > 0
-        {
-            let s = paragraph_ranges(full_text)
-                .next()
-                .map_or(0, |range| range.start);
-            Some((s, s))
-        } else {
-            None
-        };
-
         let text = text_prov.rope_text();
         let line_offset = text.offset_of_line(line);
         // The next line's start serves as this one's end, since a line ending has no space.
@@ -100,56 +106,23 @@ impl TextLayoutLine {
         let is_space =
             move |offset: usize| offset < next_line && text.text().byte_at(offset) == b' ';
 
-        let iter = visual_ranges.into_iter().map(move |text_range| {
-            let start_idx = text_range.start;
-            let mut end_idx = text_range.end.min(full_text.len());
-
-            // Strip trailing whitespace from byte range (matching old behavior).
-            while end_idx > start_idx {
-                let ch = full_text.as_bytes().get(end_idx - 1).copied().unwrap_or(0);
-                if ch == b' ' || ch == b'\t' || ch == b'\n' || ch == b'\r' {
-                    end_idx -= 1;
-                } else {
-                    break;
-                }
+        self.rows().map(move |row| {
+            let end = self.row_text_end(&row);
+            if !has_visible_content(self.text.text(), &(row.start..end)) {
+                return (row.start, end);
             }
-
-            let start = start_idx;
-            let end = end_idx;
-
             let pre_end = line_offset + text_prov.before_phantom_col(line, end);
             let lone_space = is_space(pre_end) && !is_space(pre_end + 1);
 
-            (start, end + usize::from(lone_space))
-        });
-
-        prefix.into_iter().chain(iter)
+            (row.start, end + usize::from(lone_space))
+        })
     }
 
     /// Iterator over only the start columns of the relevant layouts.
     /// Cheaper than `layout_cols`: it skips the end-column adjustment, which
     /// resolves phantom text and reads two bytes of the rope per row.
     pub fn start_layout_cols(&self) -> impl Iterator<Item = usize> + '_ {
-        let visual_line_count = self.text.visual_line_count();
-        let full_text = self.text.text();
-
-        let mut starts: Vec<usize> = (0..visual_line_count)
-            .filter_map(|i| {
-                let range = self.text.visual_line_text_range(i)?;
-                has_visible_content(full_text, &range).then_some(range.start)
-            })
-            .collect();
-
-        // Fallback for all-whitespace single paragraph.
-        if starts.is_empty() && paragraph_ranges(full_text).count() == 1 && visual_line_count > 0 {
-            starts.push(
-                paragraph_ranges(full_text)
-                    .next()
-                    .map_or(0, |range| range.start),
-            );
-        }
-
-        starts.into_iter()
+        self.rows().map(|row| row.start)
     }
 
     /// Get the baseline y position of the given visual line index
@@ -170,15 +143,9 @@ impl TextLayoutLine {
             .text
             .cursor_point(text_range.start, Affinity::Upstream)
             .x;
-        // For end, find last non-whitespace char
-        let mut end_byte = text_range.end;
-        while end_byte > text_range.start {
-            let ch = full_text.as_bytes().get(end_byte - 1).copied().unwrap_or(0);
-            if ch == b' ' || ch == b'\t' || ch == b'\n' || ch == b'\r' {
-                end_byte -= 1;
-            } else {
-                break;
-            }
+        let end_byte = self.row_text_end(&text_range);
+        if end_byte == text_range.start {
+            return Some((0.0, 0.0));
         }
         let end_x = self.text.cursor_point(end_byte, Affinity::Upstream).x;
 

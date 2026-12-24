@@ -3419,8 +3419,8 @@ mod tests {
         );
     }
 
-    /// The columns of the rows of `layout`, line `line` of `text_prov`, as `layout_cols` worked
-    /// them out when it copied the rest of the line for each row.
+    /// The columns of the rows of `layout`, line `line` of `text_prov`, worked out by copying the
+    /// rest of the line for each row.
     fn layout_cols_by_copying(
         layout: &TextLayoutLine,
         text_prov: &impl TextLayoutProvider,
@@ -3428,10 +3428,10 @@ mod tests {
     ) -> Vec<(usize, usize)> {
         let full_text = layout.text.text();
         let blank = |text: &str| text.bytes().all(|byte| byte.is_ascii_whitespace());
-        let rows: Vec<_> = (0..layout.text.visual_line_count())
+        let mut rows: Vec<_> = (0..layout.text.visual_line_count())
             .filter_map(|row| layout.text.visual_line_text_range(row))
-            .filter(|row| !blank(&full_text[row.clone()]))
             .collect();
+        while rows.pop_if(|row| blank(&full_text[row.clone()])).is_some() {}
         if rows.is_empty() {
             return vec![(0, 0)];
         }
@@ -3440,6 +3440,10 @@ mod tests {
         let line_end = line_start + text.line_end_col(line, true);
         rows.into_iter()
             .map(|row| {
+                if blank(&full_text[row.clone()]) {
+                    let shown = full_text[row.clone()].trim_end_matches(['\n', '\r']);
+                    return (row.start, row.start + shown.len());
+                }
                 let shown = full_text[row.clone()].trim_end_matches([' ', '\t', '\n', '\r']);
                 let end = row.start + shown.len();
                 let in_text = line_start + text_prov.before_phantom_col(line, end);
@@ -3453,7 +3457,7 @@ mod tests {
     }
 
     #[test]
-    fn each_row_has_the_columns_it_had_when_the_line_was_copied_for_it() {
+    fn each_row_has_the_columns_that_copying_the_line_gives() {
         const PIECES: [&str; 12] = [
             "a", "word", " ", " ", " ", "  ", "   ", "\t", "ＡＢ", "e\u{301}", "🙂", "é",
         ];
@@ -3465,7 +3469,7 @@ mod tests {
                 .wrapping_add(1442695040888963407);
             (state >> 33) as usize % n
         };
-        let (mut wrapped, mut lone_spaces) = (0, 0);
+        let (mut wrapped, mut lone_spaces, mut blank_rows) = (0, 0, 0);
         for round in 0..150 {
             let content: String = (0..below(14))
                 .map(|_| PIECES[below(PIECES.len())])
@@ -3512,6 +3516,13 @@ mod tests {
                 );
                 let full_text = layout.text.text();
                 wrapped += usize::from(expected.len() > 1);
+                blank_rows += expected
+                    .iter()
+                    .filter(|(start, end)| {
+                        let row = &full_text.as_bytes()[*start..*end];
+                        !row.is_empty() && row.iter().all(u8::is_ascii_whitespace)
+                    })
+                    .count();
                 lone_spaces += expected
                     .iter()
                     .filter(|(_, end)| full_text.as_bytes()[..*end].last() == Some(&b' '))
@@ -3520,6 +3531,7 @@ mod tests {
             }
         }
         assert!(wrapped > 200, "layouts of more than one row: {wrapped}");
+        assert!(blank_rows > 100, "rows of whitespace: {blank_rows}");
         assert!(
             lone_spaces > 200,
             "rows with a space at their end: {lone_spaces}"
