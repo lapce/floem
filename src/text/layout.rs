@@ -2554,11 +2554,27 @@ mod tests {
         );
     }
 
-    /// "I" in the italic of Fira Sans, which has no italic face, at 40 px, and its frame from
-    /// tiny-skia, drawn at [`I_ORIGIN`].
+    /// Fira Sans Medium and nothing else: another test gives "Fira Sans" an italic and a bold.
+    const LONE_FAMILY: &str = "Fira Sans Medium alone";
+
+    fn register_lone_family() {
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| {
+            FONT_CONTEXT.lock().collection.register_fonts(
+                FIRA_SANS.to_vec().into(),
+                Some(parley::fontique::FontInfoOverride {
+                    family_name: Some(LONE_FAMILY),
+                    ..Default::default()
+                }),
+            );
+        });
+    }
+
+    /// "I" in the italic of a font that has none, at 40 px, and its frame from tiny-skia, drawn
+    /// at [`I_ORIGIN`].
     fn drawn_slanted_i() -> (TextLayout, peniko::ImageData) {
-        register_fonts();
-        let family = families("Fira Sans");
+        register_lone_family();
+        let family = families(LONE_FAMILY);
         let attrs = Attrs::new()
             .family(&family)
             .font_size(40.0)
