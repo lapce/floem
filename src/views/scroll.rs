@@ -206,10 +206,7 @@ impl Glide {
                 Some(scale) => Way::time_for((to - place).abs() * scale),
                 None => way.time - self.at.map_or(0.0, |at| way.gone(at)),
             };
-            *way = Way {
-                since: self.at,
-                ..Way::new(place, to, speed, time)
-            };
+            *way = Way::new(place, to, speed, time);
         }
     }
 
@@ -2300,11 +2297,19 @@ mod tests {
             custom: impl Fn(ScrollCustomStyle) -> ScrollCustomStyle + 'static,
             height: f64,
         ) -> Self {
+            Self::sized(custom, 100.0, height)
+        }
+
+        fn sized(
+            custom: impl Fn(ScrollCustomStyle) -> ScrollCustomStyle + 'static,
+            width: f64,
+            height: f64,
+        ) -> Self {
             let root = TestRoot::new();
             let told = Rc::new(RefCell::new(Vec::new()));
             let offset = Rc::new(Cell::new(0.0));
             let (tell, at) = (told.clone(), offset.clone());
-            let content = Empty::new().style(move |s| s.size(100.0, height).flex_shrink(0.0));
+            let content = Empty::new().style(move |s| s.size(width, height).flex_shrink(0.0));
             let scroll = Scroll::new(content)
                 .style(|s| s.size(100.0, 100.0))
                 .scroll_style(custom)
@@ -2480,24 +2485,50 @@ mod tests {
         }
     }
 
+    /// What is on its way before a test's own notches.
+    #[derive(Clone, Copy, Debug)]
+    enum Before {
+        Rest,
+        /// A way from rest, which goes on the same if it is begun again at any time.
+        Down,
+        /// One that began while the last went slowly, and does not.
+        DownAgain,
+        /// The other axis.
+        Across,
+    }
+
     #[test]
     fn notches_between_two_frames_are_one_of_their_sum() {
-        for in_a_glide in [false, true] {
+        for before in [
+            Before::Rest,
+            Before::Down,
+            Before::DownAgain,
+            Before::Across,
+        ] {
             for notches in [
                 &[40.0, 40.0][..],
                 &[120.0, -40.0],
                 &[-40.0, 120.0],
+                &[-400.0, 440.0],
                 &[40.0, 40.0, 200.0],
                 &[90.0, -90.0],
             ] {
                 let [apart, at_once] = [false, true].map(|at_once| {
-                    let mut view = Wheeled::new();
-                    if in_a_glide {
-                        view.turn(300.0);
-                        view.frame();
-                    } else {
-                        view.harness.scroll_down(50.0, 50.0, 500.0);
+                    let mut view = Wheeled::sized(|s| s, 1000.0, 10_000.0);
+                    view.harness.scroll_down(50.0, 50.0, 500.0);
+                    match before {
+                        Before::Rest => {}
+                        Before::Down => _ = view.turn(300.0),
+                        Before::DownAgain => {
+                            view.turn(40.0);
+                            view.harness.advance_clock(FRAME * 9);
+                            view.turn(150.0);
+                        }
+                        Before::Across => {
+                            view.wheel(ScrollDelta::LineDelta(-3.0, 0.0));
+                        }
                     }
+                    view.frame();
                     let sum = notches.iter().sum::<f64>();
                     match at_once {
                         true if sum == 0.0 => {}
@@ -2506,7 +2537,7 @@ mod tests {
                     }
                     (0..15).map(|_| view.frame()).collect::<Vec<_>>()
                 });
-                assert_eq!(apart, at_once, "{notches:?}, in a glide: {in_a_glide}");
+                assert_eq!(apart, at_once, "{notches:?} after {before:?}");
             }
         }
     }
@@ -2554,7 +2585,10 @@ mod tests {
                 let (phase, source) = (ScrollPhase::Moved, ScrollSource::Wheel);
                 harness.wheel(50.0, 50.0, delta, phase, source);
             };
-            turn(&mut harness, 0.0, 3.0);
+            // The second begins while the first goes slowly.
+            turn(&mut harness, 0.0, 1.0);
+            harness.advance_clock(FRAME * 9);
+            turn(&mut harness, 0.0, 2.0);
             let mut offsets = Vec::new();
             for frame in 0..25 {
                 if across && frame == 8 {
@@ -2579,22 +2613,33 @@ mod tests {
 
     #[test]
     fn content_whose_length_goes_on_changing_does_not_keep_a_glide_going() {
-        let height = RwSignal::new(1000.0);
+        let height = RwSignal::new(260.0);
         let root = TestRoot::new();
         let content = Empty::new().style(move |s| s.size(100.0, height.get()).flex_shrink(0.0));
         let scroll = Scroll::new(content).style(|s| s.size(100.0, 100.0));
         let id = scroll.id();
         let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
-        let delta = ScrollDelta::LineDelta(0.0, -25.0);
-        let (phase, source) = (ScrollPhase::Moved, ScrollSource::Wheel);
-        harness.wheel(50.0, 50.0, delta, phase, source);
-        harness.advance_clock(FRAME);
-        for frame in 2..=6 {
-            height.set(1000.0 - f64::from(frame));
+        let turn = |harness: &mut HeadlessHarness, lines: f32| {
+            let delta = ScrollDelta::LineDelta(0.0, -lines);
+            let (phase, source) = (ScrollPhase::Moved, ScrollSource::Wheel);
+            harness.wheel(50.0, 50.0, delta, phase, source);
+        };
+        turn(&mut harness, 1.0);
+        harness.advance_clock(FRAME * 9);
+        turn(&mut harness, 3.0);
+        let mut offsets = Vec::new();
+        for frame in 1..=20 {
+            height.set(260.0 - f64::from(frame));
             harness.advance_clock(FRAME);
+            offsets.push(id.child_translation().y);
         }
-        let end = 1000.0 - 6.0 - 100.0;
-        assert_eq!(id.child_translation().y, end, "it rests after 100 ms");
+        // 200 ms are 12 frames. From then on it is at the end of the content.
+        let end = |frame: usize| 160.0 - frame as f64;
+        assert_eq!(
+            offsets[12..].to_vec(),
+            (13..=20).map(end).collect::<Vec<_>>()
+        );
+        assert!(offsets[5] < end(6), "it was on its way: {offsets:?}");
     }
 
     #[test]
