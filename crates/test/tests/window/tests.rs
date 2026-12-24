@@ -54,6 +54,13 @@ pub const ALL: &[Test] = &[
         hears_another_thread,
         a_value_from_another_thread_wakes_an_idle_app,
     ),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "values_sent_during_a_run_loop_inside_a_handler_come_after_it",
+        runs_a_loop_inside_a_handler,
+        values_sent_during_a_run_loop_inside_a_handler_come_after_it,
+    )
+    .only_in(Backend::Window),
     Test::new(
         "a_loop_of_frames_that_changes_nothing_runs_at_the_frame_rate",
         loops_of_frames,
@@ -1583,6 +1590,57 @@ fn a_value_from_another_thread_wakes_an_idle_app(app: &App) {
     }
     app.let_pass(Duration::ZERO);
     app.tree().get_by_label("a value");
+}
+
+/// What a handler that runs a loop inside it does, and the values another thread sends meanwhile.
+#[cfg(target_os = "macos")]
+static NESTED: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+
+/// The values sent while the handler runs.
+#[cfg(target_os = "macos")]
+const SENT_MEANWHILE: usize = 20;
+
+/// Runs the system's loop inside a timer's action, as a dialog that blocks does, while another
+/// thread sends the app values.
+#[cfg(target_os = "macos")]
+fn runs_a_loop_inside_a_handler(app: Application) -> Application {
+    use objc2_foundation::{NSDate, NSRunLoop};
+
+    window(app, || {
+        Timer::after(Duration::from_millis(300), || {
+            let value = |_| Scope::new().create_sender(|()| NESTED.lock().unwrap().push("value"));
+            let values: Vec<_> = (0..SENT_MEANWHILE).map(value).collect();
+            NESTED.lock().unwrap().push("begin");
+            let sends = std::thread::spawn(move || {
+                for send in values {
+                    std::thread::sleep(Duration::from_millis(4));
+                    send(());
+                }
+            });
+            while !sends.is_finished() {
+                let end = NSDate::dateWithTimeIntervalSinceNow(0.05);
+                NSRunLoop::currentRunLoop().runUntilDate(&end);
+            }
+            NESTED.lock().unwrap().push("end");
+        });
+        Empty::new().style(|s| s.size(20.0, 20.0))
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn values_sent_during_a_run_loop_inside_a_handler_come_after_it(_: &App) {
+    // Asking the app anything would wake it.
+    let started = Instant::now();
+    let all = 2 + SENT_MEANWHILE;
+    while NESTED.lock().unwrap().len() < all {
+        let waited = started.elapsed();
+        let heard = NESTED.lock().unwrap().clone();
+        assert!(waited < DEFAULT_SETTLE_BOUND / 2, "it sleeps on: {heard:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let heard = NESTED.lock().unwrap().clone();
+    assert_eq!(heard[..2], ["begin", "end"], "nothing enters the handler");
+    assert_eq!(heard[2..], ["value"; SENT_MEANWHILE]);
 }
 
 fn panics_on_a_click(app: Application) -> Application {
