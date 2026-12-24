@@ -68,6 +68,13 @@ pub const ALL: &[Test] = &[
         a_value_comes_while_the_queue_is_never_out_of_events,
     )
     .only_in(Backend::Window),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "a_window_that_opens_does_not_hold_its_app_up",
+        tells_when_its_view_was_made,
+        a_window_that_opens_does_not_hold_its_app_up,
+    )
+    .only_in(Backend::Window),
     Test::new(
         "a_loop_of_frames_that_changes_nothing_runs_at_the_frame_rate",
         loops_of_frames,
@@ -1738,6 +1745,29 @@ fn a_value_comes_while_the_queue_is_never_out_of_events(_: &App) {
     assert!(moves > 100, "the queue ran out: {moves} events");
     let at = at.expect("the value came");
     assert!(at < moves / 2, "it came after {at} of {moves} events");
+}
+
+/// When the app made the view of its window.
+#[cfg(target_os = "macos")]
+static VIEW_MADE: Mutex<Option<Instant>> = Mutex::new(None);
+
+#[cfg(target_os = "macos")]
+fn tells_when_its_view_was_made(app: Application) -> Application {
+    window(app, || {
+        *VIEW_MADE.lock().unwrap() = Some(Instant::now());
+        colour_box()
+    })
+}
+
+/// What a window's renderer needs can come while AppKit is inside a call of its own. A paint there
+/// waits a second for the screen, and the app with it.
+#[cfg(target_os = "macos")]
+fn a_window_that_opens_does_not_hold_its_app_up(app: &App) {
+    app.until("the window has painted", || app.counts().paints > 0);
+    app.click(Role::Image, "box");
+    app.until("it paints again", || app.counts().paints > 0);
+    let took = VIEW_MADE.lock().unwrap().unwrap().elapsed();
+    assert!(took < Duration::from_millis(700), "{took:?}");
 }
 
 fn panics_on_a_click(app: Application) -> Application {
