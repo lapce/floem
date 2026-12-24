@@ -108,11 +108,18 @@ impl View for Tooltip {
         self.id
     }
 
-    fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn std::any::Any>) {
+    fn update(&mut self, cx: &mut UpdateCx, state: Box<dyn std::any::Any>) {
+        // The move that begins a drag has set a timer already. A dragged view that was let go can
+        // still be on its way back.
+        let drag = cx.window_state.drag_tracker.active_drag.as_ref();
+        let is_dragging = drag.is_some_and(|drag| drag.released_at.is_none());
         if let Ok(timer) = state.downcast::<Timer>()
             && self.hover_point.map(|(_, t)| t) == Some(*timer)
+            && !is_dragging
         {
-            let point = self.id.visual_origin() + self.hover_point.unwrap().0.to_vec2() + (0., 10.);
+            let clear = 10. / cx.window_state.user_scale;
+            let point = self.id.visual_origin() + self.hover_point.unwrap().0.to_vec2();
+            let point = point + (clear, clear);
             let overlay = self.id.window().add_overlay(|| {
                 (self.tip)()
                     .class(TooltipClass)
@@ -149,7 +156,10 @@ impl View for Tooltip {
 impl Tooltip {
     fn handle_event(&mut self, cx: &mut EventCx) -> EventPropagation {
         match &cx.event {
-            Event::Pointer(PointerEvent::Move(pu)) if self.overlay.borrow().is_none() => {
+            Event::Pointer(PointerEvent::Move(pu)) => {
+                if self.overlay.borrow().is_some() {
+                    return EventPropagation::Continue;
+                }
                 let id = self.id();
                 let timer = Timer::after_with_itself(self.style.delay(), move |timer| {
                     id.update_state(timer);
@@ -187,12 +197,19 @@ impl<T: IntoView + 'static> TooltipExt for T {
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::Cell, rc::Rc, time::Duration};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+        time::Duration,
+    };
+
+    use ui_events::keyboard::{Code, Key, Modifiers};
 
     use super::{Delay, Tooltip};
     use crate::HasViewId;
     use crate::headless::{HeadlessHarness, TestRoot};
-    use crate::views::{Decorators, Empty};
+    use crate::view::ParentView;
+    use crate::views::{Decorators, Empty, Stack};
 
     #[test]
     fn a_tooltip_shows_its_delay_after_the_last_move() {
@@ -254,44 +271,151 @@ mod tests {
     }
 
     #[test]
-    fn a_wheel_closes_a_tooltip_and_keeps_one_from_showing() {
-        let made = Rc::new(Cell::new(None));
-        let make = made.clone();
-        let root = TestRoot::new();
-        let child = Empty::new().style(|s| s.size(50.0, 50.0));
-        let view = Tooltip::new(child, move || {
-            let tip = Empty::new();
-            make.set(Some(tip.view_id()));
-            tip
-        })
-        .style(|s| s.set(Delay, Duration::from_millis(100)));
-        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
-        harness.settle().unwrap();
-        // The pointer does not move before the wheel, which would close it by itself.
-        let turn = |harness: &mut HeadlessHarness| {
+    fn a_tooltip_stays_while_the_pointer_moves_on_its_view_and_goes_by_the_rest() {
+        // The pointer does not move before the wheel.
+        let wheel = |harness: &mut HeadlessHarness| {
             harness.send(winit::event::WindowEvent::MouseWheel {
                 device_id: None,
                 delta: winit::event::MouseScrollDelta::LineDelta(0.0, -1.0),
                 phase: winit::event::TouchPhase::Moved,
                 source: winit::event::ScrollSource::Wheel,
             });
-            harness.settle().unwrap();
         };
-        let pass = |harness: &mut HeadlessHarness| {
+        type End = (&'static str, fn(&mut HeadlessHarness));
+        let ends: [End; 5] = [
+            ("the wheel", wheel),
+            ("a press", |harness| {
+                harness.pointer_down(30.0, 10.0);
+            }),
+            ("a key", |harness| {
+                harness.key_down(Key::Character("a".into()), Code::KeyA, Modifiers::empty());
+            }),
+            ("another view", |harness| {
+                harness.pointer_move(150.0, 150.0);
+            }),
+            ("the pointer leaves the window", |harness| {
+                harness.pointer_leave();
+            }),
+        ];
+        for (name, end) in ends {
+            let made = Rc::new(RefCell::new(Vec::new()));
+            let make = made.clone();
+            let root = TestRoot::new();
+            // The view takes keys, and there is another one beside it.
+            let child = Empty::new().style(|s| s.size(50.0, 50.0).focusable());
+            let child_id = child.view_id();
+            let view = Tooltip::new(child, move || {
+                let tip = Empty::new();
+                make.borrow_mut().push(tip.view_id());
+                tip
+            })
+            .style(|s| s.set(Delay, Duration::from_millis(100)));
+            let view = Stack::new()
+                .children(view)
+                .style(|s| s.size_full().items_start());
+            let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+            child_id.request_focus();
+            harness.settle().unwrap();
+            let pass = |harness: &mut HeadlessHarness| {
+                harness.settle().unwrap();
+                harness.advance_clock(Duration::from_millis(100));
+                harness.settle().unwrap();
+            };
+            harness.pointer_move(10.0, 10.0);
+            pass(&mut harness);
+            for x in [20.0, 30.0] {
+                harness.pointer_move(x, 10.0);
+                pass(&mut harness);
+            }
+            let tips = made.borrow().clone();
+            assert_eq!(tips.len(), 1, "it is not built anew");
+            assert!(tips[0].is_valid(), "it still shows");
+            end(&mut harness);
+            harness.settle().unwrap();
+            assert!(!tips[0].is_valid(), "{name}");
+            pass(&mut harness);
+            assert_eq!(made.borrow().len(), 1, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_tooltip_waits_for_the_end_of_a_drag() {
+        let shown = Rc::new(Cell::new(0));
+        let count = shown.clone();
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.size(50.0, 50.0)).draggable();
+        let view = Tooltip::new(child, move || {
+            count.set(count.get() + 1);
+            Empty::new()
+        })
+        .style(|s| s.set(Delay, Duration::from_millis(100)));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.settle().unwrap();
+        let rest = |harness: &mut HeadlessHarness| {
             harness.settle().unwrap();
             harness.advance_clock(Duration::from_millis(100));
             harness.settle().unwrap();
+            shown.take()
         };
-        harness.pointer_move(10.0, 10.0);
-        pass(&mut harness);
-        let tip = made.take().expect("a tooltip");
-        assert!(tip.is_valid(), "it shows");
-        turn(&mut harness);
-        assert!(!tip.is_valid(), "the wheel closed it");
+        harness.pointer_down(10.0, 10.0);
+        harness.pointer_move(30.0, 30.0);
+        harness.pointer_move(31.0, 31.0);
+        assert_eq!(rest(&mut harness), 0, "it is dragged");
+        harness.pointer_up(31.0, 31.0);
+        harness.pointer_move(32.0, 31.0);
+        assert_eq!(rest(&mut harness), 1, "it is let go");
+    }
 
-        harness.pointer_move(20.0, 10.0);
-        turn(&mut harness);
-        pass(&mut harness);
-        assert!(made.take().is_none(), "the wheel came before its time");
+    /// Clear of the pointer, and as far from it on the screen whatever the app's scale.
+    #[test]
+    fn a_tooltip_stands_ten_pixels_right_of_the_pointer_and_below_it() {
+        for scale in [1.0, 2.0] {
+            let made = Rc::new(Cell::new(None));
+            let make = made.clone();
+            let root = TestRoot::new();
+            let child = Empty::new().style(|s| s.size(50.0, 50.0));
+            let view = Tooltip::new(child, move || {
+                let tip = Empty::new().style(|s| s.size(5.0, 5.0).margin(0.0));
+                make.set(Some(tip.view_id()));
+                tip
+            })
+            .style(|s| s.margin(20.0).set(Delay, Duration::from_millis(100)));
+            let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+            root.id().window().set_scale(scale);
+            harness.settle().unwrap();
+            harness.pointer_move(30.0, 40.0);
+            harness.settle().unwrap();
+            harness.advance_clock(Duration::from_millis(100));
+            harness.settle().unwrap();
+            let at = made.take().expect("it shows").visual_rect().origin();
+            let right = (30.0 + 10.0 / scale, 40.0 + 10.0 / scale);
+            assert_eq!((at.x, at.y), right, "at {scale}");
+        }
+    }
+
+    #[test]
+    fn a_wheel_keeps_a_tooltip_from_showing() {
+        let shown = Rc::new(Cell::new(false));
+        let show = shown.clone();
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.size(50.0, 50.0));
+        let view = Tooltip::new(child, move || {
+            show.set(true);
+            Empty::new()
+        })
+        .style(|s| s.set(Delay, Duration::from_millis(100)));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.settle().unwrap();
+        harness.pointer_move(10.0, 10.0);
+        harness.send(winit::event::WindowEvent::MouseWheel {
+            device_id: None,
+            delta: winit::event::MouseScrollDelta::LineDelta(0.0, -1.0),
+            phase: winit::event::TouchPhase::Moved,
+            source: winit::event::ScrollSource::Wheel,
+        });
+        harness.settle().unwrap();
+        harness.advance_clock(Duration::from_millis(100));
+        harness.settle().unwrap();
+        assert!(!shown.get());
     }
 }
