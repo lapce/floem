@@ -188,6 +188,7 @@ mod tests {
     use std::{cell::Cell, rc::Rc, time::Duration};
 
     use super::{Delay, Tooltip};
+    use crate::HasViewId;
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::views::{Decorators, Empty};
 
@@ -218,5 +219,49 @@ mod tests {
         assert_eq!(after(50, None), 0, "the delay of the first move");
         assert_eq!(after(49, None), 0);
         assert_eq!(after(1, None), 1);
+    }
+
+    #[test]
+    fn a_wheel_closes_a_tooltip_and_keeps_one_from_showing() {
+        let made = Rc::new(Cell::new(None));
+        let make = made.clone();
+        let root = TestRoot::new();
+        let child = Empty::new().style(|s| s.size(50.0, 50.0));
+        let view = Tooltip::new(child, move || {
+            let tip = Empty::new();
+            make.set(Some(tip.view_id()));
+            tip
+        })
+        .style(|s| s.set(Delay, Duration::from_millis(100)));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+        harness.settle().unwrap();
+        // The pointer does not move before the wheel, which would close it by itself.
+        let turn = |harness: &mut HeadlessHarness| {
+            harness.send(winit::event::WindowEvent::MouseWheel {
+                device_id: None,
+                delta: winit::event::MouseScrollDelta::LineDelta(0.0, -1.0),
+                phase: winit::event::TouchPhase::Moved,
+                source: winit::event::ScrollSource::Wheel,
+            });
+            harness.settle().unwrap();
+        };
+        let pass = |harness: &mut HeadlessHarness| {
+            harness.settle().unwrap();
+            harness.advance_clock(Duration::from_millis(100));
+            harness.settle().unwrap();
+        };
+        // The first move enters the view, and a tooltip waits for one within it.
+        harness.pointer_move(10.0, 10.0);
+        harness.pointer_move(11.0, 10.0);
+        pass(&mut harness);
+        let tip = made.take().expect("a tooltip");
+        assert!(tip.is_valid(), "it shows");
+        turn(&mut harness);
+        assert!(!tip.is_valid(), "the wheel closed it");
+
+        harness.pointer_move(20.0, 10.0);
+        turn(&mut harness);
+        pass(&mut harness);
+        assert!(made.take().is_none(), "the wheel came before its time");
     }
 }

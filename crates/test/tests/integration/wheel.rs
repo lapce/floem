@@ -205,6 +205,71 @@ fn a_disabled_or_removed_view_lets_what_is_passed_to_it_go_on() {
     }
 }
 
+#[test]
+fn a_view_of_another_window_is_not_passed_an_event() {
+    let log = Log::default();
+    let mut elsewhere = None;
+    let mut other = HeadlessHarness::open(
+        |_| {
+            let view = heard("the other window's", &log, EventPropagation::Stop).into_any();
+            elsewhere = Some(view.view_id());
+            view
+        },
+        (100.0, 100.0),
+    );
+    other.settle().unwrap();
+    let elsewhere = elsewhere.unwrap();
+    let answer = Rc::new(Cell::new(None));
+    let see = answer.clone();
+    let mut harness = HeadlessHarness::open(
+        |_| {
+            Empty::new()
+                .on_event_cont(listener::PointerWheel, move |cx, _| {
+                    see.set(Some(cx.pass_to(elsewhere)));
+                })
+                .style(|s| s.size(50.0, 50.0))
+        },
+        (100.0, 100.0),
+    );
+    harness.settle().unwrap();
+    turn(&mut harness, 10.0, 10.0, DOWN);
+    assert_eq!(answer.get(), Some(EventPropagation::Continue));
+    assert_eq!(log.take(), [""; 0]);
+    turn(&mut other, 10.0, 10.0, DOWN);
+    assert_eq!(log.take(), ["the other window's"], "it hears its own");
+}
+
+#[test]
+fn a_wheel_goes_to_the_view_that_has_captured_the_pointer() {
+    let log = Log::default();
+    let mut harness = HeadlessHarness::open(
+        |_| {
+            let hear = log.clone();
+            let captor = Empty::new()
+                .on_event_cont(listener::PointerDown, |cx, press| {
+                    cx.request_pointer_capture(press.pointer.pointer_id.unwrap());
+                })
+                .on_event_stop(listener::PointerWheel, move |_, _| {
+                    hear.borrow_mut().push("captor")
+                })
+                .style(|s| s.size(50.0, 50.0));
+            let under = heard("under", &log, EventPropagation::Stop);
+            Stack::horizontal().children((captor.into_any(), under.into_any()))
+        },
+        (100.0, 100.0),
+    );
+    harness.settle().unwrap();
+    harness.pointer_down(10.0, 10.0);
+    turn(&mut harness, 70.0, 10.0, DOWN);
+    let while_captured = log.take();
+    harness.pointer_up(70.0, 10.0);
+    turn(&mut harness, 70.0, 10.0, DOWN);
+    assert_eq!(
+        (while_captured, log.take()),
+        (vec!["captor"], vec!["under"])
+    );
+}
+
 /// Boxes side by side, 50 wide, each of which logs its name and passes the wheel on to `to`.
 fn passing(names: &'static [(&'static str, &'static [usize])], log: &Log) -> HeadlessHarness {
     let mut harness = HeadlessHarness::open(
