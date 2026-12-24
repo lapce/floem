@@ -1,9 +1,8 @@
 //! The old names of what is now in [`floem::reactive`](crate::reactive).
 
-use std::{collections::VecDeque, sync::Arc};
-
 use floem_reactive::{ExtSendTrigger, Scope, SignalUpdate, WriteSignal};
-use parking_lot::Mutex;
+
+use crate::reactive::executors::Queue;
 
 #[cfg(feature = "crossbeam")]
 use crossbeam::channel::Receiver;
@@ -43,36 +42,22 @@ pub fn update_signal_from_channel<T: Send + 'static>(
     let cx = Scope::new();
     let trigger = cx.enter(|| ExtSendTrigger::new());
 
-    let data = Arc::new(Mutex::new(VecDeque::new()));
-
-    {
-        let data = data.clone();
-        cx.enter(|| {
-            trigger.on_delivery(move || {
-                let next = {
-                    let mut data = data.lock();
-                    let next = data.pop_front();
-                    if !data.is_empty() {
-                        floem_reactive::register_ext_trigger(trigger);
-                    }
-                    next
-                };
-                match next {
-                    Some(Some(value)) => writer.set(Some(value)),
-                    Some(None) => cx.dispose(),
-                    None => {}
-                }
-            });
+    let (sender, queue) = Queue::new(trigger);
+    cx.enter(|| {
+        trigger.on_delivery(move || match queue.take_one() {
+            Some(Some(value)) => writer.set(Some(value)),
+            Some(None) => cx.dispose(),
+            None => {}
         });
-    }
+    });
 
     std::thread::spawn(move || {
         while let Ok(event) = rx.recv() {
-            data.lock().push_back(Some(event));
-            floem_reactive::register_ext_trigger(trigger);
+            if !sender.send(Some(event)) {
+                return;
+            }
         }
-        data.lock().push_back(None);
-        floem_reactive::register_ext_trigger(trigger);
+        sender.send(None);
     });
 }
 
