@@ -12,7 +12,7 @@ const DEFAULT_FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
 /// How long ticks go on before the grid is held against the screen's refreshes again.
 const READ_AGAIN: Duration = Duration::from_secs(1);
 
-/// How old the last refresh a system tells of can be and still say when the next ones are.
+/// How old a refresh a system tells of can be and still say when the next ones are.
 const LONG_PAST: Duration = Duration::from_secs(1);
 
 /// How long `monitor` shows a frame.
@@ -61,6 +61,17 @@ pub(crate) struct FrameClock {
     agrees: bool,
     /// Whether they did and do so no more: the screen can have another rate now.
     is_stale: bool,
+    stands: Standing,
+    /// What the log was told last.
+    logged: Option<(Duration, Standing)>,
+}
+
+/// What the points of a clock rest on.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Standing {
+    /// Whether the length of a frame is the screen's own, and not what winit says.
+    exact: bool,
+    on_refreshes: bool,
 }
 
 impl FrameClock {
@@ -75,6 +86,8 @@ impl FrameClock {
             read_at: None,
             agrees: false,
             is_stale: false,
+            stands: Standing::default(),
+            logged: None,
         }
     }
 
@@ -99,6 +112,7 @@ impl FrameClock {
     fn set_frame(&mut self, rough: Duration) {
         let exact = self.refreshes.as_ref().and_then(|of| of.frame());
         let exact = exact.filter(|exact| *exact >= rough / 2 && *exact <= rough * 2);
+        self.stands.exact = exact.is_some();
         self.frame = exact.unwrap_or(rough);
         self.read_at = None;
         self.is_stale = false;
@@ -141,7 +155,9 @@ impl FrameClock {
             Some(Next::At(at)) => {
                 let paused = self.free != Some(at);
                 let point = self.last_point(at, now);
-                self.refresh_near(point, now, paused).unwrap_or(point)
+                let at = self.refresh_near(point, now, paused).unwrap_or(point);
+                self.log();
+                at
             }
             Some(Next::Redraw) | None => now,
         }
@@ -166,17 +182,26 @@ impl FrameClock {
         if !paused && self.read_at.is_some_and(|read| since(read) < READ_AGAIN) {
             return None;
         }
-        let last = self.refreshes.as_ref()?.last();
+        let near = self.refreshes.as_ref()?.near();
         self.read_at = Some(now);
-        let last = last.filter(|last| last.at <= now && since(last.at) <= LONG_PAST)?;
-        // 60 and 59.94 a second are a thousandth apart.
-        let agrees = last.frame.abs_diff(self.frame) * 2000 <= self.frame;
+        self.stands.on_refreshes = false;
+        let near = near.filter(|near| {
+            near.at.saturating_duration_since(now) <= near.frame * 2 && since(near.at) <= LONG_PAST
+        })?;
+        // It only has to tell one screen from another, and the system can round.
+        let agrees = near.frame.abs_diff(self.frame) * 100 <= self.frame;
         self.is_stale |= self.agrees && !agrees;
         self.agrees = agrees;
         if !agrees {
             return None;
         }
-        let refresh = self.last_point(last.at, now);
+        self.stands.on_refreshes = true;
+        // Windows 10 and later mostly tell of the next one.
+        let mut refresh = near.at;
+        while refresh > now {
+            refresh -= self.frame;
+        }
+        let refresh = self.last_point(refresh, now);
         let half = self.frame / 2;
         Some(if paused {
             refresh
@@ -187,6 +212,19 @@ impl FrameClock {
         } else {
             refresh
         })
+    }
+
+    /// Tells the log what the clock stands on when that changed. Nothing else shows it.
+    fn log(&mut self) {
+        let stands = (self.frame, self.stands);
+        if self.logged.replace(stands) != Some(stands) {
+            let exact = if self.stands.exact { "screen" } else { "winit" };
+            let on = self.stands.on_refreshes;
+            tracing::debug!(
+                "a frame of {:?} from {exact}, on refreshes: {on}",
+                self.frame
+            );
+        }
     }
 
     fn last_point(&self, from: Instant, now: Instant) -> Instant {
@@ -329,7 +367,7 @@ mod tests {
     #[derive(Clone, Debug, Default)]
     struct TestScreen {
         frame: Rc<Cell<Option<Duration>>>,
-        last: Rc<Cell<Option<Refresh>>>,
+        near: Rc<Cell<Option<Refresh>>>,
         reads: Rc<Cell<usize>>,
     }
 
@@ -338,9 +376,9 @@ mod tests {
             self.frame.get()
         }
 
-        fn last(&self) -> Option<Refresh> {
+        fn near(&self) -> Option<Refresh> {
             self.reads.set(self.reads.get() + 1);
-            self.last.get()
+            self.near.get()
         }
     }
 
@@ -357,7 +395,7 @@ mod tests {
 
         fn refreshed(&self, driven: &Driven, ms: f64, frame: Duration) {
             let (at, frame) = (driven.at(ms), frame);
-            self.last.set(Some(Refresh { at, frame }));
+            self.near.set(Some(Refresh { at, frame }));
         }
     }
 
@@ -447,12 +485,14 @@ mod tests {
             assert!((driven.due() - 3.0 - window.as_secs_f64() * 1e3).abs() < 1e-5);
             assert!(!driven.clock.is_stale(), "they never agreed");
         }
-        // As far apart as 60 and 59.94.
-        let screen = TestScreen::default();
-        let mut driven = screen.clock(DEFAULT_FRAME, DEFAULT_FRAME);
-        screen.refreshed(&driven, 0.0, HZ_59_94);
-        driven.ask(3.0);
-        assert_eq!(driven.tick(3.0, 4.0, true), 3.0);
+        // Within one in a hundred, as 60 and 59.94 are, it is the window's.
+        for (off, time) in [(1000, 0.0), (101, 0.0), (99, 3.0), (60, 3.0)] {
+            let screen = TestScreen::default();
+            let mut driven = screen.clock(FRAME, FRAME);
+            screen.refreshed(&driven, 0.0, FRAME + FRAME / off);
+            driven.ask(3.0);
+            assert_eq!(driven.tick(3.0, 4.0, true), time, "one in {off}");
+        }
     }
 
     #[test]
@@ -493,24 +533,97 @@ mod tests {
     }
 
     #[test]
-    fn a_refresh_that_cannot_be_is_as_good_as_none() {
-        let screen = TestScreen::default();
-        let mut driven = screen.clock(FRAME, FRAME);
-        for (last, time) in [
-            (Some(5000.1), 5000.0),
+    fn a_refresh_counts_a_little_ahead_of_now_and_a_while_after() {
+        for (near, time) in [
+            (Some(5004.0), 4994.0),
+            (Some(5000.1), 4990.1),
+            (Some(5000.0), 5000.0),
+            (Some(5013.0), 4993.0),
+            (Some(5020.0), 5000.0),
+            (Some(4001.0), 4991.0),
+            // These cannot be.
+            (Some(5020.1), 5000.0),
+            (Some(5100.0), 5000.0),
             (Some(3999.0), 5000.0),
             (None, 5000.0),
-            (Some(4001.0), 4991.0),
         ] {
-            screen.last.set(None);
-            if let Some(last) = last {
-                screen.refreshed(&driven, last, FRAME);
+            let screen = TestScreen::default();
+            let mut driven = screen.clock(FRAME, FRAME);
+            if let Some(near) = near {
+                screen.refreshed(&driven, near, FRAME);
             }
-            driven.clock.free = None;
             driven.ask(5000.0);
-            assert_eq!(driven.tick(5000.0, 5001.0, true), time, "{last:?}");
+            let at = driven.tick(5000.0, 5001.0, true);
+            assert!((at - time).abs() < 1e-5, "{at} for {near:?}");
+            assert!(!driven.clock.is_stale());
         }
-        assert!(!driven.clock.is_stale());
+    }
+
+    #[test]
+    fn a_loop_told_of_the_next_refresh_stays_on_the_last() {
+        let screen = TestScreen::default();
+        let mut driven = screen.clock(FRAME, FRAME);
+        for frame in 0..500 {
+            // The refreshes come at 3, 13, 23, and the system tells of one or the other.
+            let real = 3.0 + f64::from(frame) * 10.0;
+            let ahead = if frame % 3 == 0 { 0.0 } else { 10.0 };
+            screen.refreshed(&driven, real + ahead, FRAME);
+            driven.ask(real - 5.0);
+            let at = driven.tick(real + 0.2, real + 3.0, true);
+            assert!((at - real).abs() < 1e-5, "{at} for {real}");
+        }
+    }
+
+    #[test]
+    fn the_log_says_what_the_clock_stands_on_when_that_changes() {
+        use tracing::field::{Field, Visit};
+        use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+
+        #[derive(Clone, Default)]
+        struct Lines(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+        impl Visit for Lines {
+            fn record_debug(&mut self, _: &Field, value: &dyn std::fmt::Debug) {
+                self.0.lock().unwrap().push(format!("{value:?}"));
+            }
+        }
+        impl<S: tracing::Subscriber> Layer<S> for Lines {
+            fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+                event.record(&mut self.clone());
+            }
+        }
+        let lines = Lines::default();
+        let subscriber = tracing_subscriber::registry().with(lines.clone());
+        let _guard = tracing::subscriber::set_default(subscriber);
+
+        let screen = TestScreen::default();
+        let mut driven = screen.clock(FRAME, FRAME);
+        let mut tick = |ms: f64, near: Option<f64>| {
+            screen.near.set(None);
+            if let Some(near) = near {
+                screen.refreshed(&driven, near, FRAME);
+            }
+            driven.ask(ms);
+            driven.tick(ms, ms + 1.0, true);
+            std::mem::take(&mut *lines.0.lock().unwrap())
+        };
+        assert_eq!(
+            tick(0.0, None),
+            ["a frame of 10ms from screen, on refreshes: false"]
+        );
+        assert!(tick(100.0, None).is_empty());
+        assert_eq!(
+            tick(200.0, Some(199.0)),
+            ["a frame of 10ms from screen, on refreshes: true"]
+        );
+        assert!(tick(300.0, Some(299.0)).is_empty());
+        screen.frame.set(None);
+        driven.clock.set_frame(DEFAULT_FRAME);
+        driven.ask(400.0);
+        driven.tick(400.0, 401.0, true);
+        assert_eq!(
+            *lines.0.lock().unwrap(),
+            ["a frame of 16.666666ms from winit, on refreshes: false"]
+        );
     }
 
     #[test]

@@ -5,9 +5,10 @@ use std::fmt::Debug;
 
 use crate::platform::{Duration, Instant};
 
-/// A frame a screen has begun to show.
+/// A time at which a screen begins to show a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Refresh {
+    /// Before now or after.
     pub(crate) at: Instant,
     /// How long that screen shows each frame.
     pub(crate) frame: Duration,
@@ -16,8 +17,8 @@ pub(crate) struct Refresh {
 pub(crate) trait Refreshes: Debug {
     /// How long the window's own screen shows a frame.
     fn frame(&self) -> Option<Duration>;
-    /// The last refresh the system tells of. It can be another screen's.
-    fn last(&self) -> Option<Refresh>;
+    /// A refresh the system tells of, about now. It can be another screen's.
+    fn near(&self) -> Option<Refresh>;
 }
 
 /// How long a frame is at `numerator / denominator` frames a second.
@@ -26,11 +27,27 @@ pub(crate) fn frame_at_rate(numerator: u32, denominator: u32) -> Option<Duration
     (nanos > 0).then(|| Duration::from_nanos(nanos))
 }
 
-/// How long before `now` a counter of `per_second` ticks stood at `then`. `None` if it has yet to.
-pub(crate) fn ticks_ago(then: u64, now: u64, per_second: u64) -> Option<Duration> {
-    let nanos = u128::from(now.checked_sub(then)?) * 1_000_000_000;
+/// When a counter of `per_second` ticks, which stands at `count` at `now`, stood or will stand at
+/// `then`.
+pub(crate) fn time_of_count(
+    then: u64,
+    (count, now): (u64, Instant),
+    per_second: u64,
+) -> Option<Instant> {
+    let nanos = u128::from(count.abs_diff(then)) * 1_000_000_000;
     let nanos = nanos.checked_div(per_second.into())?;
-    Some(Duration::from_nanos(nanos.try_into().ok()?))
+    let away = Duration::from_nanos(nanos.try_into().ok()?);
+    if then <= count {
+        now.checked_sub(away)
+    } else {
+        now.checked_add(away)
+    }
+}
+
+/// `name` up to its closing 0. What stands after it is left over.
+pub(crate) fn before_nul(name: &[u16]) -> &[u16] {
+    let end = name.iter().position(|unit| *unit == 0);
+    &name[..end.unwrap_or(name.len())]
 }
 
 #[cfg(test)]
@@ -53,18 +70,28 @@ mod tests {
     }
 
     #[test]
-    fn a_counter_says_how_long_ago_it_stood_somewhere() {
-        let ago = |then, now, per_second| ticks_ago(then, now, per_second);
-        assert_eq!(ago(100, 150, 10_000), Some(Duration::from_millis(5)));
-        assert_eq!(ago(100, 100, 10_000), Some(Duration::ZERO));
-        assert_eq!(ago(101, 100, 10_000), None, "ahead of now");
-        assert_eq!(ago(0, 100, 0), None, "a counter that stands");
+    fn a_counter_says_when_it_stood_or_will_stand_somewhere() {
+        let now = Instant::now() + Duration::from_secs(10);
+        let time = |then, count, per_second| time_of_count(then, (count, now), per_second);
+        assert_eq!(time(100, 150, 10_000), Some(now - Duration::from_millis(5)));
+        assert_eq!(time(100, 100, 10_000), Some(now));
+        assert_eq!(time(130, 100, 10_000), Some(now + Duration::from_millis(3)));
+        assert_eq!(time(0, 100, 0), None, "a counter that stands");
         // A counter of 10 MHz a hundred years on.
-        let now = 10_000_000 * 3_155_760_000;
-        assert_eq!(
-            ago(now - 10, now, 10_000_000),
-            Some(Duration::from_micros(1))
-        );
-        assert_eq!(ago(0, u64::MAX, 1), None, "longer than a time can be");
+        let late = 10_000_000 * 3_155_760_000;
+        let micro = Duration::from_micros(1);
+        assert_eq!(time(late - 10, late, 10_000_000), Some(now - micro));
+        assert_eq!(time(0, u64::MAX, 1), None, "longer than a time can be");
+    }
+
+    #[test]
+    fn a_name_ends_at_its_first_nul() {
+        for (name, read) in [
+            (&[7, 8, 0, 9][..], &[7, 8][..]),
+            (&[7, 8], &[7, 8]),
+            (&[0, 9], &[]),
+        ] {
+            assert_eq!(before_nul(name), read);
+        }
     }
 }

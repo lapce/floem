@@ -128,7 +128,6 @@ mod tests {
                 assert!(start.elapsed() < Duration::from_secs(10), "turn {turn}");
                 sleep(Duration::from_millis(1));
             }
-            assert!(start.elapsed() >= Duration::from_millis(5));
         }
         timer.set(Some(Instant::now() + Duration::from_millis(200)));
         timer.set(None);

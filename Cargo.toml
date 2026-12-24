@@ -122,6 +122,7 @@ sha2 = "0.10"
 bitflags = "2.9"
 indexmap = "2"
 rustc-hash.workspace = true
+tracing = "0.1"
 smallvec = "1.15"
 educe = "0.6"
 taffy = { version = "0.16.1", features = ["grid"] }
@@ -173,7 +174,6 @@ understory_virtual_list = "0.1.2"
 
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 muda = { workspace = true }
-tracing = "0.1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rfd = { version = "0.17.1", default-features = true }
@@ -261,7 +261,6 @@ accesskit_consumer = "0.39"
 criterion = { version = "0.8.1", features = ["html_reports"] }
 peniko = { workspace = true }
 serial_test = "3.2"
-tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

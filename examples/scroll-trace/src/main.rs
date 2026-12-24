@@ -10,6 +10,7 @@ use floem::ui_events::ScrollDelta;
 use floem::views::scroll::ScrollChanged;
 use floem::{Timer, Window, event::listener};
 
+mod clock_log;
 mod trace;
 use trace::{Delta, Entry, Frame, summarize};
 
@@ -208,6 +209,9 @@ impl Recorder {
             std::env::consts::ARCH,
             self.window.scale_factor(),
         );
+        for line in clock_log::lines() {
+            text.push_str(&format!("# {line}\n"));
+        }
         for entry in &self.entries {
             text.push_str(&format!("{entry}\n"));
         }
@@ -280,6 +284,7 @@ fn app_view(trace: Trace) -> impl IntoView {
 fn main() {
     let path = std::env::current_dir().unwrap_or_default().join(FILE);
     println!("Writes to {}", path.display());
+    clock_log::keep();
     // Milliseconds of work in each step of the button's motion.
     let work = std::env::var("SCROLL_TRACE_WORK").ok();
     let work = work.and_then(|work| work.parse().ok()).unwrap_or(0);

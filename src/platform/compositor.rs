@@ -19,7 +19,7 @@ use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerf
 use winit::window::Window;
 
 use super::{Duration, Instant};
-use crate::window::refresh::{Refresh, Refreshes, frame_at_rate, ticks_ago};
+use crate::window::refresh::{Refresh, Refreshes, before_nul, frame_at_rate, time_of_count};
 
 /// The compositor, asked for one window.
 #[derive(Debug)]
@@ -55,14 +55,14 @@ impl Refreshes for Compositor {
     fn frame(&self) -> Option<Duration> {
         let display = self.display()?;
         let paths = active_paths()?;
-        let path = paths
-            .iter()
-            .find(|path| source_name(path) == Some(display))?;
+        let path = paths.iter().find(|path| {
+            source_name(path).is_some_and(|name| before_nul(&name) == before_nul(&display))
+        })?;
         let rate = path.targetInfo.refreshRate;
         frame_at_rate(rate.Numerator, rate.Denominator)
     }
 
-    fn last(&self) -> Option<Refresh> {
+    fn near(&self) -> Option<Refresh> {
         // SAFETY: the info is a plain struct whose size is set, and lives through the call.
         let info = unsafe {
             let mut info: DWM_TIMING_INFO = zeroed();
@@ -77,16 +77,14 @@ impl Refreshes for Compositor {
                 && QueryPerformanceFrequency(&mut per_second) != 0
         };
         let now = Instant::now();
-        let counts = counts.then_some((counter, per_second));
-        let (counter, per_second) = counts?;
-        let ago = ticks_ago(
-            info.qpcVBlank,
-            counter.try_into().ok()?,
-            per_second.try_into().ok()?,
-        )?;
+        if !counts {
+            return None;
+        }
+        let count = (counter.try_into().ok()?, now);
+        let at = time_of_count(info.qpcVBlank, count, per_second.try_into().ok()?)?;
         let rate = info.rateRefresh;
         Some(Refresh {
-            at: now.checked_sub(ago)?,
+            at,
             frame: frame_at_rate(rate.uiNumerator, rate.uiDenominator)?,
         })
     }
