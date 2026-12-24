@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.3.0] - 2026-12-24
+## [0.3.0] - 2026-12-25
 
 [What changed](https://github.com/lapce/floem/compare/v0.2.0...v0.3.0)
 

@@ -803,23 +803,25 @@ pub fn do_motion_mode(
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
+    use std::{ops::Range, rc::Rc};
 
     use floem_editor_core::{
         buffer::rope_text::{RopeText, RopeTextVal},
         cursor::{ColPosition, CursorAffinity},
         mode::Mode,
     };
-    use floem_reactive::{Scope, SignalUpdate};
+    use floem_reactive::{Scope, SignalUpdate, SignalWith};
     use lapce_xi_rope::Rope;
-    use peniko::kurbo::{Rect, Size};
+    use peniko::kurbo::{Point, Rect, Size};
 
     use crate::{
         headless::TestRoot,
+        text::Affinity,
         views::editor::{
-            movement::{correct_crlf, end_of_line, move_down, move_up},
-            text::SimpleStyling,
+            movement::{correct_crlf, end_of_line, move_down, move_up, start_of_line},
+            text::{Preedit, SimpleStyling},
             text_document::TextDocument,
+            visual_line::RVLine,
         },
     };
 
@@ -934,5 +936,288 @@ mod tests {
         // Moving up with a horiz starting from position 1 on first line will put cursor at
         // (approximately) position 1 on the next line with content they arrive at
         assert_eq!(offset, 1);
+    }
+
+    /// Lines whose first word goes to the row below the indent at some widths, each with its
+    /// phantom text and where that is.
+    const INDENTED: [(&str, Option<(usize, &str)>); 5] = [
+        (
+            "            serde_json::to_value(Response {}).unwrap();",
+            None,
+        ),
+        ("\t\tserde_json::to_value(Response {}).unwrap();", None),
+        (
+            "            serde_json::to_value(Response {}).unwrap();",
+            Some((12, "value: ")),
+        ),
+        (
+            "            serde_json::to_value(Response {}).unwrap();",
+            Some((33, "value: ")),
+        ),
+        (
+            "            serde_json::to_value(Response {}).unwrap();   ",
+            Some((6, "  ")),
+        ),
+    ];
+
+    /// An editor `width` wide on `line` and a line below it.
+    fn make_wrapped(line: &str, phantom: Option<(usize, &str)>, width: f64) -> Editor {
+        let ed = make_ed(&format!("{line}\nnext"));
+        if let Some((offset, text)) = phantom {
+            ed.doc().preedit().preedit.set(Some(Preedit {
+                text: text.to_string(),
+                cursor: None,
+                offset,
+            }));
+        }
+        ed.viewport.set(Rect::new(0.0, 0.0, width, 1000.0));
+        ed.text_layout(0);
+        ed.text_layout(1);
+        ed
+    }
+
+    /// The text of each row that `line` is drawn on, up to the last with something to see.
+    fn drawn_rows(ed: &Editor, line: usize) -> Vec<Range<usize>> {
+        let layout = ed.text_layout(line);
+        let text = layout.text.text();
+        let last_seen = text.trim_end().len().saturating_sub(1);
+        (0..)
+            .map_while(|row| layout.text.visual_line_text_range(row))
+            .take_while(|row| row.start <= last_seen)
+            .collect()
+    }
+
+    /// How wide the indent of `line` is, and all of the line, in the font of this machine.
+    fn measure(line: &str, phantom: Option<(usize, &str)>) -> (f64, f64) {
+        let layout = make_wrapped(line, phantom, f64::MAX).text_layout(0);
+        let text = layout.text.text();
+        let x_of = |col| layout.text.cursor_point(col, Affinity::Upstream).x;
+        (
+            x_of(text.len() - text.trim_start().len()),
+            x_of(text.trim_end().len()),
+        )
+    }
+
+    /// Runs `check` on each line of `INDENTED` at each width, with what to call it, how wide its
+    /// indent is and the number of rows it is drawn on, and holds that the indent had a row of
+    /// its own at some widths.
+    ///
+    /// The indent is alone at the widths below that of the indent and the first word together: a
+    /// step of a quarter of the indent meets some whatever the font.
+    fn at_each_width(check: impl Fn(&Editor, &str, f64, usize)) {
+        let _root = TestRoot::new();
+        for (line, phantom) in INDENTED {
+            let mut alone = 0;
+            let (indent, whole) = measure(line, phantom);
+            let step = indent / 4.0;
+            let widths = (2..)
+                .map(|n| f64::from(n) * step)
+                .take_while(|width| *width < whole + 2.0 * step);
+            for width in widths {
+                let ed = make_wrapped(line, phantom, width);
+                let rows = drawn_rows(&ed, 0);
+                let text = ed.text_layout(0).text.text().to_string();
+                alone += usize::from(rows.len() > 1 && text[rows[0].clone()].trim().is_empty());
+                let what = format!("{text:?} at {width}, rows {rows:?}");
+                check(&ed, &what, indent, rows.len());
+            }
+            assert!(
+                alone > 2,
+                "{line:?}: the indent is a row of its own at {alone} widths"
+            );
+        }
+    }
+
+    #[test]
+    fn a_line_has_the_rows_it_is_drawn_on() {
+        at_each_width(|ed, what, _, rows| {
+            let layout = ed.text_layout(0);
+            assert_eq!(layout.line_count(), rows, "{what}: count");
+            assert_eq!(layout.start_layout_cols().count(), rows, "{what}: starts");
+            assert_eq!(
+                layout.layout_cols(ed.text_prov(), 0).count(),
+                rows,
+                "{what}: columns"
+            );
+            let line_height = f64::from(ed.line_height(0));
+            let next = ed
+                .screen_lines
+                .with_untracked(|lines| lines.info(RVLine::new(1, 0)))
+                .expect("the next line is on screen");
+            assert_eq!(next.vline_y, rows as f64 * line_height, "{what}: next line");
+            assert_eq!(ed.last_vline().get(), rows, "{what}: last row");
+        });
+    }
+
+    #[test]
+    fn the_caret_goes_through_every_row_of_a_wrapped_indented_line() {
+        at_each_width(|ed, what, _, rows| {
+            let row_of = |offset, affinity| {
+                let row = ed.rvline_of_offset(offset, affinity);
+                if row.line == 0 {
+                    let layout = ed.text_layout(0);
+                    let y = ed.line_point_of_offset(offset, affinity).y as f32;
+                    let drawn = layout.text.visual_line_y(row.line_index).expect("a row");
+                    assert_eq!(
+                        y, drawn,
+                        "{what}: {offset} {affinity:?} is drawn on its row"
+                    );
+                }
+                (row.line, row.line_index)
+            };
+            let mut affinity = CursorAffinity::Forward;
+            let (mut offset, mut horiz) = (1, None);
+            // The caret passes over a row of phantom text alone.
+            let mut expected: Vec<_> = (0..rows)
+                .filter(|row| !ed.rvline_info(RVLine::new(0, *row)).is_empty_phantom())
+                .map(|row| (0, row))
+                .collect();
+            expected.push((1, 0));
+            let mut down = vec![row_of(offset, affinity)];
+            for _ in 1..expected.len() {
+                let (to, x) = move_down(ed, offset, &mut affinity, horiz, Mode::Insert, 1);
+                (offset, horiz) = (to, Some(x));
+                down.push(row_of(offset, affinity));
+            }
+            assert_eq!(down, expected, "{what}: down");
+
+            let mut up = vec![row_of(offset, affinity)];
+            for _ in 1..expected.len() {
+                let (to, x) = move_up(ed, offset, &mut affinity, horiz, Mode::Insert, 1);
+                (offset, horiz) = (to, Some(x));
+                up.push(row_of(offset, affinity));
+            }
+            expected.reverse();
+            assert_eq!(up, expected, "{what}: up");
+        });
+    }
+
+    #[test]
+    fn the_caret_goes_through_centred_lines_one_after_another_at_each_width() {
+        let _root = TestRoot::new();
+        let text = [
+            &format!("{}Apache License", " ".repeat(33)),
+            &format!("{}Version 2.0, January 2004", " ".repeat(27)),
+            &format!("{}http://www.apache.org/licenses/", " ".repeat(24)),
+            "",
+            "   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION",
+            "plain",
+        ]
+        .join("\n");
+        let last_line = text.lines().count() - 1;
+        let ed = make_ed(&text);
+        let line_height = f64::from(ed.line_height(0));
+        let mut alone = 0;
+        let longest = measure(text.lines().nth(4).unwrap(), None).1;
+        // Wider and narrower in turn, so that no row may stay from the width before.
+        for part in [1.7, 0.5, 1.1, 0.35, 0.6, 0.27, 0.8, 0.5, 1.7] {
+            let width = longest * part;
+            ed.viewport.set(Rect::new(0.0, 0.0, width, 2000.0));
+            let rows: Vec<_> = (0..=last_line)
+                .flat_map(|line| (0..drawn_rows(&ed, line).len()).map(move |row| (line, row)))
+                .collect();
+            alone += rows
+                .iter()
+                .filter(|(line, row)| *line < 3 && *row > 0)
+                .count();
+            assert_eq!(ed.last_vline().get() + 1, rows.len(), "{width}: rows");
+
+            // The row the caret is on, by where it is drawn: in the window and in its line.
+            let drawn_on = |offset, affinity| {
+                let line = ed.line_of_offset(offset);
+                let layout = ed.text_layout(line);
+                let y = ed.line_point_of_offset(offset, affinity).y as f32;
+                let row = (0..).find(|row| layout.text.visual_line_y(*row) == Some(y));
+                let top = ed.points_of_offset(offset, affinity).0.y;
+                let row = (line, row.expect("on a row"));
+                let expected = rows.iter().position(|shown| *shown == row).expect("a row");
+                assert_eq!(top, expected as f64 * line_height, "{width}: {offset}");
+                row
+            };
+            for start in [1, 40] {
+                let mut affinity = CursorAffinity::Forward;
+                let (mut offset, mut horiz) = (start, None);
+                let first = rows
+                    .iter()
+                    .position(|row| *row == drawn_on(offset, affinity))
+                    .unwrap();
+                let mut down = vec![drawn_on(offset, affinity)];
+                for _ in first + 1..rows.len() {
+                    let (to, x) = move_down(&ed, offset, &mut affinity, horiz, Mode::Insert, 1);
+                    (offset, horiz) = (to, Some(x));
+                    down.push(drawn_on(offset, affinity));
+                }
+                assert_eq!(down, rows[first..], "{width}: down from {start}");
+                let mut up = vec![drawn_on(offset, affinity)];
+                for _ in 1..rows.len() {
+                    let (to, x) = move_up(&ed, offset, &mut affinity, horiz, Mode::Insert, 1);
+                    (offset, horiz) = (to, Some(x));
+                    up.push(drawn_on(offset, affinity));
+                }
+                up.reverse();
+                assert_eq!(up, rows, "{width}: up again after {start}");
+            }
+            // A click on each row finds that row.
+            for (at, row) in rows.iter().enumerate() {
+                let y = (at as f64 + 0.5) * line_height;
+                let (offset, _, affinity) =
+                    ed.offset_of_point(Mode::Insert, Point::new(longest * 0.07, y));
+                assert_eq!(drawn_on(offset, affinity), *row, "{width}: a click");
+            }
+        }
+        assert!(alone > 0, "the centred lines wrapped");
+    }
+
+    #[test]
+    fn home_end_and_a_click_stay_on_their_row_of_a_wrapped_indented_line() {
+        at_each_width(|ed, what, indent, rows| {
+            let line_height = f64::from(ed.line_height(0));
+            for row in 0..rows {
+                let info = ed.rvline_info(RVLine::new(0, row));
+                if info.is_empty_phantom() {
+                    continue;
+                }
+                let y = (row as f64 + 0.5) * line_height;
+                for x in [0.0, indent / 4.0, indent * 0.8, indent * 50.0] {
+                    let (at, _, affinity) = ed.offset_of_point(Mode::Insert, Point::new(x, y));
+                    let on = ed.rvline_of_offset(at, affinity);
+                    assert_eq!(on, info.rvline, "{what}: a click at {x} on row {row}");
+
+                    let mut end = affinity;
+                    let (to, _) = end_of_line(ed, &mut end, at, Mode::Insert);
+                    assert_eq!(to, info.interval.end, "{what}: End on row {row}");
+                    assert_eq!(ed.rvline_of_offset(to, end), on, "{what}: End on row {row}");
+
+                    let mut home = affinity;
+                    let (to, _) = start_of_line(ed, &mut home, at);
+                    assert_eq!(to, info.interval.start, "{what}: Home on row {row}");
+                    assert_eq!(
+                        ed.rvline_of_offset(to, home),
+                        on,
+                        "{what}: Home on row {row}"
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn whitespace_at_the_end_of_a_line_has_no_row_of_its_own() {
+        let _root = TestRoot::new();
+        let spaces = " ".repeat(200);
+        let width = 2.0 * measure("word", None).1;
+        for (line, rows) in [("", 1), ("   ", 1), (&*spaces, 1), ("\t\t", 1)] {
+            let ed = make_wrapped(line, None, width);
+            let layout = ed.text_layout(0);
+            assert_eq!(layout.line_count(), rows, "{line:?}: count");
+            assert_eq!(
+                layout.start_layout_cols().collect::<Vec<_>>(),
+                vec![0; rows],
+                "{line:?}: starts"
+            );
+        }
+        let ed = make_wrapped(&format!("word{spaces}"), None, width);
+        assert_eq!(ed.text_layout(0).line_count(), 1, "trailing spaces");
+        assert_eq!(ed.last_vline().get(), 1, "trailing spaces");
     }
 }
