@@ -505,6 +505,9 @@ fn show_saved() {
 }
 ```
 
+- Code that compared the token its `exec_after` closure was given, to see if it was still the latest, keeps the `Timer` that `Timer::after` returns and calls `cancel()` on it when another takes its place. `Timer::debounce` does that for a signal.
+- `Window::remove_overlay` takes an overlay from its own window, and does nothing for one of another window. `remove_overlay` found the window by itself. An app with several windows keeps the `Window` along with the id.
+
 A window's view function is given the `Window`, where it had a `WindowId`, and the config goes in without `Some`. `launch` takes no config, so an app that needs one starts with `Application::new()`:
 
 ```rust,ignore
@@ -927,7 +930,7 @@ These still work and will go in a later version. The warning says the same. Func
 
 | Deprecated | Use |
 |---|---|
-| every method of `Style` that ends in `_pct`, such as `width_pct(50.0)` | the one without, such as `width(50.pct())` |
+| every method of `Style` that ends in `_pct`, such as `width_pct(50.0)` | the one without, such as `width(50.pct())`, with `UnitExt` in scope, which is in the prelude. For 100 percent there are `width_full()`, `height_full()`, `size_full()` and the like. |
 | `action::open_file` | `FileDialog::new()`, ending in `.open(..)` |
 | `action::save_as` | `FileDialog::new()`, ending in `.save(..)` |
 | `Application::window` | `open_window` |
