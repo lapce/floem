@@ -514,7 +514,7 @@ impl HeadlessHarness {
     }
 
     /// Sends a platform window event to the window, as a real window's event loop delivers it.
-    fn send(&mut self, event: winit::event::WindowEvent) -> EventResult {
+    pub(crate) fn send(&mut self, event: winit::event::WindowEvent) -> EventResult {
         self.clone_send(event)
     }
 

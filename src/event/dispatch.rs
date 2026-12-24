@@ -875,7 +875,8 @@ impl RouteCx<'_, '_> {
     }
 
     /// Dispatches a wheel event along the path its gesture has taken, or lets it take one: to the
-    /// view that has captured the pointer, or the one under it.
+    /// view that has captured the pointer, or the one under it. If nobody stops it on its way, the
+    /// scroll view that has the gesture gets it in any case.
     fn dispatch_wheel_of_gesture(&mut self) {
         let pointer = self.event.pointer_info();
         if let Some(at) = self.event.point().zip(pointer) {
@@ -899,10 +900,18 @@ impl RouteCx<'_, '_> {
         };
         let target = path[0];
         self.dispatch = Some(DispatchSequenceIter::new(path).collect());
-        self.dispatch(RouteKind::Directed {
+        let stopped = self.dispatch(RouteKind::Directed {
             target,
             phases: Phases::STANDARD,
         });
+        // A view that passed the gesture on to its scroll view can be gone or hidden by now.
+        let root = self.gcx.window_state.root_view_id;
+        if stopped.is_none()
+            && let Some(scroll) = self.gcx.window_state.gestures.scroll(root)
+            && self.given.answer(scroll).is_none()
+        {
+            self.dispatch_event_cx(&Dispatch::target(scroll.element_id()));
+        }
     }
 
     /// Spatial hit-test routing. Updates hover/focus/pointer state, then

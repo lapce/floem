@@ -27,12 +27,14 @@ const WHEEL_ROOM: f64 = 10.0;
 const AXIS_RATIO: f64 = 2.0;
 const AXIS_ROOM: f64 = 8.0;
 
-/// The end of a swipe whose speed momentum takes on, the least time that is counted for a swipe,
-/// since one that waited for a busy app comes all at once and no event has a time, the least speed in logical pixels a second,
-/// and what slows it, in 1 / s: GTK's `DECELERATION_FRICTION`.
+/// Momentum takes on the speed of the last part of a swipe, this long.
 const SPEED_OVER: Duration = Duration::from_millis(100);
+/// A swipe counts as at least this long. One that waited for a busy app comes all at once, and no
+/// event has a time.
 const LEAST_TIME: Duration = Duration::from_millis(40);
+/// Below this speed, in logical pixels a second, a swipe has no momentum.
 const LEAST_SPEED: f64 = 50.0;
+/// What slows momentum, in 1 / s: GTK's `DECELERATION_FRICTION`.
 const FRICTION: f64 = 4.0;
 
 /// Whether the system leaves the momentum of a touchpad to the app. Only Wayland both tells when
@@ -308,6 +310,14 @@ impl Gestures {
         if let Some(gesture) = self.current_mut() {
             gesture.path = Some(path.into());
         }
+    }
+
+    /// The scroll view that has the gesture whose event is routed, if it is still there.
+    pub(crate) fn scroll(&self, root: ViewId) -> Option<ViewId> {
+        let gesture = self.current()?;
+        gesture
+            .scroll
+            .filter(|_| !gesture.has_lost_its_scroll(root))
     }
 
     /// Whether the event that is handled can move the scroll view `view`: none has its gesture yet,
@@ -673,6 +683,80 @@ mod tests {
         assert_eq!((y(text), y(page)), (200.0, 0.0));
         window.swipe(&[(0.0, 30.0)]);
         assert_eq!((y(text), y(page)), (200.0, 30.0));
+    }
+
+    #[test]
+    fn a_scroll_view_at_its_end_gets_each_event_of_its_gesture_once() {
+        let heard = Rc::new(RefCell::new(0));
+        let hear = heard.clone();
+        let (mut window, inner, _) = nested(|scroll| {
+            scroll.on_event_cont(listener::PointerWheel, move |_, _| *hear.borrow_mut() += 1)
+        });
+        window.swipe(&[(0.0, 250.0), (0.0, 30.0), (0.0, 30.0)]);
+        assert_eq!((y(inner), *heard.borrow()), (200.0, 5), "with its two ends");
+    }
+
+    /// A bar over a text hands its wheel to the text. Once it has scrolled out it hides, or is gone.
+    /// The view around both `stops` the wheel, or lets it go on.
+    fn over_a_bar(source: ScrollSource, goes: bool, stops: bool) -> f64 {
+        let mut id = None;
+        let mut window = Window::open(|| {
+            let at = RwSignal::new(0.0);
+            let text = Scroll::new(tall(5000.0))
+                .on_scroll(move |shown| at.set(shown.y0))
+                .style(|s| s.size(100.0, 100.0));
+            let text_id = text.view_id();
+            id = Some(text_id);
+            let is_out = Memo::new(move |_| at.get() > 60.0);
+            let bar = move || {
+                Empty::new()
+                    .on_event(listener::PointerWheel, move |cx, _| cx.pass_to(text_id))
+                    .style(move |s| {
+                        if is_out.get() {
+                            return s.hide();
+                        }
+                        let s = s.absolute().size(100.0, 20.0).pointer_events_auto();
+                        s.margin_top(40.0 - at.get())
+                    })
+            };
+            let bars = Stack::new()
+                .children(move || {
+                    if goes && is_out.get() {
+                        Empty::new().style(|s| s.hide()).into_any()
+                    } else {
+                        bar().into_any()
+                    }
+                })
+                .style(|s| s.absolute().size_full().pointer_events_none());
+            let around = Stack::new().children((text, bars));
+            around.on_event(listener::PointerWheel, move |_, _| {
+                if stops {
+                    EventPropagation::Stop
+                } else {
+                    EventPropagation::Continue
+                }
+            })
+        });
+        if source == ScrollSource::Touchpad {
+            window.touch(ScrollPhase::Started, (0.0, 0.0));
+        }
+        for _ in 0..4 {
+            window.event(source, ScrollPhase::Moved, (0.0, 30.0));
+            window.update();
+        }
+        y(id.unwrap())
+    }
+
+    #[test]
+    fn a_gesture_reaches_its_scroll_view_when_the_view_that_handed_it_on_is_gone_or_hidden() {
+        for (stops, right) in [(false, 120.0), (true, 90.0)] {
+            for source in [ScrollSource::Wheel, ScrollSource::Touchpad] {
+                for goes in [true, false] {
+                    let went = over_a_bar(source, goes, stops);
+                    assert_eq!(went, right, "{source:?}, goes: {goes}, stops: {stops}");
+                }
+            }
+        }
     }
 
     /// A scroll view and a listener around it, in a scroll view, each of which can be taken away.
