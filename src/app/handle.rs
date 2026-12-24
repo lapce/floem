@@ -12,7 +12,7 @@ use std::{collections::HashMap, rc::Rc, time::Duration};
 use winit::{
     data_transfer::TypeHint,
     dpi::{LogicalPosition, LogicalSize},
-    event::WindowEvent,
+    event::{PointerKind, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow},
     window::{Theme, WindowId},
 };
@@ -462,9 +462,15 @@ impl ApplicationHandle {
             WindowEvent::PointerMoved { .. } => {
                 //already handled by the ui-events reducer
             }
-            WindowEvent::PointerEntered { .. } => {
-                //already handled by the ui-events reducer
+            WindowEvent::PointerEntered {
+                position,
+                kind: PointerKind::Mouse,
+                ..
+            } => {
+                let point: LogicalPosition<f64> = position.to_logical(event_scale);
+                window_handle.pointer_entered(Point::new(point.x, point.y));
             }
+            WindowEvent::PointerEntered { .. } => {}
             WindowEvent::PointerLeft { .. } => {
                 //already handled by the ui-events reducer
             }

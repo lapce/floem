@@ -892,6 +892,14 @@ impl WindowHandle {
         self.event(Event::Pointer(pointer_event));
     }
 
+    /// The pointer came into the window at `point`, which can be with no move of its own, as when
+    /// the window opened under it.
+    pub(crate) fn pointer_entered(&mut self, point: Point) {
+        self.window_state.last_pointer.0 = point;
+        self.window_state.pointer_is_inside = true;
+        self.event(Event::Window(WindowEvent::ChangeUnderCursor));
+    }
+
     /// Handles a wheel event of the system's.
     pub(crate) fn wheel(&mut self, event: PointerWheelEvent) {
         // A finger on the touchpad or a turn of the wheel ends floem's own momentum.

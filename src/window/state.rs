@@ -203,6 +203,8 @@ pub struct WindowState {
     pub(crate) needs_cursor_resolution: bool,
     pub(crate) last_cursor_icon: CursorIcon,
     pub(crate) last_pointer: (Point, PointerInfo),
+    /// Whether the pointer is in the window. If not, nothing is under its last place.
+    pub(crate) pointer_is_inside: bool,
     pub(crate) keyboard_navigation: bool,
     /// The last focus request or clear since the last style pass, applied after that pass.
     pub(crate) pending_focus: Option<PendingFocus>,
@@ -336,6 +338,7 @@ impl WindowState {
                     pointer_type: ui_events::pointer::PointerType::Unknown,
                 },
             ),
+            pointer_is_inside: false,
             keyboard_navigation: false,
             pending_focus: None,
             restore_scopes: FxHashSet::default(),
@@ -1242,6 +1245,9 @@ impl WindowState {
         for damage_rect in &dirty_rects {
             if damage_rect.contains(pointer.0) {
                 clear_hit_test_cache();
+                if !self.pointer_is_inside {
+                    continue;
+                }
                 let root_element_id = self.root_view_id.element_id();
                 crate::event::GlobalEventCx::new(
                     self,

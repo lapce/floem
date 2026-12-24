@@ -28,6 +28,8 @@
 - A swipe that begins near an axis stays on it.
 - On Wayland the content goes on after a swipe on a touchpad and slows down, as on macOS. A listener of `PointerWheel` hears that as events of the source `Momentum`. It ran in a real Wayland window with a made-up touchpad, and nobody has tried it by hand yet.
 - A `Scroll` shows its content on whole pixels of the screen, so text keeps its shape while it moves. At the end of its content it shows that to the last part of a pixel. `ScrollChanged`, `on_scroll` and `ViewId::child_translation` tell the place that shows, so what an app puts beside the content stays in line with it. A slow swipe still adds up.
+- A view that moves under the last place of a pointer that has left the window is not hovered. It heard `PointerEnter` and kept the hover style, as when a list scrolled on after the pointer had gone.
+- A window knows where the pointer is as it comes in, not only once it moves. In a window that opened under a resting pointer the wheel did nothing until then.
 - A window paints at whole frames of its screen. An animation, a transition or a loop of `Timer::next_frame` used to be late by its own work: one that needs 3 ms got 90 frames a second on a screen of 120 Hz, and during a transition a window on X11 painted as fast as it could. On Wayland and the web a frame comes when the system takes one.
 - All that a window does in one frame reads the same time from `ViewId::now`: transitions, animations, the actions of `Timer::next_frame`.
 - An action of `Timer::next_frame` asked for in a hidden window runs once the window shows. It used to be dropped.
