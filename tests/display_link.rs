@@ -227,13 +227,16 @@ mod macos {
                 }
             }
         };
-        // The next frame passes in the middle of the sleep, unless the sleep goes on for longer.
-        for _ in 0..100 {
+        // The next frame passes in the sleep. The longer the sleep goes on after it, the more often
+        // the link leaves that frame out and calls for the one after.
+        for late in [10, 20, 30, 40].iter().cycle().take(200) {
             let (before, _) = next();
-            std::thread::sleep((before + frame * 3 / 2).saturating_duration_since(Instant::now()));
+            let until = before + frame * (100 + late) / 100;
+            std::thread::sleep(until.saturating_duration_since(Instant::now()));
             let (timestamp, came) = next();
             let frames = (timestamp - before).as_secs_f64() / frame.as_secs_f64();
-            if came - timestamp > frame / 4 && (frames - 1.0).abs() < 0.05 {
+            // One that is on time comes within a hundredth of a frame.
+            if came - timestamp > frame / 20 && (frames - 1.0).abs() < 0.02 {
                 return;
             }
         }
