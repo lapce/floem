@@ -981,13 +981,20 @@ fn a_macos_window_has_the_frames_of_its_display_and_none_at_rest(app: &App) {
     let frame = sorted[sorted.len() / 2];
     for work in [0.0, 3.0, 10.0, 20.0] {
         let sorted = gaps_of(app, &format!("work {work}"));
+        // Once the app is a whole frame behind, the display calls at that very moment, between two
+        // of its frames, and with the next call it is back at them.
+        let may_be_late = work > frame;
+        let mut since_a_frame = 0.0;
         for gap in gaps_in_order() {
-            let frames = gap / frame;
-            assert!(
-                frames > 0.5 && (frames - frames.round()).abs() < 0.02,
-                "{work} of {frame}: {:?}",
-                gaps_in_order()
-            );
+            let was_late = since_a_frame > 0.0;
+            since_a_frame += gap;
+            let frames = since_a_frame / frame;
+            if frames > 0.5 && (frames - frames.round()).abs() < 0.02 {
+                since_a_frame = 0.0;
+            } else {
+                let all = gaps_in_order();
+                assert!(may_be_late && !was_late, "{work} of {frame}: {all:?}");
+            }
         }
         if work < frame * 0.7 {
             let middle = sorted[sorted.len() / 2];
@@ -1202,7 +1209,8 @@ fn a_window_closed_in_the_turn_it_opened_leaves_the_others_running(app: &App) {
     app.until("only the first window is open", || app.windows().len() == 1);
     app.counts();
     app.click(Role::Image, "box");
-    assert!(app.counts().paints > 0, "the first window paints");
+    // A settle does not wait for the paint, which comes with the next frame.
+    app.until("the first window paints", || app.counts().paints > 0);
     assert_eq!(app.colour_of(Role::Image, "box"), BLUE);
     app.click(Role::Button, "open");
     let later = app.other();
