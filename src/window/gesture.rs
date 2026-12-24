@@ -390,9 +390,7 @@ impl Gestures {
         };
         let is_at_end = swipe.scroll.is_some() && !self.has_moved && momentum.told != Vec2::ZERO;
         let target = swipe.path.as_ref().and_then(|path| path.first());
-        is_at_end
-            || swipe.has_lost_its_scroll(root)
-            || target.is_none_or(|target| is_gone(target.owning_id(), root))
+        is_at_end || target.is_none_or(|target| is_gone(target.owning_id(), root))
     }
 
     /// Ends momentum, and returns the event that says so if one said that it began.
