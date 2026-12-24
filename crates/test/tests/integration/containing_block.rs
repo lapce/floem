@@ -394,7 +394,7 @@ fn removing_a_moved_box_and_running_a_frame_is_safe() {
     let root = TestRoot::new();
     let shown = RwSignal::new(true);
     let parent = Stack::new()
-        .children((Stack::new().stateful_children(
+        .children((Stack::new().children_from(
             move || shown.get(),
             |shown| {
                 if shown {

@@ -550,7 +550,7 @@ mod tests {
     #[test]
     fn a_row_replaced_before_its_reactive_children_are_built_leaves_none() {
         replace_a_row_twice(|child| Stack::new().children(move || child()));
-        replace_a_row_twice(|child| Stack::new().stateful_children(|| (), move |_| [child()]));
+        replace_a_row_twice(|child| Stack::new().children_from(|| (), move |_| [child()]));
         replace_a_row_twice(|child| {
             Stack::new().keyed_children(|| [0], |key| *key, move |_| child())
         });

@@ -595,9 +595,9 @@ mod leaving_tests {
         ("children", |n, child| {
             Stack::new().children(move || child(n.get())).into_any()
         }),
-        ("stateful_children", |n, child| {
+        ("children_from", |n, child| {
             Stack::new()
-                .stateful_children(move || n.get(), move |n| vec![child(n)])
+                .children_from(move || n.get(), move |n| vec![child(n)])
                 .into_any()
         }),
         ("keyed_children", |n, child| {
@@ -726,7 +726,7 @@ mod leaving_tests {
     fn a_text_input_can_be_replaced_while_events_for_it_wait() {
         let n = RwSignal::new(0);
         let root = TestRoot::new();
-        let view = Stack::new().stateful_children(
+        let view = Stack::new().children_from(
             move || n.get(),
             |n| TextInput::new(RwSignal::new(n.to_string())),
         );
@@ -743,8 +743,8 @@ mod leaving_tests {
         type Give = fn(Stack, Rc<dyn Fn() -> AnyView>) -> Stack;
         let ways: [(&str, Give); 3] = [
             ("children", |s, child| s.children(move || child())),
-            ("stateful_children", |s, child| {
-                s.stateful_children(|| (), move |()| vec![child()])
+            ("children_from", |s, child| {
+                s.children_from(|| (), move |()| vec![child()])
             }),
             ("keyed_children", |s, child| {
                 s.keyed_children(|| [0], |n| *n, move |_| child())
@@ -785,7 +785,7 @@ mod leaving_tests {
         let (l, b) = (log.clone(), built.clone());
         let clicks = Rc::new(RefCell::new(Vec::new()));
         let clicked = clicks.clone();
-        let view = Stack::new().stateful_children(
+        let view = Stack::new().children_from(
             move || n.get(),
             move |n| {
                 let clicked = clicked.clone();
@@ -846,7 +846,7 @@ mod leaving_tests {
             let first = setter.0;
             let view = Stack::new()
                 .children(setter)
-                .stateful_children(move || n.get(), move |n| child(n, &l, &b));
+                .children_from(move || n.get(), move |n| child(n, &l, &b));
             let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
             harness.settle().unwrap();
             log.borrow_mut().clear();
@@ -868,8 +868,8 @@ mod leaving_tests {
         let n = RwSignal::new(0);
         let root = TestRoot::new();
         let (l, b) = (log.clone(), built.clone());
-        let parent = Reader::new("parent", &log)
-            .stateful_children(move || n.get(), move |n| child(n, &l, &b));
+        let parent =
+            Reader::new("parent", &log).children_from(move || n.get(), move |n| child(n, &l, &b));
         let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
         harness.settle().unwrap();
         let tell = || {
@@ -906,7 +906,7 @@ mod leaving_tests {
             .on_event_cont(Told::listener(), move |_, _| {
                 l.borrow_mut().push(("parent".into(), "listener"));
             })
-            .stateful_children(
+            .children_from(
                 move || n.get(),
                 move |n| {
                     let view = Empty::new().on_cleanup(move || {

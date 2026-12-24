@@ -9,12 +9,12 @@ use crate::{
     view::{AnyView, ChildReplacer, View},
 };
 
-/// A [`DynamicContainer`] for one signal: use [`ParentView::stateful_children`](crate::ParentView::stateful_children)
+/// A [`DynamicContainer`] for one signal: use [`ParentView::children_from`](crate::ParentView::children_from)
 /// or [`ParentView::children`](crate::ParentView::children) with a closure.
 #[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use `Stack::new().stateful_children(..)`, or `children` with a closure"
+    note = "use `Stack::new().children_from(..)`, or `children` with a closure"
 )]
 #[macro_export]
 macro_rules! dyn_view {
@@ -41,12 +41,12 @@ macro_rules! dyn_view {
 
 /// A container for a dynamically updating View. See [`dyn_container`].
 ///
-/// `Stack::new().stateful_children(update_view, child_fn)` builds the same tree and behaves the
-/// same way; see [`ParentView::stateful_children`](crate::ParentView::stateful_children).
+/// `Stack::new().children_from(update_view, child_fn)` builds the same tree and behaves the
+/// same way; see [`ParentView::children_from`](crate::ParentView::children_from).
 #[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use `Stack::new().stateful_children(..)`, or `children` with a closure"
+    note = "use `Stack::new().children_from(..)`, or `children` with a closure"
 )]
 pub struct DynamicContainer<T: 'static> {
     id: ViewId,
@@ -135,7 +135,7 @@ impl<T: 'static> DynamicContainer<T> {
 #[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use `Stack::new().stateful_children(..)`, or `children` with a closure"
+    note = "use `Stack::new().children_from(..)`, or `children` with a closure"
 )]
 #[allow(deprecated)]
 #[cfg_attr(debug_assertions, track_caller)]

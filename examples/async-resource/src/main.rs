@@ -181,7 +181,7 @@ fn stat_item(label: &str, value: u32) -> impl IntoView {
 
 fn user_display(user_resource: Resource<Option<UserResult>>) -> impl IntoView {
     Stack::new()
-        .children(Stack::new().stateful_children(
+        .children(Stack::new().children_from(
             move || user_resource.get(),
             |result| {
                 match result {
@@ -373,7 +373,7 @@ fn app_view() -> impl IntoView {
             .style(|s| s.items_start().margin_bottom(20.0))
     };
 
-    let loading_indicator = Stack::new().stateful_children(
+    let loading_indicator = Stack::new().children_from(
         move || user_resource.is_loading(),
         |is_loading| {
             if is_loading {
@@ -387,7 +387,7 @@ fn app_view() -> impl IntoView {
     );
 
     // Rate limit indicator
-    let rate_limit_indicator = Stack::new().stateful_children(
+    let rate_limit_indicator = Stack::new().children_from(
         move || {
             if let Some(Err(ApiError::RateLimit { reset_time })) = user_resource.get() {
                 Some(reset_time)

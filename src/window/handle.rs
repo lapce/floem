@@ -5119,7 +5119,7 @@ mod close_tests {
         let (w, size, r) = (waiting.clone(), window_size.clone(), read.clone());
         let mut handle = open(move || {
             Stack::new()
-                .stateful_children(
+                .children_from(
                     move || value.get(),
                     move |v| {
                         if v == 0 {

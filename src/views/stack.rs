@@ -10,7 +10,7 @@ use crate::{
 ///
 /// A stack gets its children from [`ParentView`] calls: [`ParentView::children`] for a fixed
 /// list or, given a closure, children that follow reactive state, and
-/// [`ParentView::stateful_children`] and [`ParentView::keyed_children`] for finer control.
+/// [`ParentView::children_from`] and [`ParentView::keyed_children`] for finer control.
 ///
 /// ## Example
 /// ```rust

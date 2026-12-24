@@ -41,12 +41,12 @@ const NESTED: [(&str, Nest); 4] = [
         };
         Stack::new().children(children).into_any()
     }),
-    ("stateful_children", |runs, outer, own| {
+    ("children_from", |runs, outer, own| {
         let state = move || {
             add(&runs);
             outer.get() + own.get()
         };
-        Stack::new().stateful_children(state, Label::new).into_any()
+        Stack::new().children_from(state, Label::new).into_any()
     }),
     ("dyn_stack", |runs, outer, own| {
         let items = move || {
@@ -80,9 +80,9 @@ const OUTER: [(&str, Outer); 5] = [
             })
             .into_any()
     }),
-    ("stateful_children", |shown, item| {
+    ("children_from", |shown, item| {
         Stack::new()
-            .stateful_children(
+            .children_from(
                 move || shown.get(),
                 move |shown| shown.into_iter().map(|n| item(n)).collect::<Vec<_>>(),
             )
@@ -279,13 +279,13 @@ const LOOKS: [(&str, Look); 4] = [
         };
         Stack::new().children(look).into_any()
     }),
-    ("stateful_children", |found, again| {
+    ("children_from", |found, again| {
         let look = move |_| {
             found.borrow_mut().push(Context::get::<Provided>());
             Empty::new()
         };
         Stack::new()
-            .stateful_children(move || again.get(), look)
+            .children_from(move || again.get(), look)
             .into_any()
     }),
     ("dyn_stack", |found, again| {

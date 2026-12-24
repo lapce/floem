@@ -123,7 +123,7 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
     let hovered_event: RwSignal<Option<ProfileEvent>> = RwSignal::new(None);
 
     let event_tooltip = Stack::new()
-        .stateful_children(
+        .children_from(
             move || hovered_event.get(),
             move |hovered_event| {
                 if let Some(event) = hovered_event {
@@ -172,7 +172,7 @@ fn profile_view(profile: &Rc<Profile>) -> impl IntoView {
         .style(|s| s.min_width(230.0).flex_grow(1.0));
 
     let timeline = Stack::new()
-        .stateful_children(
+        .children_from(
             move || selected.get().and_then(|row| all_frames.get(row)).cloned(),
             move |selected_frame| {
                 if let Some(frame) = selected_frame {
@@ -299,7 +299,7 @@ pub fn profiler(window_id: WindowId) -> impl IntoView {
     });
 
     let lower = Stack::new()
-        .stateful_children(
+        .children_from(
             move || profile.get(),
             move |profile| {
                 if let Some(profile) = profile {

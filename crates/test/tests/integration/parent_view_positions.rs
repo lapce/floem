@@ -18,14 +18,14 @@ enum Method {
     /// `children` with one view.
     Child,
     Children,
-    /// `stateful_children` with a function that returns one view.
-    StatefulChild,
+    /// `children_from` with a function that returns one view.
+    ChildFrom,
     /// `children` with a closure.
     DerivedChildren,
     KeyedChildren,
     /// `children` with a closure that returns one view.
     DerivedChildrenOne,
-    StatefulChildren,
+    ChildrenFrom,
 }
 
 use Method::*;
@@ -33,22 +33,22 @@ use Method::*;
 const METHODS: [Method; 7] = [
     Child,
     Children,
-    StatefulChild,
+    ChildFrom,
     DerivedChildren,
     KeyedChildren,
     DerivedChildrenOne,
-    StatefulChildren,
+    ChildrenFrom,
 ];
 
 const REACTIVE: [Method; 5] = [
-    StatefulChild,
+    ChildFrom,
     DerivedChildren,
     KeyedChildren,
     DerivedChildrenOne,
-    StatefulChildren,
+    ChildrenFrom,
 ];
 
-const MANY: [Method; 3] = [DerivedChildren, KeyedChildren, StatefulChildren];
+const MANY: [Method; 3] = [DerivedChildren, KeyedChildren, ChildrenFrom];
 
 impl Method {
     fn reactive(self) -> bool {
@@ -149,9 +149,9 @@ impl Call {
     fn expected(&self) -> Vec<String> {
         let name = &self.name;
         match self.method {
-            Child | StatefulChild | DerivedChildrenOne => vec![name.clone()],
+            Child | ChildFrom | DerivedChildrenOne => vec![name.clone()],
             Children => vec![format!("{name}.0"), format!("{name}.1")],
-            DerivedChildren | KeyedChildren | StatefulChildren => (0..self.count.get_untracked())
+            DerivedChildren | KeyedChildren | ChildrenFrom => (0..self.count.get_untracked())
                 .map(|i| format!("{name}.{i}"))
                 .collect(),
         }
@@ -162,9 +162,7 @@ impl Call {
         match self.method {
             Child => parent.children(t.view(name)),
             Children => parent.children([t.view(format!("{name}.0")), t.view(format!("{name}.1"))]),
-            StatefulChild => {
-                parent.stateful_children(move || count.get(), move |_| t.view(name.clone()))
-            }
+            ChildFrom => parent.children_from(move || count.get(), move |_| t.view(name.clone())),
             DerivedChildren => parent.children(move || {
                 (0..count.get())
                     .map(|i| t.view(format!("{name}.{i}")))
@@ -179,7 +177,7 @@ impl Call {
                 count.get();
                 t.view(name.clone())
             }),
-            StatefulChildren => parent.stateful_children(
+            ChildrenFrom => parent.children_from(
                 move || count.get(),
                 move |n| {
                     (0..n)
@@ -454,7 +452,7 @@ fn after_the_parents_removal_no_childs_effect_runs() {
     let mut failures = Vec::new();
     for calls in [
         vec![Call::new(DerivedChildrenOne, "x", 1)],
-        vec![Call::new(StatefulChild, "x", 1)],
+        vec![Call::new(ChildFrom, "x", 1)],
         vec![
             Call::new(DerivedChildren, "x", 1),
             Call::new(DerivedChildren, "y", 1),
@@ -465,8 +463,8 @@ fn after_the_parents_removal_no_childs_effect_runs() {
         ],
         vec![Call::new(DerivedChildrenOne, "x", 1)],
         vec![
-            Call::new(StatefulChildren, "x", 1),
-            Call::new(StatefulChildren, "y", 1),
+            Call::new(ChildrenFrom, "x", 1),
+            Call::new(ChildrenFrom, "y", 1),
         ],
     ] {
         let methods: Vec<Method> = calls.iter().map(|c| c.method).collect();
@@ -491,12 +489,11 @@ fn after_the_parents_removal_no_childs_effect_runs() {
 #[derive(Clone, Copy, Debug)]
 enum ScopedCall {
     Derived,
-    Stateful,
+    From,
     Keyed,
 }
 
-const SCOPED_CALLS: [ScopedCall; 3] =
-    [ScopedCall::Derived, ScopedCall::Stateful, ScopedCall::Keyed];
+const SCOPED_CALLS: [ScopedCall; 3] = [ScopedCall::Derived, ScopedCall::From, ScopedCall::Keyed];
 
 /// A view with a scope of its own, holding an effect on `probe`. `runs` gets one entry per
 /// view built, counting its effect's runs.
@@ -538,7 +535,7 @@ fn scoped_parent(
             source.get();
             vec![scoped_child(probe, runs.clone())]
         }),
-        ScopedCall::Stateful => overlay.stateful_children(
+        ScopedCall::From => overlay.children_from(
             move || source.get(),
             move |_| vec![scoped_child(probe, runs.clone())],
         ),

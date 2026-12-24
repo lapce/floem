@@ -91,7 +91,7 @@ pub fn app_view() -> impl IntoView {
         })
         .on_click(move |_| did_booking.set(true));
 
-    let success_message = Stack::new().stateful_children(
+    let success_message = Stack::new().children_from(
         move || (did_booking.get(), flight_mode.get()),
         move |value| match value {
             (true, FlightMode::OneWay) => Label::new(oneway_message(start_text.get())).into_any(),

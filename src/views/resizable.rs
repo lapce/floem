@@ -861,7 +861,7 @@ mod tests {
     #[test]
     fn panes_given_by_state_or_by_key_come_and_go_with_their_handles() {
         followed(|shown| {
-            Resizable::new().stateful_children(
+            Resizable::new().children_from(
                 move || shown.get(),
                 |shown| shown.into_iter().map(|w| pane(w.into())),
             )
