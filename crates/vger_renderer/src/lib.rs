@@ -419,7 +419,6 @@ impl Renderer for VgerRenderer {
         let (_, _, scale) = self.scale_components();
 
         let clip = self.clips.bounds();
-        let font_blob_id = font.data.id();
         let _color = match &props.brush {
             peniko::Brush::Solid(color) => Color::from(*color),
             _ => return,
@@ -427,19 +426,8 @@ impl Renderer for VgerRenderer {
         let Some(paint) = self.brush_to_paint(props.brush) else {
             return;
         };
-        let skew = props
-            .glyph_transform
-            .map(|transform| transform.as_coeffs()[0].atan().to_degrees() as f32);
-        let embolden = scaled_embolden_strength(self.font_embolden, scale);
-        let run = RunGlyphs {
-            font_blob_id,
-            font_index: font.index,
-            scaled_size: props.font_size * scale as f32,
-            hint: props.hint,
-            instance: self.vger.font_instance(props.normalized_coords),
-            embolden,
-            skew,
-        };
+        let instance = self.vger.font_instance(props.normalized_coords);
+        let run = RunGlyphs::new(props, scale, self.font_embolden, instance);
         let Some(font_ref) = FontRef::from_index(font.data.data(), run.font_index as usize) else {
             return;
         };
@@ -725,6 +713,23 @@ struct RunGlyphs {
 }
 
 impl RunGlyphs {
+    fn new(
+        props: &GlyphRunProps<'_>,
+        scale: f64,
+        font_embolden: f32,
+        instance: FontInstance,
+    ) -> Self {
+        Self {
+            font_blob_id: props.font.data.id(),
+            font_index: props.font.index,
+            scaled_size: props.font_size * scale as f32,
+            hint: props.hint,
+            instance,
+            embolden: scaled_embolden_strength(font_embolden, scale),
+            skew: props.slant_degrees(),
+        }
+    }
+
     /// The cache key for glyph `glyph_id` drawn at device position (`x`, `y`), and the
     /// subpixel offset to rasterise it at.
     fn key(&self, glyph_id: u16, x: f32, y: f32) -> (GlyphKey, (f32, f32)) {
@@ -1252,6 +1257,68 @@ mod tests {
             assert!(
                 (bottom - baseline).abs() <= 0.25,
                 "an H on a baseline at {baseline} has its bottom edge at {bottom}"
+            );
+        }
+    }
+
+    /// How far the drawn "I" leans to the right, in degrees: between the middle of its ink a
+    /// quarter of the way down and three quarters of the way down.
+    fn lean(pixels: &[u8]) -> f64 {
+        let middle = |y: u32| {
+            let (mut ink, mut moment) = (0.0, 0.0);
+            for x in 0..SIZE {
+                let alpha = f64::from(pixels[((y * SIZE + x) * 4 + 3) as usize]);
+                ink += alpha;
+                moment += alpha * f64::from(x);
+            }
+            (ink > 0.0).then_some(moment / ink)
+        };
+        let rows: Vec<u32> = (0..SIZE).filter(|&y| middle(y).is_some()).collect();
+        assert!(rows.len() > 20, "the I is drawn over rows {rows:?}");
+        let (upper, lower) = (rows[rows.len() / 4], rows[rows.len() * 3 / 4]);
+        let run = middle(upper).unwrap() - middle(lower).unwrap();
+        run.atan2(f64::from(lower - upper)).to_degrees()
+    }
+
+    fn slanted(degrees: f64) -> Option<Affine> {
+        Some(Affine::skew(degrees.to_radians().tan(), 0.0))
+    }
+
+    #[test]
+    fn a_runs_skew_is_the_angle_its_glyph_transform_slants_by() {
+        let font = peniko::FontData::new(Blob::new(Arc::new(FIRA_SANS.to_vec())), 0);
+        for degrees in [14.0, 20.0, -14.0] {
+            let props = GlyphRunProps::new(&font).glyph_transform(slanted(degrees));
+            let skew = RunGlyphs::new(&props, 1.0, 0.0, FontInstance::DEFAULT)
+                .skew
+                .expect("a skew");
+            assert!(
+                (f64::from(skew) - degrees).abs() < 0.01,
+                "a run slanted by {degrees} degrees has a skew of {skew}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn slanted_text_leans_right_by_its_angle() {
+        let (device, queue, mut vger) = gpu_vger();
+        let font = peniko::FontData::new(Blob::new(Arc::new(FIRA_SANS.to_vec())), 0);
+        let font_ref = FontRef::from_index(FIRA_SANS, 0).expect("Fira Sans");
+        let glyph_id = font_ref.charmap().map('I');
+        for degrees in [0.0, 14.0] {
+            let props = GlyphRunProps::new(&font)
+                .font_size(40.0)
+                .glyph_transform(slanted(degrees));
+            let run = RunGlyphs::new(&props, 1.0, 0.0, vger.font_instance(&[]));
+            vger.begin(SIZE as f32, SIZE as f32, 1.0);
+            let black = vger.color_paint(floem_vger_rs::Color::new(0., 0., 0., 1.));
+            draw_glyph(&mut vger, &run, font_ref, &[], glyph_id, 20.0, 60.0, black);
+            let image = render_to_image(&device, &queue, &mut vger, SIZE, SIZE).expect("an image");
+            let lean = lean(image.image.data.data());
+            assert!(
+                (lean - degrees).abs() < 1.0,
+                "an I slanted by {degrees} degrees leans {lean} degrees to the right"
             );
         }
     }

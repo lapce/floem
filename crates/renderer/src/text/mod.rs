@@ -61,6 +61,8 @@ pub struct GlyphRunProps<'a> {
     pub brush: BrushRef<'a>,
     pub brush_alpha: f32,
     pub transform: Affine,
+    /// Applied to each glyph's outline, in the font's own space: y points up from the baseline.
+    /// `Affine::skew(tan, 0.0)` with a positive `tan` so leans a glyph to the right.
     pub glyph_transform: Option<Affine>,
 }
 
@@ -122,6 +124,13 @@ impl<'a> GlyphRunProps<'a> {
     pub fn glyph_transform(mut self, glyph_transform: Option<Affine>) -> Self {
         self.glyph_transform = glyph_transform;
         self
+    }
+
+    /// The angle in degrees by which [`glyph_transform`](Self::glyph_transform) leans the glyphs
+    /// to the right, for a renderer that can slant a glyph but not transform it.
+    pub fn slant_degrees(&self) -> Option<f32> {
+        self.glyph_transform
+            .map(|transform| transform.as_coeffs()[2].atan().to_degrees() as f32)
     }
 }
 
