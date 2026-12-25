@@ -1,13 +1,5 @@
 # Changelog
 
-## [Unreleased]
-
-### Performance
-- `floem_store`: removing many items of a `Vec` or a map at once takes time in proportion to them. It went by the square of those that are read: 10,000 items with a number for a key took 112 ms and take 12, with a `PathBuf`, which is slow to compare, 2.3 s and 21 ms.
-
-### Bug Fixes
-- `floem_store`: a path inside an item that moved into the place of a removed one no longer reads a value of the removed one.
-
 ## [0.3.0] - 2026-12-25
 
 [What changed](https://github.com/lapce/floem/compare/v0.2.0...v0.3.0)
