@@ -92,7 +92,7 @@
 
 ### Performance
 - A view's style is computed again only for what changed, and views with the same style share it [#829](https://github.com/lapce/floem/pull/829) [#1005](https://github.com/lapce/floem/pull/1005) [#1012](https://github.com/lapce/floem/pull/1012) [#1041](https://github.com/lapce/floem/pull/1041) [#1063](https://github.com/lapce/floem/pull/1063) [#1130](https://github.com/lapce/floem/pull/1130).
-- The editor keeps the layouts of the text it paints [#1025](https://github.com/lapce/floem/pull/1025), and painting on the CPU is faster [#1043](https://github.com/lapce/floem/pull/1043).
+- The editor keeps the layouts of the text it paints [4390ffd5](https://github.com/lapce/floem/commit/4390ffd5), and painting on the CPU is faster [#1043](https://github.com/lapce/floem/pull/1043).
 - A `Tab` computes the styles of the tab it shows, and not of the hidden ones [#895](https://github.com/lapce/floem/pull/895).
 - Vello draws faster [#921](https://github.com/lapce/floem/pull/921), and a cursor key in a very long wrapped line of the editor is fast [#1321](https://github.com/lapce/floem/pull/1321).
 
