@@ -2576,6 +2576,42 @@ mod tests {
         }
     }
 
+    /// A place in each of 16 parts of a pixel, and so none half way between two quarters.
+    fn places_in_a_pixel() -> impl Iterator<Item = f32> {
+        (0..16).map(|part| (part as f32 + 0.5) / 16.0)
+    }
+
+    #[test]
+    fn a_glyph_is_drawn_on_average_where_it_is_asked_for() {
+        let (whole_left, whole_bottom) = h_stem_edges(20.0, 60.0);
+        let miss = |at: f32| {
+            let (left, bottom) = h_stem_edges(20.0 + at, 60.0 + at);
+            [left - whole_left - at, bottom - whole_bottom - at]
+        };
+        for (axis, name) in ["x", "y"].into_iter().enumerate() {
+            let misses: Vec<f32> = places_in_a_pixel().map(|at| miss(at)[axis]).collect();
+            let mean = misses.iter().sum::<f32>() / misses.len() as f32;
+            assert!(
+                mean.abs() < 0.02,
+                "{name}: {mean} px off on average, {misses:?}"
+            );
+            assert!(
+                misses.iter().all(|miss| miss.abs() < 0.13),
+                "{name}: more than an eighth of a pixel off, {misses:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_glyph_a_hair_from_a_whole_pixel_is_drawn_on_it() {
+        for off in [-0.01, 0.01] {
+            assert_eq!(
+                h_stem_edges(20.0 + off, 60.0 + off),
+                h_stem_edges(20.0, 60.0)
+            );
+        }
+    }
+
     #[test]
     fn draws_in_one_bin_share_a_key_and_rasterise_at_the_bin_position() {
         let (first, first_x, first_y) =
