@@ -2,54 +2,19 @@
 
 use crate::text::FontEmbolden;
 
-/// What `AppleFontSmoothing` is set to.
 #[cfg(any(target_os = "macos", test))]
-#[derive(Debug, PartialEq)]
-enum Setting {
-    Whole(i64),
-    Text(String),
-    /// A boolean, a fraction or anything else.
-    Other,
-}
-
-/// Only a whole number, or a string of one, counts.
-#[cfg(any(target_os = "macos", test))]
-fn is_off(setting: Option<Setting>) -> bool {
-    match setting {
-        Some(Setting::Whole(number)) => number == 0,
-        Some(Setting::Text(text)) => text.parse() == Ok(0_i64),
-        Some(Setting::Other) | None => false,
-    }
-}
-
-#[cfg(any(target_os = "macos", test))]
-fn with_setting(chosen: FontEmbolden, setting: impl FnOnce() -> Option<Setting>) -> FontEmbolden {
+fn unless_off(chosen: FontEmbolden, is_off: impl FnOnce() -> bool) -> FontEmbolden {
     match chosen {
-        FontEmbolden::Platform if is_off(setting()) => FontEmbolden::Fixed(0.0),
+        FontEmbolden::Platform if is_off() => FontEmbolden::Fixed(0.0),
         chosen => chosen,
     }
 }
 
+/// Whether `key` is set to what AppKit takes for 0. By measurement on macOS 15.6 that is also
+/// `false`, 0.5 and any string that does not start with a number.
 #[cfg(target_os = "macos")]
-fn read(value: &objc2::runtime::AnyObject) -> Setting {
-    use objc2::encode::Encoding;
-    use objc2_foundation::{NSNumber, NSString};
-
-    if let Some(text) = value.downcast_ref::<NSString>() {
-        return Setting::Text(text.to_string());
-    }
-    match value.downcast_ref::<NSNumber>() {
-        // A boolean is a number too, encoded as a char.
-        Some(number)
-            if !matches!(
-                number.encoding(),
-                Encoding::Char | Encoding::UChar | Encoding::Float | Encoding::Double
-            ) =>
-        {
-            Setting::Whole(number.as_i64())
-        }
-        _ => Setting::Other,
-    }
+fn is_off(defaults: &objc2_foundation::NSUserDefaults, key: &objc2_foundation::NSString) -> bool {
+    defaults.objectForKey(key).is_some() && defaults.integerForKey(key) == 0
 }
 
 /// What a window with `chosen` in its config draws with.
@@ -57,10 +22,11 @@ fn read(value: &objc2::runtime::AnyObject) -> Setting {
 pub(crate) fn font_embolden(chosen: FontEmbolden) -> FontEmbolden {
     use objc2_foundation::{NSUserDefaults, ns_string};
 
-    with_setting(chosen, || {
-        NSUserDefaults::standardUserDefaults()
-            .objectForKey(ns_string!("AppleFontSmoothing"))
-            .map(|value| read(&value))
+    unless_off(chosen, || {
+        is_off(
+            &NSUserDefaults::standardUserDefaults(),
+            ns_string!("AppleFontSmoothing"),
+        )
     })
 }
 
@@ -74,50 +40,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_setting_of_zero_turns_the_platforms_own_thickening_off() {
-        let text = |text: &str| Some(Setting::Text(text.to_string()));
-        for (what, setting, off) in [
-            ("not set", None, false),
-            ("0", Some(Setting::Whole(0)), true),
-            ("1", Some(Setting::Whole(1)), false),
-            ("of another type", Some(Setting::Other), false),
-            ("\"0\"", text("0"), true),
-            ("\"2\"", text("2"), false),
-            ("\"no\"", text("no"), false),
-            ("an empty string", text(""), false),
-        ] {
-            let expected = if off {
-                FontEmbolden::Fixed(0.0)
-            } else {
-                FontEmbolden::Platform
-            };
-            assert_eq!(
-                with_setting(FontEmbolden::Platform, || setting),
-                expected,
-                "AppleFontSmoothing: {what}"
-            );
-        }
+    fn the_setting_turns_off_the_platforms_own_thickening_and_not_the_apps() {
+        let (platform, own) = (FontEmbolden::Platform, FontEmbolden::Fixed(0.2));
+        assert_eq!(unless_off(platform, || true), FontEmbolden::Fixed(0.0));
+        assert_eq!(unless_off(platform, || false), platform);
+        assert_eq!(unless_off(own, || true), own);
     }
 
+    /// Which values thicken an `NSTextField`'s text and which do not, as measured on macOS 15.6.
     #[cfg(target_os = "macos")]
     #[test]
-    fn a_boolean_and_a_fraction_are_no_whole_number() {
-        use objc2_foundation::{NSNumber, NSString};
+    fn a_value_is_off_where_appkit_takes_it_for_off() {
+        use objc2::rc::Retained;
+        use objc2::runtime::AnyObject;
+        use objc2_foundation::{NSDictionary, NSNumber, NSString, NSUserDefaults};
 
-        assert_eq!(read(&NSNumber::new_i64(0)), Setting::Whole(0));
-        assert_eq!(read(&NSNumber::new_i32(2)), Setting::Whole(2));
-        assert_eq!(read(&NSNumber::new_bool(false)), Setting::Other);
-        assert_eq!(read(&NSNumber::new_f64(0.0)), Setting::Other);
-        let text = NSString::from_str("0");
-        assert_eq!(read(&text), Setting::Text("0".to_string()));
-    }
-
-    #[test]
-    fn an_amount_of_the_apps_own_stands_whatever_the_setting() {
-        let zero = || Some(Setting::Whole(0));
-        assert_eq!(
-            with_setting(FontEmbolden::Fixed(0.2), zero),
-            FontEmbolden::Fixed(0.2)
-        );
+        let text = |text: &str| -> Retained<AnyObject> { NSString::from_str(text).into() };
+        let number = |number: Retained<NSNumber>| -> Retained<AnyObject> { number.into() };
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let unset = NSString::from_str("floem test of font smoothing, not set");
+        assert!(!is_off(&defaults, &unset), "not set");
+        for (index, (value, off)) in [
+            (number(NSNumber::new_i64(0)), true),
+            (number(NSNumber::new_bool(false)), true),
+            (number(NSNumber::new_f64(0.0)), true),
+            (number(NSNumber::new_f64(0.5)), true),
+            (text("0"), true),
+            (text("NO"), true),
+            (text(""), true),
+            (text("abc"), true),
+            (text("0.9"), true),
+            (text(" 0"), true),
+            (number(NSNumber::new_i64(2)), false),
+            (number(NSNumber::new_i64(-1)), false),
+            (number(NSNumber::new_bool(true)), false),
+            (number(NSNumber::new_f64(1.5)), false),
+            (text("2"), false),
+            (text("2x"), false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let key = NSString::from_str(&format!("floem test of font smoothing {index}"));
+            let registered = NSDictionary::from_slices(&[&*key], &[&*value]);
+            // SAFETY: the values are property list types. What is registered lives in this
+            // process alone.
+            unsafe { defaults.registerDefaults(&registered) };
+            assert_eq!(is_off(&defaults, &key), off, "{value:?}");
+        }
     }
 }
