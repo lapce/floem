@@ -2596,8 +2596,13 @@ mod tests {
         let attrs = style(Attrs::new().family(&family).font_size(size));
         let layout = TextLayout::new_with_text("I", AttrsList::new(attrs), None);
         let mut renderer = Renderer::TinySkia(
-            floem_tiny_skia_renderer::TinySkiaRenderer::new_offscreen(120, 120, 1.0, 0.0)
-                .expect("a renderer"),
+            floem_tiny_skia_renderer::TinySkiaRenderer::new_offscreen(
+                120,
+                120,
+                1.0,
+                crate::text::FontEmbolden::Fixed(0.0),
+            )
+            .expect("a renderer"),
         );
         renderer.begin(true);
         layout.draw(&mut renderer, I_ORIGIN);

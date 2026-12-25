@@ -2,7 +2,9 @@ mod recording;
 
 use anyhow::{Result, anyhow};
 use floem_renderer::Renderer;
-use floem_renderer::text::{Glyph as ParleyGlyph, GlyphRunProps, synthetic_bold_strength};
+use floem_renderer::text::{
+    EmboldenRule, FontEmbolden, Glyph as ParleyGlyph, GlyphRunProps, synthetic_bold_strength,
+};
 use floem_renderer::tiny_skia::{
     self, FillRule, FilterQuality, GradientStop, IntRect, LinearGradient, Mask, MaskType, Paint,
     Path, PathBuilder, Pixmap, PixmapPaint, PremultipliedColorU8, RadialGradient, Shader,
@@ -151,16 +153,16 @@ thread_local! {
     static SCALE_CONTEXT: RefCell<ScaleContext> = RefCell::new(ScaleContext::new());
 }
 
-/// What to do to a glyph's outline once it is emboldened: move it back by `bold`, the part of the
-/// strength that is synthetic bold, as swash's embolden leaves the left and lower edges where they
-/// are, then slant it.
-fn outline_transform(bold: f32, skew: Option<f32>) -> Option<zeno::Transform> {
-    if bold == 0.0 && skew.is_none() {
+/// What to do to a glyph's outline once it is emboldened, then to slant it. swash's embolden
+/// leaves the left and lower edges where they are, so the outline goes back to the left by the
+/// whole strength, and down by `bold`, the part that is synthetic bold.
+fn outline_transform(embolden: f32, bold: f32, skew: Option<f32>) -> Option<zeno::Transform> {
+    if embolden == 0.0 && bold == 0.0 && skew.is_none() {
         return None;
     }
     let mut transform =
         zeno::Transform::skew(Angle::from_degrees(skew.unwrap_or(0.0)), Angle::ZERO);
-    transform.x = -bold * (1.0 + transform.yx);
+    transform.x = -(embolden + bold) - bold * transform.yx;
     transform.y = -bold;
     Some(transform)
 }
@@ -175,12 +177,12 @@ fn render_glyph(
     bold: f32,
     skew: Option<f32>,
 ) -> Option<swash::scale::image::Image> {
-    let mut render = |sources: &[Source], bold: f32| {
+    let mut render = |sources: &[Source], embolden: f32, bold: f32| {
         Render::new(sources)
             .format(Format::Alpha)
             .offset(offset)
             .embolden(embolden + bold)
-            .transform(outline_transform(bold, skew))
+            .transform(outline_transform(embolden, bold, skew))
             .render(scaler, glyph_id)
     };
     render(
@@ -189,8 +191,9 @@ fn render_glyph(
             Source::ColorBitmap(StrikeWith::BestFit),
         ],
         0.0,
+        0.0,
     )
-    .or_else(|| render(&[Source::Outline], bold))
+    .or_else(|| render(&[Source::Outline], embolden, bold))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1045,7 +1048,7 @@ pub struct TinySkiaRenderer<W> {
     capture: bool,
     layers: Vec<Layer>,
     last_presented_bounds: Option<Rect>,
-    font_embolden: f32,
+    embolden: EmboldenRule,
 }
 
 impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle>
@@ -1173,7 +1176,13 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
         Self::replay_layer(self.recording.root(), raster, &[], width, height);
     }
 
-    pub fn new(window: W, width: u32, height: u32, scale: f64, font_embolden: f32) -> Result<Self>
+    pub fn new(
+        window: W,
+        width: u32,
+        height: u32,
+        scale: f64,
+        font_embolden: FontEmbolden,
+    ) -> Result<Self>
     where
         W: Clone,
     {
@@ -1194,7 +1203,12 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
 
     /// A renderer with no window: each frame renders into memory, and `finish` returns it as an
     /// image.
-    pub fn new_offscreen(width: u32, height: u32, scale: f64, font_embolden: f32) -> Result<Self> {
+    pub fn new_offscreen(
+        width: u32,
+        height: u32,
+        scale: f64,
+        font_embolden: FontEmbolden,
+    ) -> Result<Self> {
         let main_layer = Layer::new_root(width, height)?;
         Ok(Self {
             surface: None,
@@ -1205,7 +1219,7 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
             cache_color: CacheColor(false),
             layers: vec![main_layer],
             last_presented_bounds: None,
-            font_embolden,
+            embolden: font_embolden.into(),
         })
     }
 
@@ -1257,10 +1271,6 @@ fn affine_scale_components(transform: Affine) -> (f64, f64, f64) {
     let scale_y = coeffs[2].hypot(coeffs[3]);
     let uniform = (scale_x + scale_y) * 0.5;
     (scale_x, scale_y, uniform)
-}
-
-fn scaled_embolden_strength(font_embolden: f32, raster_scale: f64) -> f32 {
-    font_embolden * raster_scale as f32
 }
 
 fn normalize_affine(transform: Affine, include_translation: bool) -> Affine {
@@ -1485,7 +1495,9 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
             let glyph_x = (raster_origin.x + glyph.x as f64 * raster_scale) as f32;
             let glyph_y = (raster_origin.y + glyph.y as f64 * raster_scale) as f32;
             let scaled_font_size = props.font_size * raster_scale as f32;
-            let scaled_embolden = scaled_embolden_strength(self.font_embolden, raster_scale);
+            let scaled_embolden =
+                self.embolden
+                    .strength(scaled_font_size, raster_scale, brush_color);
             let (cache_key, new_x, new_y) = GlyphCacheKey::new(
                 font_blob_id,
                 font.index,
@@ -2483,8 +2495,8 @@ mod tests {
     fn each_embolden_strength_gets_its_own_pixels_whichever_draws_first() {
         // 12 px at scale 2 and 24 px at scale 1 rasterise at one size with different strengths.
         assert_draw_order_invariant(
-            || glyph_pixels(&[0], 24.0, scaled_embolden_strength(0.4, 2.0)),
-            || glyph_pixels(&[0], 24.0, scaled_embolden_strength(0.4, 1.0)),
+            || glyph_pixels(&[0], 24.0, 0.8),
+            || glyph_pixels(&[0], 24.0, 0.4),
             "two embolden strengths",
         );
     }
@@ -2650,12 +2662,6 @@ mod tests {
         instances.release_unused(std::iter::empty());
         assert!(instances.ids.is_empty());
         assert_ne!(instances.get(&[0]), bold);
-    }
-
-    #[test]
-    fn embolden_strength_scales_with_raster_scale() {
-        assert!((scaled_embolden_strength(0.2, 1.5) - 0.3).abs() < f32::EPSILON);
-        assert_eq!(scaled_embolden_strength(0.2, 0.0), 0.0);
     }
 
     #[test]
@@ -2912,6 +2918,8 @@ mod tests {
         Some(Affine::skew(degrees.to_radians().tan(), 0.0))
     }
 
+    const PLAIN: EmboldenRule = EmboldenRule::Fixed(0.0);
+
     /// The edges of an "I" drawn with its origin at (20, 80), from the coverage of the pixels
     /// across its middle and down its middle. `px` is its size in device pixels.
     #[derive(Clone, Copy, Debug)]
@@ -2974,7 +2982,8 @@ mod tests {
     fn drawn_i(
         size: f32,
         scale: f64,
-        font_embolden: f32,
+        embolden: EmboldenRule,
+        color: Color,
         synthetic_bold: bool,
         glyph_transform: Option<Affine>,
     ) -> Vec<u8> {
@@ -2982,6 +2991,7 @@ mod tests {
         let font_ref = FontRef::from_index(FIRA_SANS, 0).expect("Fira Sans");
         let props = GlyphRunProps::new(&font)
             .font_size(size)
+            .brush(color)
             .glyph_transform(glyph_transform)
             .synthetic_bold(synthetic_bold);
         let glyph = ParleyGlyph {
@@ -2991,8 +3001,9 @@ mod tests {
             advance: 0.0,
         };
         let mut renderer =
-            TinySkiaRenderer::<NoWindow>::new_offscreen(SIZE, SIZE, 1.0, font_embolden)
+            TinySkiaRenderer::<NoWindow>::new_offscreen(SIZE, SIZE, 1.0, FontEmbolden::Platform)
                 .expect("a renderer");
+        renderer.embolden = embolden;
         renderer.begin(true);
         renderer.set_transform(Affine::scale(scale));
         let origin = Point::new(20.0 / scale, 80.0 / scale);
@@ -3001,8 +3012,14 @@ mod tests {
         frame.image.data.data().to_vec()
     }
 
-    fn drawn_stem(size: f32, scale: f64, font_embolden: f32, synthetic_bold: bool) -> Stem {
-        let frame = drawn_i(size, scale, font_embolden, synthetic_bold, None);
+    fn drawn_stem(
+        size: f32,
+        scale: f64,
+        embolden: EmboldenRule,
+        color: Color,
+        synthetic_bold: bool,
+    ) -> Stem {
+        let frame = drawn_i(size, scale, embolden, color, synthetic_bold, None);
         Stem::new(
             |x, y| frame[((y * SIZE + x) * 4 + 3) as usize],
             size * scale as f32,
@@ -3019,8 +3036,8 @@ mod tests {
             (72.0, 1.0, 2.25),
             (18.0, 2.0, 1.125),
         ] {
-            let regular = drawn_stem(size, scale, 0.0, false);
-            let bold = drawn_stem(size, scale, 0.0, true);
+            let regular = drawn_stem(size, scale, PLAIN, css::BLACK, false);
+            let bold = drawn_stem(size, scale, PLAIN, css::BLACK, true);
             let grown = bold.width - regular.width;
             assert!(
                 (grown - added).abs() < 0.03,
@@ -3032,8 +3049,8 @@ mod tests {
     #[test]
     fn synthetic_bold_grows_a_glyph_alike_on_each_side() {
         for (size, scale, each) in [(36.0, 1.0, 0.5625), (72.0, 1.0, 1.125), (18.0, 2.0, 0.5625)] {
-            let regular = drawn_stem(size, scale, 0.0, false);
-            let bold = drawn_stem(size, scale, 0.0, true);
+            let regular = drawn_stem(size, scale, PLAIN, css::BLACK, false);
+            let bold = drawn_stem(size, scale, PLAIN, css::BLACK, true);
             let right = |stem: Stem| stem.left + stem.width;
             let grown = [
                 regular.left - bold.left,
@@ -3051,8 +3068,8 @@ mod tests {
 
     #[test]
     fn synthetic_bold_adds_to_the_windows_embolden() {
-        let window = drawn_stem(36.0, 1.0, 0.25, false);
-        let both = drawn_stem(36.0, 1.0, 0.25, true);
+        let window = drawn_stem(36.0, 1.0, EmboldenRule::Fixed(0.25), css::BLACK, false);
+        let both = drawn_stem(36.0, 1.0, EmboldenRule::Fixed(0.25), css::BLACK, true);
         let (left, width) = (window.left - both.left, both.width - window.width);
         assert!(
             (left - 0.5625).abs() < 0.05 && (width - 1.125).abs() < 0.05,
@@ -3063,7 +3080,7 @@ mod tests {
     #[test]
     fn synthetic_bold_keeps_the_slant() {
         let lean = |bold| {
-            let frame = drawn_i(72.0, 1.0, 0.0, bold, slanted(14.0));
+            let frame = drawn_i(72.0, 1.0, PLAIN, css::BLACK, bold, slanted(14.0));
             // The middle and the amount of the ink in a row at half its height.
             let row = frame.chunks((SIZE * 4) as usize).nth(55).unwrap();
             let ink = row.chunks(4).map(|pixel| f64::from(pixel[3]) / 255.0);
@@ -3086,14 +3103,23 @@ mod tests {
     #[test]
     fn a_glyph_and_its_synthetic_bold_each_keep_their_pixels_whichever_draws_first() {
         assert_draw_order_invariant(
-            || drawn_i(24.0, 1.0, 0.0, false, None),
-            || drawn_i(24.0, 1.0, 0.0, true, None),
+            || drawn_i(24.0, 1.0, PLAIN, css::BLACK, false, None),
+            || drawn_i(24.0, 1.0, PLAIN, css::BLACK, true, None),
             "regular and synthetic bold",
         );
         // The same thickness in all, from two windows.
         assert_draw_order_invariant(
-            || drawn_i(36.0, 1.0, 0.5625, false, None),
-            || drawn_i(36.0, 1.0, 0.0, true, None),
+            || {
+                drawn_i(
+                    36.0,
+                    1.0,
+                    EmboldenRule::Fixed(0.5625),
+                    css::BLACK,
+                    false,
+                    None,
+                )
+            },
+            || drawn_i(36.0, 1.0, PLAIN, css::BLACK, true, None),
             "a window's embolden and synthetic bold",
         );
     }
@@ -3122,6 +3148,77 @@ mod tests {
         assert!(
             drawn(synthetic_bold_strength(40.0)) == drawn(0.0),
             "a color glyph changes with synthetic bold"
+        );
+    }
+
+    /// How far the left, right, top and bottom edges of `thick` are outside those of `thin`.
+    fn growth(thin: Stem, thick: Stem) -> [f32; 4] {
+        [
+            thin.left - thick.left,
+            (thick.left + thick.width) - (thin.left + thin.width),
+            thin.top - thick.top,
+            thick.bottom - thin.bottom,
+        ]
+    }
+
+    #[test]
+    fn by_the_macos_rule_a_stroke_grows_by_its_size_on_screen_and_its_color() {
+        let grey = Color::from_rgb8(0xab, 0xb2, 0xbf);
+        for (size, scale, color, grown) in [
+            (26.0, 1.0, css::BLACK, 0.304),
+            (13.0, 2.0, css::BLACK, 0.304),
+            (26.0, 1.0, grey, 0.564),
+            (13.0, 2.0, grey, 0.564),
+            (26.0, 1.0, css::WHITE, 0.6),
+            (72.0, 1.0, css::BLACK, 0.6),
+        ] {
+            let thin = drawn_stem(size, scale, PLAIN, color, false);
+            let thick = drawn_stem(size, scale, EmboldenRule::MacOs, color, false);
+            let edges = growth(thin, thick);
+            let expected = [grown / 2.0, grown / 2.0, grown, 0.0];
+            assert!(
+                edges
+                    .iter()
+                    .zip(expected)
+                    .all(|(edge, expected)| (edge - expected).abs() < 0.04),
+                "at {size} px and scale {scale} in {color:?} the left, right, top and bottom \
+                 edges move out by {edges:?}, not {expected:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_amount_of_the_apps_own_grows_a_stroke_alike_to_the_left_and_right() {
+        for (size, scale, each) in [(36.0, 1.0, 0.25), (18.0, 2.0, 0.5)] {
+            let own = EmboldenRule::Fixed(0.25);
+            let thin = drawn_stem(size, scale, PLAIN, css::WHITE, false);
+            let thick = drawn_stem(size, scale, own, css::WHITE, false);
+            let edges = growth(thin, thick);
+            let expected = [each, each, 2.0 * each, 0.0];
+            assert!(
+                edges
+                    .iter()
+                    .zip(expected)
+                    .all(|(edge, expected)| (edge - expected).abs() < 0.04),
+                "at scale {scale} the left, right, top and bottom edges move out by {edges:?}, \
+                 not {expected:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn synthetic_bold_comes_on_top_of_the_macos_rule() {
+        let thin = drawn_stem(36.0, 1.0, PLAIN, css::BLACK, false);
+        let thick = drawn_stem(36.0, 1.0, EmboldenRule::MacOs, css::BLACK, true);
+        let edges = growth(thin, thick);
+        // 36 px in black grow by 0.421, and a synthetic bold by 0.5625 on every side.
+        let expected = [0.773, 0.773, 0.984, 0.5625];
+        assert!(
+            edges
+                .iter()
+                .zip(expected)
+                .all(|(edge, expected)| (edge - expected).abs() < 0.04),
+            "the left, right, top and bottom edges move out by {edges:?}, not {expected:?}"
         );
     }
 }

@@ -5,7 +5,9 @@ use std::sync::mpsc::sync_channel;
 
 use anyhow::Result;
 use floem_renderer::gpu_resources::GpuResources;
-use floem_renderer::text::{Glyph, GlyphRunProps, synthetic_bold_strength};
+use floem_renderer::text::{
+    EmboldenRule, FontEmbolden, Glyph, GlyphRunProps, synthetic_bold_strength,
+};
 use floem_renderer::{FinishedFrame, Img, Renderer, tiny_skia};
 use floem_vger_rs::{FontInstance, GlyphImage, GlyphKey, Image, PaintIndex, PixelFormat, Vger};
 use peniko::kurbo::{Size, Stroke};
@@ -40,7 +42,7 @@ pub struct VgerRenderer {
     transform: Affine,
     clips: ClipStack,
     capture: bool,
-    font_embolden: f32,
+    embolden: EmboldenRule,
     adapter: Adapter,
 }
 
@@ -51,7 +53,7 @@ impl VgerRenderer {
         width: u32,
         height: u32,
         scale: f64,
-        font_embolden: f32,
+        font_embolden: FontEmbolden,
     ) -> Result<Self> {
         let GpuResources {
             adapter,
@@ -117,7 +119,7 @@ impl VgerRenderer {
             transform: Affine::IDENTITY,
             clips: ClipStack::default(),
             capture: false,
-            font_embolden,
+            embolden: font_embolden.into(),
             adapter,
         })
     }
@@ -419,7 +421,7 @@ impl Renderer for VgerRenderer {
         let (_, _, scale) = self.scale_components();
 
         let clip = self.clips.bounds();
-        let _color = match &props.brush {
+        let color = match &props.brush {
             peniko::Brush::Solid(color) => Color::from(*color),
             _ => return,
         };
@@ -427,7 +429,7 @@ impl Renderer for VgerRenderer {
             return;
         };
         let instance = self.vger.font_instance(props.normalized_coords);
-        let run = RunGlyphs::new(props, scale, self.font_embolden, instance);
+        let run = RunGlyphs::new(props, scale, self.embolden, color, instance);
         let Some(font_ref) = FontRef::from_index(font.data.data(), run.font_index as usize) else {
             return;
         };
@@ -629,19 +631,15 @@ fn vger_color(color: Color) -> floem_vger_rs::Color {
     }
 }
 
-fn scaled_embolden_strength(font_embolden: f32, scale: f64) -> f32 {
-    font_embolden * scale as f32
-}
-
-/// What to do to a glyph's outline once it is emboldened: move it back by `bold`, the part of the
-/// strength that is synthetic bold, as swash's embolden leaves the left and lower edges where they
-/// are, then slant it.
-fn outline_transform(bold: f32, skew: Option<f32>) -> Option<Transform> {
-    if bold == 0.0 && skew.is_none() {
+/// What to do to a glyph's outline once it is emboldened, then to slant it. swash's embolden
+/// leaves the left and lower edges where they are, so the outline goes back to the left by the
+/// whole strength, and down by `bold`, the part that is synthetic bold.
+fn outline_transform(embolden: f32, bold: f32, skew: Option<f32>) -> Option<Transform> {
+    if embolden == 0.0 && bold == 0.0 && skew.is_none() {
         return None;
     }
     let mut transform = Transform::skew(Angle::from_degrees(skew.unwrap_or(0.0)), Angle::ZERO);
-    transform.x = -bold * (1.0 + transform.yx);
+    transform.x = -(embolden + bold) - bold * transform.yx;
     transform.y = -bold;
     Some(transform)
 }
@@ -656,12 +654,12 @@ fn render_glyph(
     bold: f32,
     skew: Option<f32>,
 ) -> Option<swash::scale::image::Image> {
-    let mut render = |sources: &[Source], bold: f32| {
+    let mut render = |sources: &[Source], embolden: f32, bold: f32| {
         Render::new(sources)
             .format(Format::Alpha)
             .offset(offset)
             .embolden(embolden + bold)
-            .transform(outline_transform(bold, skew))
+            .transform(outline_transform(embolden, bold, skew))
             .render(scaler, glyph_id)
     };
     render(
@@ -670,8 +668,9 @@ fn render_glyph(
             Source::ColorBitmap(StrikeWith::BestFit),
         ],
         0.0,
+        0.0,
     )
-    .or_else(|| render(&[Source::Outline], bold))
+    .or_else(|| render(&[Source::Outline], embolden, bold))
 }
 
 /// Draws glyph `glyph_id` of `run` with its origin at device position (`x`, `y`).
@@ -749,16 +748,18 @@ impl RunGlyphs {
     fn new(
         props: &GlyphRunProps<'_>,
         scale: f64,
-        font_embolden: f32,
+        embolden: EmboldenRule,
+        color: Color,
         instance: FontInstance,
     ) -> Self {
+        let scaled_size = props.font_size * scale as f32;
         Self {
             font_blob_id: props.font.data.id(),
             font_index: props.font.index,
-            scaled_size: props.font_size * scale as f32,
+            scaled_size,
             hint: props.hint,
             instance,
-            embolden: scaled_embolden_strength(font_embolden, scale),
+            embolden: embolden.strength(scaled_size, scale, color),
             synthetic_bold: props.synthetic_bold,
             skew: props.slant_degrees(),
         }
@@ -972,6 +973,7 @@ fn apply_scissor(vger: &mut Vger, clip: Option<ActiveClip>) {
 mod tests {
     use super::*;
     use floem_vger_rs::defs::{LocalPoint, LocalRect, LocalSize};
+    use peniko::color::palette::css;
 
     fn run() -> RunGlyphs {
         RunGlyphs {
@@ -1066,12 +1068,6 @@ mod tests {
     #[test]
     fn identical_draws_share_a_key() {
         assert_eq!(run().key(5, 10.3, 20.7).0, run().key(5, 10.3, 20.7).0);
-    }
-
-    #[test]
-    fn embolden_strength_scales_with_raster_scale() {
-        assert!((scaled_embolden_strength(0.2, 1.5) - 0.3).abs() < f32::EPSILON);
-        assert_eq!(scaled_embolden_strength(0.2, 0.0), 0.0);
     }
 
     fn clip(x0: f64, y0: f64, x1: f64, y1: f64, radius: f32) -> ActiveClip {
@@ -1332,7 +1328,7 @@ mod tests {
         let font = peniko::FontData::new(Blob::new(Arc::new(FIRA_SANS.to_vec())), 0);
         for degrees in [14.0, 20.0, -14.0] {
             let props = GlyphRunProps::new(&font).glyph_transform(slanted(degrees));
-            let skew = RunGlyphs::new(&props, 1.0, 0.0, FontInstance::DEFAULT)
+            let skew = RunGlyphs::new(&props, 1.0, PLAIN, css::BLACK, FontInstance::DEFAULT)
                 .skew
                 .expect("a skew");
             assert!(
@@ -1353,7 +1349,7 @@ mod tests {
             let props = GlyphRunProps::new(&font)
                 .font_size(40.0)
                 .glyph_transform(slanted(degrees));
-            let run = RunGlyphs::new(&props, 1.0, 0.0, vger.font_instance(&[]));
+            let run = RunGlyphs::new(&props, 1.0, PLAIN, css::BLACK, vger.font_instance(&[]));
             vger.begin(SIZE as f32, SIZE as f32, 1.0);
             let black = vger.color_paint(floem_vger_rs::Color::new(0., 0., 0., 1.));
             draw_glyph(&mut vger, &run, font_ref, &[], glyph_id, 20.0, 60.0, black);
@@ -1366,6 +1362,8 @@ mod tests {
         }
     }
 
+    const PLAIN: EmboldenRule = EmboldenRule::Fixed(0.0);
+
     /// The edges of an "I" drawn with its origin at (20, 80), from the coverage of the pixels
     /// across its middle and down its middle. `px` is its size in device pixels.
     #[derive(Clone, Copy, Debug)]
@@ -1377,7 +1375,8 @@ mod tests {
     }
 
     impl Stem {
-        fn new(alpha: impl Fn(u32, u32) -> f32, px: f32) -> Self {
+        fn new(alpha: impl Fn(u32, u32) -> u8, px: f32) -> Self {
+            let alpha = |x, y| f32::from(alpha(x, y)) / 255.0;
             // Half of Fira Sans' cap height up.
             let y = 80 - (px * 0.345) as u32;
             let first = (0..SIZE).find(|&x| alpha(x, y) > 0.0).expect("ink");
@@ -1395,12 +1394,14 @@ mod tests {
         }
     }
 
-    /// Fira Sans' "I" with its origin at (20, 80), as RGBA rows of a [`SIZE`] square.
+    /// Fira Sans' "I" with its origin at (20, 80), as RGBA rows of a [`SIZE`] square, with the
+    /// coverage as its alpha.
     fn drawn_i(
         (device, queue, vger): &mut (Arc<Device>, Arc<Queue>, Vger),
         size: f32,
         scale: f64,
-        font_embolden: f32,
+        embolden: EmboldenRule,
+        color: Color,
         synthetic_bold: bool,
         glyph_transform: Option<Affine>,
     ) -> Vec<u8> {
@@ -1408,28 +1409,41 @@ mod tests {
         let font_ref = FontRef::from_index(FIRA_SANS, 0).expect("Fira Sans");
         let props = GlyphRunProps::new(&font)
             .font_size(size)
+            .brush(color)
             .glyph_transform(glyph_transform)
             .synthetic_bold(synthetic_bold);
-        let run = RunGlyphs::new(&props, scale, font_embolden, FontInstance::DEFAULT);
+        let run = RunGlyphs::new(&props, scale, embolden, color, FontInstance::DEFAULT);
         vger.begin(SIZE as f32, SIZE as f32, 1.0);
-        let black = vger.color_paint(floem_vger_rs::Color::new(0., 0., 0., 1.));
+        // On a ground, as vger squares the alpha it leaves on nothing.
+        let ground = if color == css::WHITE { 0.0 } else { 1.0 };
+        let ground_paint = vger.color_paint(floem_vger_rs::Color::new(ground, ground, ground, 1.));
+        vger.fill_rect(rect(-10., -10., 110., 110.), 0., ground_paint, 0.);
+        let ink = vger.color_paint(vger_color(color));
         let glyph_id = font_ref.charmap().map('I');
-        draw_glyph(vger, &run, font_ref, &[], glyph_id, 20.0, 80.0, black);
+        draw_glyph(vger, &run, font_ref, &[], glyph_id, 20.0, 80.0, ink);
         let image = render_to_image(device, queue, vger, SIZE, SIZE).expect("an image");
-        image.image.data.data().to_vec()
+        let ink = color.components[0];
+        let mut pixels = image.image.data.data().to_vec();
+        for pixel in pixels.chunks_mut(4) {
+            let coverage = (f32::from(pixel[0]) / 255.0 - ground) / (ink - ground);
+            pixel[3] = (coverage * 255.0).round() as u8;
+        }
+        pixels
     }
 
     fn drawn_stem(
         gpu: &mut (Arc<Device>, Arc<Queue>, Vger),
         size: f32,
         scale: f64,
-        font_embolden: f32,
+        embolden: EmboldenRule,
+        color: Color,
         synthetic_bold: bool,
     ) -> Stem {
-        let frame = drawn_i(gpu, size, scale, font_embolden, synthetic_bold, None);
-        // vger blends alpha as it does colour, so over nothing it leaves the coverage squared.
-        let coverage = |x, y| (f32::from(frame[((y * SIZE + x) * 4 + 3) as usize]) / 255.0).sqrt();
-        Stem::new(coverage, size * scale as f32)
+        let frame = drawn_i(gpu, size, scale, embolden, color, synthetic_bold, None);
+        Stem::new(
+            |x, y| frame[((y * SIZE + x) * 4 + 3) as usize],
+            size * scale as f32,
+        )
     }
 
     #[test]
@@ -1444,8 +1458,8 @@ mod tests {
             (72.0, 1.0, 2.25),
             (18.0, 2.0, 1.125),
         ] {
-            let regular = drawn_stem(&mut gpu, size, scale, 0.0, false);
-            let bold = drawn_stem(&mut gpu, size, scale, 0.0, true);
+            let regular = drawn_stem(&mut gpu, size, scale, PLAIN, css::BLACK, false);
+            let bold = drawn_stem(&mut gpu, size, scale, PLAIN, css::BLACK, true);
             let grown = bold.width - regular.width;
             assert!(
                 (grown - added).abs() < 0.03,
@@ -1459,8 +1473,8 @@ mod tests {
     fn synthetic_bold_grows_a_glyph_alike_on_each_side() {
         let mut gpu = gpu_vger();
         for (size, scale, each) in [(36.0, 1.0, 0.5625), (72.0, 1.0, 1.125), (18.0, 2.0, 0.5625)] {
-            let regular = drawn_stem(&mut gpu, size, scale, 0.0, false);
-            let bold = drawn_stem(&mut gpu, size, scale, 0.0, true);
+            let regular = drawn_stem(&mut gpu, size, scale, PLAIN, css::BLACK, false);
+            let bold = drawn_stem(&mut gpu, size, scale, PLAIN, css::BLACK, true);
             let right = |stem: Stem| stem.left + stem.width;
             let grown = [
                 regular.left - bold.left,
@@ -1480,8 +1494,22 @@ mod tests {
     #[ignore = "needs a GPU adapter"]
     fn synthetic_bold_adds_to_the_windows_embolden() {
         let mut gpu = gpu_vger();
-        let window = drawn_stem(&mut gpu, 36.0, 1.0, 0.25, false);
-        let both = drawn_stem(&mut gpu, 36.0, 1.0, 0.25, true);
+        let window = drawn_stem(
+            &mut gpu,
+            36.0,
+            1.0,
+            EmboldenRule::Fixed(0.25),
+            css::BLACK,
+            false,
+        );
+        let both = drawn_stem(
+            &mut gpu,
+            36.0,
+            1.0,
+            EmboldenRule::Fixed(0.25),
+            css::BLACK,
+            true,
+        );
         let (left, width) = (window.left - both.left, both.width - window.width);
         assert!(
             (left - 0.5625).abs() < 0.05 && (width - 1.125).abs() < 0.05,
@@ -1494,13 +1522,10 @@ mod tests {
     fn synthetic_bold_keeps_the_slant() {
         let mut gpu = gpu_vger();
         let mut lean = |bold| {
-            let frame = drawn_i(&mut gpu, 72.0, 1.0, 0.0, bold, slanted(14.0));
-            // The middle and the amount of the ink in a row at half its height. vger leaves the
-            // coverage squared.
+            let frame = drawn_i(&mut gpu, 72.0, 1.0, PLAIN, css::BLACK, bold, slanted(14.0));
+            // The middle and the amount of the ink in a row at half its height.
             let row = frame.chunks((SIZE * 4) as usize).nth(55).unwrap();
-            let ink = row
-                .chunks(4)
-                .map(|pixel| (f64::from(pixel[3]) / 255.0).sqrt());
+            let ink = row.chunks(4).map(|pixel| f64::from(pixel[3]) / 255.0);
             let amount: f64 = ink.clone().sum();
             let moment: f64 = ink.zip(0..).map(|(ink, x)| ink * f64::from(x)).sum();
             (lean(&frame), moment / amount, amount)
@@ -1542,6 +1567,99 @@ mod tests {
         assert!(
             drawn(synthetic_bold_strength(40.0)) == drawn(0.0),
             "a color glyph changes with synthetic bold"
+        );
+    }
+
+    /// How far the left, right, top and bottom edges of `thick` are outside those of `thin`.
+    fn growth(thin: Stem, thick: Stem) -> [f32; 4] {
+        [
+            thin.left - thick.left,
+            (thick.left + thick.width) - (thin.left + thin.width),
+            thin.top - thick.top,
+            thick.bottom - thin.bottom,
+        ]
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn by_the_macos_rule_a_stroke_grows_by_its_size_on_screen_and_its_color() {
+        let mut gpu = gpu_vger();
+        let grey = Color::from_rgb8(0xab, 0xb2, 0xbf);
+        for (size, scale, color, grown) in [
+            (26.0, 1.0, css::BLACK, 0.304),
+            (13.0, 2.0, css::BLACK, 0.304),
+            (26.0, 1.0, grey, 0.564),
+            (13.0, 2.0, grey, 0.564),
+            (26.0, 1.0, css::WHITE, 0.6),
+            (72.0, 1.0, css::BLACK, 0.6),
+        ] {
+            let thin = drawn_stem(&mut gpu, size, scale, PLAIN, color, false);
+            let thick = drawn_stem(&mut gpu, size, scale, EmboldenRule::MacOs, color, false);
+            let edges = growth(thin, thick);
+            let expected = [grown / 2.0, grown / 2.0, grown, 0.0];
+            assert!(
+                edges
+                    .iter()
+                    .zip(expected)
+                    .all(|(edge, expected)| (edge - expected).abs() < 0.04),
+                "at {size} px and scale {scale} in {color:?} the left, right, top and bottom \
+                 edges move out by {edges:?}, not {expected:?}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn an_amount_of_the_apps_own_grows_a_stroke_alike_to_the_left_and_right() {
+        let mut gpu = gpu_vger();
+        for (size, scale, each) in [(36.0, 1.0, 0.25), (18.0, 2.0, 0.5)] {
+            let own = EmboldenRule::Fixed(0.25);
+            let thin = drawn_stem(&mut gpu, size, scale, PLAIN, css::WHITE, false);
+            let thick = drawn_stem(&mut gpu, size, scale, own, css::WHITE, false);
+            let edges = growth(thin, thick);
+            let expected = [each, each, 2.0 * each, 0.0];
+            assert!(
+                edges
+                    .iter()
+                    .zip(expected)
+                    .all(|(edge, expected)| (edge - expected).abs() < 0.04),
+                "at scale {scale} the left, right, top and bottom edges move out by {edges:?}, \
+                 not {expected:?}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn synthetic_bold_comes_on_top_of_the_macos_rule() {
+        let mut gpu = gpu_vger();
+        let thin = drawn_stem(&mut gpu, 36.0, 1.0, PLAIN, css::BLACK, false);
+        let thick = drawn_stem(&mut gpu, 36.0, 1.0, EmboldenRule::MacOs, css::BLACK, true);
+        let edges = growth(thin, thick);
+        // 36 px in black grow by 0.421, and a synthetic bold by 0.5625 on every side.
+        let expected = [0.773, 0.773, 0.984, 0.5625];
+        assert!(
+            edges
+                .iter()
+                .zip(expected)
+                .all(|(edge, expected)| (edge - expected).abs() < 0.04),
+            "the left, right, top and bottom edges move out by {edges:?}, not {expected:?}"
+        );
+    }
+
+    #[test]
+    fn a_glyph_in_black_and_in_white_has_two_keys_by_the_macos_rule() {
+        let font = peniko::FontData::new(Blob::new(Arc::new(FIRA_SANS.to_vec())), 0);
+        let props = GlyphRunProps::new(&font);
+        let key = |color| {
+            let rule = EmboldenRule::MacOs;
+            RunGlyphs::new(&props, 1.0, rule, color, FontInstance::DEFAULT).key(5, 10.0, 20.0)
+        };
+        assert_ne!(key(css::BLACK), key(css::WHITE));
+        assert_eq!(
+            key(css::BLACK),
+            key(Color::from_rgb8(99, 99, 99)),
+            "one step"
         );
     }
 }

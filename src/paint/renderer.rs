@@ -99,7 +99,12 @@ impl Renderer {
     const ACTIVE_USES_LAYER_CLIP: bool = false;
 
     #[cfg(feature = "skia")]
-    pub fn new_skia(window: Arc<dyn Window>, scale: f64, size: Size, font_embolden: f32) -> Self {
+    pub fn new_skia(
+        window: Arc<dyn Window>,
+        scale: f64,
+        size: Size,
+        font_embolden: crate::text::FontEmbolden,
+    ) -> Self {
         let size = Size::new(size.width.max(1.0), size.height.max(1.0));
 
         let force_tiny_skia = std::env::var("FLOEM_FORCE_TINY_SKIA")
@@ -159,7 +164,7 @@ impl Renderer {
         width: u32,
         height: u32,
         scale: f64,
-        font_embolden: f32,
+        font_embolden: crate::text::FontEmbolden,
     ) -> Result<ActiveRenderer, String> {
         ActiveRenderer::new(gpu_resources, surface, width, height, scale, font_embolden)
             .map_err(|err| err.to_string())
@@ -172,7 +177,7 @@ impl Renderer {
         width: u32,
         height: u32,
         scale: f64,
-        font_embolden: f32,
+        font_embolden: crate::text::FontEmbolden,
     ) -> Result<ActiveRenderer, String> {
         ActiveRenderer::new(gpu_resources, surface, width, height, scale, font_embolden)
             .map_err(|err| err.to_string())
@@ -184,7 +189,7 @@ impl Renderer {
         surface: wgpu::Surface<'static>,
         scale: f64,
         size: Size,
-        font_embolden: f32,
+        font_embolden: crate::text::FontEmbolden,
     ) -> Self {
         Self::start(
             window,
@@ -201,7 +206,7 @@ impl Renderer {
         window: Arc<dyn Window>,
         scale: f64,
         size: Size,
-        font_embolden: f32,
+        font_embolden: crate::text::FontEmbolden,
     ) -> Self {
         Self::start(window, None, scale, size, font_embolden)
     }
@@ -212,7 +217,7 @@ impl Renderer {
         gpu: Option<(GpuResources, wgpu::Surface<'static>)>,
         scale: f64,
         size: Size,
-        font_embolden: f32,
+        font_embolden: crate::text::FontEmbolden,
     ) -> Self {
         let size = Size::new(size.width.max(1.0), size.height.max(1.0));
 

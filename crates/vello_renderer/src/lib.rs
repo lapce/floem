@@ -6,7 +6,7 @@ use std::sync::mpsc::sync_channel;
 
 use anyhow::Result;
 use floem_renderer::gpu_resources::GpuResources;
-use floem_renderer::text::{Glyph, GlyphRunProps};
+use floem_renderer::text::{FontEmbolden, Glyph, GlyphRunProps};
 use floem_renderer::{FinishedFrame, Img, Renderer};
 use peniko::kurbo::Size;
 use peniko::{
@@ -36,7 +36,7 @@ pub struct VelloRenderer {
     adapter: Adapter,
     // TODO: Apply once vello's DrawGlyphs gains embolden support.
     #[allow(dead_code)]
-    font_embolden: f32,
+    font_embolden: FontEmbolden,
     /// Cached vello scenes keyed by SVG content hash.
     /// The bool tracks the current generation for eviction.
     svg_cache: HashMap<Vec<u8>, (bool, Scene)>,
@@ -55,7 +55,7 @@ impl VelloRenderer {
         width: u32,
         height: u32,
         scale: f64,
-        font_embolden: f32,
+        font_embolden: FontEmbolden,
     ) -> Result<Self> {
         let GpuResources {
             adapter,

@@ -59,6 +59,7 @@ pub(crate) mod display_calls;
 #[cfg(target_os = "macos")]
 pub(crate) mod display_link;
 pub mod file;
+pub(crate) mod font_smoothing;
 pub mod menu;
 pub(crate) mod menu_types;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
