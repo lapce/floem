@@ -292,6 +292,19 @@ fn counter(count: RwSignal<i32>) -> impl IntoView {
 - `keyed_children(items, key, view)` is for a list, where the rows that stay are kept. It is what `dyn_stack` was. The list reruns for the signals that `items` and `key` read, and not for what `view` reads, as before.
 - `Empty::new()` is what `()` was.
 
+When `children` with a closure, `children_from`, `keyed_children` or `dyn_container` takes a child away, the child's `on_cleanup` runs among the effects of the update. In 0.2 it ran after them, as it still does in `dyn_view` and `dyn_stack`. If the cleanup disposes a scope of your own at once, an effect outside the child that reads a signal of that scope, and has yet to run in this update, stops for good. A debug build logs "an effect stops updating because a signal it read was disposed". Dispose the scope after the update:
+
+```rust
+use floem::{prelude::*, reactive::Scope, Timer};
+use std::time::Duration;
+
+fn page(scope: Scope, title: RwSignal<String>) -> impl IntoView {
+    Label::new(move || title.get()).on_cleanup(move || {
+        Timer::after(Duration::ZERO, move || scope.dispose());
+    })
+}
+```
+
 A chain that wraps a view in another turns inside out:
 
 ```rust,ignore
@@ -714,6 +727,7 @@ impl IntoView for Note {
 - What a handler writes to signals reaches the effects once, when the handler returns. It used to reach them at each write. Code that writes a signal and then reads what an effect made of it calls `Effect::flush()` in between, or reads a `Memo`, which is always up to date.
 - A `Memo` computes when something reads it. It used to compute at each write.
 - What the second closure of `create_updater` reads is not tracked, so it runs when what the first one read changes and for nothing else. A signal it read used to run it again too. Read such a signal in the first closure.
+- An `on_cleanup` in a `dyn_container` runs earlier in the update. If it disposes a scope, [see what to do](#children).
 - A key that the focused view does not use goes on to the view around it, and so on outwards, as a click does. It used to go straight to the view that the window's function returned. With nothing focused that view hears the keys, as before.
 - A view with `PointerDown` or `KeyDown` disabled still hears a `Click`. Disable `Click` too.
 - A view that listens for `Click` and `DoubleClick` hears both at the second press of a double click, the click first. A `DoubleClick` listener that stopped the event used to keep that click away. A third press in a row makes a click and no double click, as before.
@@ -964,7 +978,7 @@ These still work and will go in a later version. The warning says the same. Func
 | `drag_window` | `Window::drag`, as in `Window::current()` |
 | `drag_window_area` | `DragWindowArea::new().children(..)` |
 | `dyn_container`, `dyn_view!`, `DynamicContainer` | `Stack::new().children_from(..)`, or `children` with a closure |
-| `dyn_stack` | `Stack::new().keyed_children(..)` |
+| `dyn_stack` | `Stack::new().keyed_children(..)`; a cleanup that disposes a scope: [when it runs](#children) |
 | `dyn_view` | `Stack::new().children(..)` with a closure |
 | `empty` | `Empty::new` |
 | `exec_after` | `Timer::after` |
