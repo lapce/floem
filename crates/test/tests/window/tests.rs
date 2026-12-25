@@ -483,6 +483,39 @@ pub const ALL: &[Test] = &[
         |app| assert_eq!(app.colour_of(Role::Image, "bare"), [0; 4]),
     ),
     Test::new(
+        "an_undecorated_windows_timers_run",
+        |app| counts(app, WindowConfig::default().undecorated(true)),
+        its_timers_run,
+    ),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "the_timers_of_a_macos_window_with_a_hidden_titlebar_run",
+        |app| {
+            counts(
+                app,
+                WindowConfig::default().mac_os_config(|mac| mac.hide_titlebar(true)),
+            )
+        },
+        its_timers_run,
+    ),
+    #[cfg(target_os = "macos")]
+    Test::new(
+        "an_undecorated_macos_window_hears_that_it_is_maximized_and_restored",
+        maximizes,
+        |app| {
+            for (button, heard) in [
+                ("maximize", "[true]"),
+                ("restore", "[true, false]"),
+                ("toggle", "[true, false, true]"),
+                ("toggle", "[true, false, true, false]"),
+            ] {
+                app.click(Role::Button, button);
+                app.until(heard, || app.tree().query_by_label(heard).is_some());
+            }
+        },
+    )
+    .only_in(Backend::Window),
+    Test::new(
         "a_window_opens_in_its_configs_theme",
         |app| themed(app, WindowConfig::default().theme_override(Theme::Dark)),
         opened_dark,
@@ -713,6 +746,77 @@ fn bare(app: Application, config: WindowConfig) -> Application {
                 .style(|s| s.size(50.0, 50.0))
         },
         Some(config.size((400.0, 300.0))),
+    )
+}
+
+const TICKS: u32 = 10;
+
+/// Shows how often its timer rang, up to [`TICKS`], and how often its window was resized.
+fn counts(app: Application, config: WindowConfig) -> Application {
+    fn tick(ticks: RwSignal<u32>) {
+        Timer::after(Duration::from_millis(20), move || {
+            ticks.update(|ticks| *ticks += 1);
+            if ticks.get_untracked() < TICKS {
+                tick(ticks);
+            }
+        });
+    }
+    app.open_window(
+        |_| {
+            let (ticks, resizes) = (RwSignal::new(0), RwSignal::new(0));
+            tick(ticks);
+            Label::new(move || format!("ticks {} resizes {}", ticks.get(), resizes.get()))
+                .on_event_cont(listener::WindowResized, move |_, _| {
+                    // The question must not resize the window again.
+                    Window::current().is_maximized();
+                    resizes.update(|resizes| *resizes += 1)
+                })
+        },
+        Some(config.size((400.0, 300.0))),
+    )
+}
+
+fn its_timers_run(app: &App) {
+    app.until(
+        "every timer to have rung, with less than 10 resizes",
+        || {
+            let tree = app.tree();
+            (0..10).any(|resizes| {
+                let label = format!("ticks {TICKS} resizes {resizes}");
+                tree.query_by_label(&label).is_some()
+            })
+        },
+    );
+}
+
+/// Maximizes and restores its undecorated window, and shows what it heard of it.
+#[cfg(target_os = "macos")]
+fn maximizes(app: Application) -> Application {
+    app.open_window(
+        |_| {
+            let heard = RwSignal::new(Vec::new());
+            let button = |label: &'static str, action: fn(Window)| {
+                Button::new()
+                    .children(label)
+                    .on_click(move |_| action(Window::current()))
+            };
+            Stack::vertical()
+                .children((
+                    button("maximize", |window| window.set_maximized(true)),
+                    button("restore", |window| window.set_maximized(false)),
+                    button("toggle", |window| window.toggle_maximized()),
+                    Label::new(move || format!("{:?}", heard.get())),
+                ))
+                .on_event_cont(listener::WindowMaximizeChanged, move |_, maximized| {
+                    assert_eq!(Window::current().is_maximized(), *maximized);
+                    heard.update(|heard| heard.push(*maximized));
+                })
+        },
+        Some(
+            WindowConfig::default()
+                .size((400.0, 300.0))
+                .undecorated(true),
+        ),
     )
 }
 
