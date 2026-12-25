@@ -686,10 +686,10 @@ fn draw_glyph(
     y: f32,
     paint: PaintIndex,
 ) {
-    let (key, offset) = run.key(glyph_id, x, y);
+    let (key, (pixel_x, pixel_y), offset) = run.key(glyph_id, x, y);
     vger.render_glyph(
-        x.floor(),
-        y.floor(),
+        pixel_x,
+        pixel_y,
         key,
         || {
             let image = SCALE_CONTEXT.with_borrow_mut(|ctx| {
@@ -731,6 +731,13 @@ fn draw_glyph(
     );
 }
 
+/// The quarter of a pixel nearest to `pos`: the whole pixel it is in, and which quarter of it.
+fn nearest_quarter(pos: f32) -> (f32, u8) {
+    let quarters = (pos * 4.0).round();
+    let pixel = (quarters / 4.0).floor();
+    (pixel, (quarters - pixel * 4.0) as u8)
+}
+
 /// The parts of a glyph's cache key that every glyph of one run shares.
 struct RunGlyphs {
     font_blob_id: u64,
@@ -764,11 +771,11 @@ impl RunGlyphs {
         }
     }
 
-    /// The cache key for glyph `glyph_id` drawn at device position (`x`, `y`), and the
-    /// subpixel offset to rasterise it at.
-    fn key(&self, glyph_id: u16, x: f32, y: f32) -> (GlyphKey, (f32, f32)) {
-        let x_bin = ((x.fract() + 1.0).fract() * 4.0).min(3.0) as u8;
-        let y_bin = ((y.fract() + 1.0).fract() * 4.0).min(3.0) as u8;
+    /// The cache key for glyph `glyph_id` drawn at device position (`x`, `y`), the pixel to draw
+    /// it at, and the subpixel offset to rasterise it at.
+    fn key(&self, glyph_id: u16, x: f32, y: f32) -> (GlyphKey, (f32, f32), (f32, f32)) {
+        let (pixel_x, x_bin) = nearest_quarter(x);
+        let (pixel_y, y_bin) = nearest_quarter(y);
         let key = GlyphKey {
             font_blob_id: self.font_blob_id,
             font_index: self.font_index,
@@ -781,7 +788,11 @@ impl RunGlyphs {
             skew_bits: self.skew.unwrap_or(0.0).to_bits(),
             instance: self.instance,
         };
-        (key, (f32::from(x_bin) / 4.0, f32::from(y_bin) / 4.0))
+        (
+            key,
+            (pixel_x, pixel_y),
+            (f32::from(x_bin) / 4.0, f32::from(y_bin) / 4.0),
+        )
     }
 }
 
@@ -1053,8 +1064,8 @@ mod tests {
 
     #[test]
     fn draws_in_one_bin_share_a_key_and_rasterise_at_the_bin_offset() {
-        let (first, first_offset) = run().key(5, 10.26, 20.51);
-        let (second, second_offset) = run().key(5, 10.49, 20.74);
+        let (first, _, first_offset) = run().key(5, 10.13, 20.38);
+        let (second, _, second_offset) = run().key(5, 10.37, 20.62);
         assert_eq!(first, second, "one bin, one key");
         assert_eq!(
             (first_offset, second_offset),

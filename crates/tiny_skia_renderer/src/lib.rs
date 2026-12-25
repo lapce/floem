@@ -32,6 +32,13 @@ use swash::scale::{Render, ScaleContext, Scaler, Source, StrikeWith};
 use swash::zeno::{self, Angle, Format, Vector};
 use tiny_skia::{LineCap, LineJoin};
 
+/// The quarter of a pixel nearest to `pos`: the whole pixel it is in, and which quarter of it.
+fn nearest_quarter(pos: f32) -> (f32, u8) {
+    let quarters = (pos * 4.0).round();
+    let pixel = (quarters / 4.0).floor();
+    (pixel, (quarters - pixel * 4.0) as u8)
+}
+
 /// Cache key for rasterized glyphs, replacing cosmic-text's CacheKey.
 /// Uses Parley's font blob identity + swash-compatible glyph parameters.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -66,13 +73,8 @@ impl GlyphCacheKey {
         skew: Option<f32>,
     ) -> (Self, f32, f32) {
         let font_size_bits = font_size.to_bits();
-        let x_floor = x.floor();
-        let y_floor = y.floor();
-        let x_fract = x - x_floor;
-        let y_fract = y - y_floor;
-        // 4 subpixel bins per axis (matching old SubpixelBin behavior)
-        let x_bin = (x_fract * 4.0).min(3.0) as u8;
-        let y_bin = (y_fract * 4.0).min(3.0) as u8;
+        let (x_floor, x_bin) = nearest_quarter(x);
+        let (y_floor, y_bin) = nearest_quarter(y);
         let skew_bits = skew.unwrap_or(0.0).to_bits();
 
         (
@@ -2615,9 +2617,9 @@ mod tests {
     #[test]
     fn draws_in_one_bin_share_a_key_and_rasterise_at_the_bin_position() {
         let (first, first_x, first_y) =
-            GlyphCacheKey::new(1, 0, 5, 24.0, 10.26, 20.51, false, 0, 0.0, false, None);
+            GlyphCacheKey::new(1, 0, 5, 24.0, 10.13, 20.38, false, 0, 0.0, false, None);
         let (second, second_x, second_y) =
-            GlyphCacheKey::new(1, 0, 5, 24.0, 10.49, 20.74, false, 0, 0.0, false, None);
+            GlyphCacheKey::new(1, 0, 5, 24.0, 10.37, 20.62, false, 0, 0.0, false, None);
         assert!(first == second, "one bin, one key");
         assert_eq!(
             ((first_x, first_y), (second_x, second_y)),
