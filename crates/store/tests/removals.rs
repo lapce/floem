@@ -15,10 +15,10 @@ thread_local! {
 }
 
 /// A key that counts how often two of its kind are compared.
+#[allow(clippy::derived_hash_with_manual_eq)]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialOrd, Ord)]
 struct Key(usize);
 
-#[allow(clippy::derived_hash_with_manual_eq)]
 impl PartialEq for Key {
     fn eq(&self, other: &Key) -> bool {
         COMPARISONS.with(|n| n.set(n.get() + 1));
