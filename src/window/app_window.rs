@@ -206,7 +206,8 @@ impl Window {
 
     /// Whether the window is maximized.
     pub fn is_maximized(&self) -> bool {
-        self.ask(|window| window.is_maximized()).unwrap_or(false)
+        self.ask(|window| crate::platform::maximized::is_maximized(&**window))
+            .unwrap_or(false)
     }
 
     /// Minimizes the window, or shows it again.

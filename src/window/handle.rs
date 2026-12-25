@@ -362,7 +362,7 @@ impl WindowHandle {
         store_shown_theme(id, shown_theme.clone());
         // Before the view is built, so its function can ask and tell its own window.
         store_window_id_mapping(id, window_id, &window);
-        let is_maximized = window.is_maximized();
+        let is_maximized = crate::platform::maximized::is_maximized(&*window);
 
         set_current_root(id);
 
@@ -744,7 +744,7 @@ impl WindowHandle {
         self.paint_state
             .resize(scale, size * self.window_state.os_scale);
 
-        let is_maximized = self.window.is_maximized();
+        let is_maximized = crate::platform::maximized::is_maximized(&*self.window);
         if is_maximized != self.is_maximized {
             self.is_maximized = is_maximized;
             self.event(Event::Window(WindowEvent::MaximizeChanged(is_maximized)));
@@ -1803,6 +1803,8 @@ impl WindowHandle {
                         let _ = self.window.drag_resize_window(direction);
                     }
                     UpdateMessage::ToggleWindowMaximized => {
+                        // winit does nothing if it is asked for the state that it takes the window to
+                        // be in, so the answer has to be its own.
                         self.window.set_maximized(!self.window.is_maximized());
                     }
                     UpdateMessage::Window(update) => {
