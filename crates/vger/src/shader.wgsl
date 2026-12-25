@@ -818,10 +818,13 @@ fn fs_main(
     }
 
     let d = sdPrim(prim, in.t, fw);
-    let normal = edgeNormal(prim, in.t);
     var inside = 1.0-smoothstep(-fw/2.0,fw/2.0,d);
-    if(dot(normal, normal) > 0.0) {
-        inside = edgeCoverage(d, abs(dot(normal, dx)), abs(dot(normal, dy)));
+    // No pixel reaches further than fw/2 along any normal.
+    if(abs(d) < fw/2.0) {
+        let normal = edgeNormal(prim, in.t);
+        if(dot(normal, normal) > 0.0) {
+            inside = edgeCoverage(d, abs(dot(normal, dx)), abs(dot(normal, dy)));
+        }
     }
     if paint.image == -1 {
         color = apply(paint, in.t);
