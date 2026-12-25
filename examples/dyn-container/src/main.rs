@@ -43,7 +43,7 @@ fn app_view() -> impl IntoView {
                 .children("Switch views")
                 .on_click(move |_| view.update(|which| which.toggle())),
             Stack::new()
-                .stateful_children(move || view.get(), move |which| which.view(view))
+                .children_from(move || view.get(), move |which| which.view(view))
                 .style(|s| s.border(1.).border_radius(5)),
         ))
         .style(|s| {

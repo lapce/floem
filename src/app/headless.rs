@@ -2184,7 +2184,7 @@ pub(crate) mod tests {
                     move |_| {
                         let show_first = RwSignal::new(true);
                         let first: Rc<Cell<Option<ViewId>>> = Rc::new(Cell::new(None));
-                        let container = Stack::new().stateful_children(move || show_first.get(), {
+                        let container = Stack::new().children_from(move || show_first.get(), {
                             let first = first.clone();
                             move |show| {
                                 let view = Empty::new().style(|s| s.size(10.0, 10.0));

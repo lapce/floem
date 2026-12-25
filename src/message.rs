@@ -353,29 +353,32 @@ pub struct UpdateCx<'a> {
 /// Deferred setup for a `ParentView` call's children.
 ///
 /// This captures all the setup logic in a closure that will be executed when the
-/// message is processed. The scope is resolved at run time by looking up the parent's
-/// scope in the view hierarchy.
+/// message is processed. The scope is resolved at run time, see [`run`](Self::run).
 pub struct DeferredReactiveSetup {
     view_id: ViewId,
+    /// The scope the call was made in.
+    made_in: Scope,
     setup: Option<Box<dyn FnOnce()>>,
 }
 
 impl DeferredReactiveSetup {
     /// Create a new deferred reactive setup.
     ///
-    /// The setup function will be called inside the view's scope (resolved via `find_scope()`)
-    /// when `run()` is invoked. It should set up the reactive effect and initial children.
+    /// The setup function will be called in the scope that [`run`](Self::run) finds, when it is
+    /// invoked. It should set up the reactive effect and initial children.
     pub fn new(view_id: ViewId, setup: impl FnOnce() + 'static) -> Self {
         Self {
             view_id,
+            made_in: Scope::current(),
             setup: Some(Box::new(setup)),
         }
     }
 
     /// Run the setup inside the view's scope.
     ///
-    /// The scope is resolved by walking up the view hierarchy to find the nearest
-    /// ancestor with a scope. If none is found, uses the current scope.
+    /// The scope is that of the nearest ancestor with one, for its context. The scope the call
+    /// was made in goes before it if it is within that one, or if there is none: an item of a
+    /// list has a scope that its view does not tell of, and what is nested in it ends with it.
     ///
     /// # Panics
     /// Panics if called more than once.
@@ -384,7 +387,10 @@ impl DeferredReactiveSetup {
             .setup
             .take()
             .expect("DeferredReactiveSetup::run called twice");
-        let scope = self.view_id.find_scope().unwrap_or_else(Scope::current);
+        let scope = match self.view_id.find_scope() {
+            Some(found) if !self.made_in.is_within(found) => found,
+            _ => self.made_in,
+        };
         scope.enter(setup)
     }
 }
@@ -589,9 +595,9 @@ mod leaving_tests {
         ("children", |n, child| {
             Stack::new().children(move || child(n.get())).into_any()
         }),
-        ("stateful_children", |n, child| {
+        ("children_from", |n, child| {
             Stack::new()
-                .stateful_children(move || n.get(), move |n| vec![child(n)])
+                .children_from(move || n.get(), move |n| vec![child(n)])
                 .into_any()
         }),
         ("keyed_children", |n, child| {
@@ -720,7 +726,7 @@ mod leaving_tests {
     fn a_text_input_can_be_replaced_while_events_for_it_wait() {
         let n = RwSignal::new(0);
         let root = TestRoot::new();
-        let view = Stack::new().stateful_children(
+        let view = Stack::new().children_from(
             move || n.get(),
             |n| TextInput::new(RwSignal::new(n.to_string())),
         );
@@ -737,8 +743,8 @@ mod leaving_tests {
         type Give = fn(Stack, Rc<dyn Fn() -> AnyView>) -> Stack;
         let ways: [(&str, Give); 3] = [
             ("children", |s, child| s.children(move || child())),
-            ("stateful_children", |s, child| {
-                s.stateful_children(|| (), move |()| vec![child()])
+            ("children_from", |s, child| {
+                s.children_from(|| (), move |()| vec![child()])
             }),
             ("keyed_children", |s, child| {
                 s.keyed_children(|| [0], |n| *n, move |_| child())
@@ -779,7 +785,7 @@ mod leaving_tests {
         let (l, b) = (log.clone(), built.clone());
         let clicks = Rc::new(RefCell::new(Vec::new()));
         let clicked = clicks.clone();
-        let view = Stack::new().stateful_children(
+        let view = Stack::new().children_from(
             move || n.get(),
             move |n| {
                 let clicked = clicked.clone();
@@ -840,7 +846,7 @@ mod leaving_tests {
             let first = setter.0;
             let view = Stack::new()
                 .children(setter)
-                .stateful_children(move || n.get(), move |n| child(n, &l, &b));
+                .children_from(move || n.get(), move |n| child(n, &l, &b));
             let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
             harness.settle().unwrap();
             log.borrow_mut().clear();
@@ -862,8 +868,8 @@ mod leaving_tests {
         let n = RwSignal::new(0);
         let root = TestRoot::new();
         let (l, b) = (log.clone(), built.clone());
-        let parent = Reader::new("parent", &log)
-            .stateful_children(move || n.get(), move |n| child(n, &l, &b));
+        let parent =
+            Reader::new("parent", &log).children_from(move || n.get(), move |n| child(n, &l, &b));
         let mut harness = HeadlessHarness::new_with_size(root, parent, 100.0, 100.0);
         harness.settle().unwrap();
         let tell = || {
@@ -900,7 +906,7 @@ mod leaving_tests {
             .on_event_cont(Told::listener(), move |_, _| {
                 l.borrow_mut().push(("parent".into(), "listener"));
             })
-            .stateful_children(
+            .children_from(
                 move || n.get(),
                 move |n| {
                     let view = Empty::new().on_cleanup(move || {

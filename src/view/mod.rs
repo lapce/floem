@@ -288,7 +288,7 @@ pub use tuple::*;
 pub use view_ref::ViewRef;
 
 use crate::call_site::CallSite;
-use floem_reactive::{ReadSignal, RwSignal, Scope, SignalGet};
+use floem_reactive::{Effect, ReadSignal, RwSignal, Scope, SignalGet};
 use peniko::kurbo::*;
 use smallvec::SmallVec;
 use std::any::Any;
@@ -459,6 +459,9 @@ pub trait ParentView: HasViewId + Sized {
     ///
     /// When this returns `Some(scope)`, the scope is stored on the view (via `set_scope()`)
     /// so that descendants can find it via `ViewId::find_scope()`.
+    ///
+    /// A view given to it as an argument is built before it and does not find its context.
+    /// Build the view in a closure, `provider.children(move || ..)`, to have it.
     fn scope(&self) -> Option<Scope> {
         None
     }
@@ -470,7 +473,12 @@ pub trait ParentView: HasViewId + Sized {
     }
 
     /// Adds children to this view: one view or a list of them (an array, a tuple, a `Vec`, a
-    /// slice, or `()` for none), or a closure returning one. See [`IntoChildren`].
+    /// slice, or `()` for none), or a closure returning one, which runs again when anything it
+    /// reads changes. See [`IntoChildren`].
+    ///
+    /// [`children_from`](Self::children_from) builds children from one value, and only that
+    /// value counts. [`keyed_children`](Self::keyed_children) is for a list, where the rows that
+    /// stay are kept.
     ///
     /// Static children are converted into views now, in this view's scope, and attached at the
     /// next update. A child built under another window's root panics here.
@@ -500,8 +508,8 @@ pub trait ParentView: HasViewId + Sized {
     /// A removed child's `on_cleanup` actions, and those of its subtree, run before the scope
     /// it was built in is disposed, so signals made in that scope can still be read there.
     ///
-    /// The scope is resolved at the next update by walking up the view hierarchy to find the
-    /// nearest ancestor with a scope (via `ViewId::find_scope()`).
+    /// What a run builds is in a scope of that run, and so is what is nested in it, however deep.
+    /// All of it finds the context of the views around it.
     ///
     /// Each `ParentView` call's children keep the call's place: after the children the view
     /// already held when its first call was made, then in call order.
@@ -568,19 +576,19 @@ pub trait ParentView: HasViewId + Sized {
         self
     }
 
-    /// Adds reactive children with explicit state tracking.
+    /// Adds children made from one value, and only that value counts.
     ///
-    /// Takes two closures: one that tracks reactive dependencies and returns state, and another
-    /// that builds this call's children from that state: one view, or a list of them. When the
-    /// state changes, this call's children are replaced in its place (see
+    /// `state_fn` returns the value, and what it reads is tracked. `children_fn` builds this
+    /// call's children from the value, one view or a list of them, and what it reads is not
+    /// tracked. When what `state_fn` read changes, this call's children are replaced in its place (see
     /// [`ParentView::children`]); the old ones are removed from the view tree and their scope
     /// disposed. Removing the view stops the tracking.
     ///
     /// Writes made in one floem callback rebuild these children once, when it returns, with
     /// every write applied, as [`ParentView::children`] describes.
     ///
-    /// The scope is resolved at build time by walking up the view hierarchy
-    /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
+    /// What is built for a state is in a scope of its own, and so is what is nested in it,
+    /// however deep. All of it finds the context of the views around it.
     ///
     /// ## Example
     /// ```rust,no_run
@@ -589,13 +597,13 @@ pub trait ParentView: HasViewId + Sized {
     ///
     /// let count = RwSignal::new(2);
     ///
-    /// Stack::new().stateful_children(
+    /// Stack::new().children_from(
     ///     move || count.get(),
     ///     |n| (0..n).map(|i| Label::new(i)).collect::<Vec<_>>(),
     /// );
     /// ```
     #[cfg_attr(debug_assertions, track_caller)]
-    fn stateful_children<S, SF, CF, C>(self, state_fn: SF, children_fn: CF) -> Self
+    fn children_from<S, SF, CF, C>(self, state_fn: SF, children_fn: CF) -> Self
     where
         SF: Fn() -> S + 'static,
         CF: Fn(S) -> C + 'static,
@@ -629,11 +637,11 @@ pub trait ParentView: HasViewId + Sized {
         self
     }
 
-    /// Adds keyed reactive children that efficiently update when signals change.
+    /// Adds children for a list, where the rows that stay are kept.
     ///
-    /// Unlike `children` with a closure, which recreates all its children on every update,
-    /// `keyed_children` uses keys to identify items and only creates/removes
-    /// children that actually changed. Views for unchanged items are reused. This call's
+    /// `children` with a closure builds all its children again on every update. Here a key says
+    /// which item is which: a new key gets a new child, and a key that stays keeps its child.
+    /// This call's
     /// children keep its place among the view's children (see [`ParentView::children`]); a child
     /// whose key leaves is removed from the view tree and its scope disposed, after its
     /// `on_cleanup` actions run. Removing the view stops the tracking.
@@ -641,8 +649,11 @@ pub trait ParentView: HasViewId + Sized {
     /// Writes made in one floem callback rebuild these children once, when it returns, with
     /// every write applied, as [`ParentView::children`] describes.
     ///
-    /// The scope is resolved at build time by walking up the view hierarchy
-    /// to find the nearest ancestor with a scope (via `ViewId::find_scope()`).
+    /// Each child is built in a scope of its own, and so is what is nested in it, however deep. All
+    /// of it finds the context of the views around it.
+    ///
+    /// The list reruns for the signals that `items_fn` and `key_fn` read. What `view_fn` reads
+    /// is read once: give the child a closure, or children of its own, to follow a signal.
     ///
     /// ## Arguments
     /// - `items_fn`: A function that returns an iterator of items
@@ -681,8 +692,10 @@ pub trait ParentView: HasViewId + Sized {
         let site = CallSite::caller();
         id.setup_reactive_children_deferred(move || {
             id.in_child_call_scope(call, || {
-                let view_fn = Scope::current()
+                let build = Scope::current()
                     .enter_child(move |item: T| Self::holder_of(view_fn(item).into_any()));
+                // What an item reads as it is built would rerun the whole list.
+                let view_fn = move |item| Effect::untrack(|| build(item));
                 let keyed: Rc<std::cell::RefCell<Vec<(ViewId, Scope)>>> = Rc::default();
 
                 site.effect(move |prev_hash_run: Option<HashRun<FxIndexSet<K>>>| {
@@ -1580,16 +1593,16 @@ mod tests {
     }
 
     #[test]
-    fn stateful_children_rebuilt_while_another_window_is_current_build_into_their_own() {
+    fn children_from_rebuilt_while_another_window_is_current_build_into_their_own() {
         rebuild_with_another_window_current(|size, stem| {
-            stem.stateful_children(move || size.get(), |size| vec![sized(size)])
+            stem.children_from(move || size.get(), |size| vec![sized(size)])
         });
     }
 
     #[test]
-    fn stateful_children_rebuilt_with_no_current_view_build_into_their_window() {
+    fn children_from_rebuilt_with_no_current_view_build_into_their_window() {
         rebuild_with_current(false, |size, stem| {
-            stem.stateful_children(move || size.get(), |size| vec![sized(size)])
+            stem.children_from(move || size.get(), |size| vec![sized(size)])
         });
     }
 }

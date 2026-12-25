@@ -89,21 +89,21 @@ fn settle(harness: &mut HeadlessHarness) {
 #[derive(Clone, Copy, Debug)]
 enum Call {
     ChildrenClosure,
-    StatefulChildren,
+    ChildrenFrom,
     DynamicContainer,
 }
 
 const CALLS: [Call; 3] = [
     Call::ChildrenClosure,
-    Call::StatefulChildren,
+    Call::ChildrenFrom,
     Call::DynamicContainer,
 ];
 
 fn parent(call: Call, value: RwSignal<u32>, make: impl Fn(u32) -> AnyView + 'static) -> AnyView {
     match call {
         Call::ChildrenClosure => Stack::new().children(move || make(value.get())).into_any(),
-        Call::StatefulChildren => Stack::new()
-            .stateful_children(move || value.get(), move |v| vec![make(v)])
+        Call::ChildrenFrom => Stack::new()
+            .children_from(move || value.get(), move |v| vec![make(v)])
             .into_any(),
         Call::DynamicContainer => dyn_container(move || value.get(), make).into_any(),
     }

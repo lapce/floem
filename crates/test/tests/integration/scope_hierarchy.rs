@@ -798,3 +798,28 @@ fn test_same_scope_on_parent_and_child_no_cycle() {
     // Disposal should not cause infinite recursion
     scope.dispose();
 }
+
+/// A view whose own scope is the one that the view around it was built in: neither is put under
+/// the other again, which would close a cycle.
+#[test]
+#[serial]
+fn test_a_scope_that_the_view_around_was_built_in_stays_outside_it() {
+    let root = TestRoot::new();
+    let outside = Scope::new();
+    outside.provide_context(7i32);
+    let child = Empty::new();
+    child.view_id().set_scope(outside);
+    let inside = outside.create_child();
+    let parent = Stack::new();
+    parent.view_id().set_scope(inside);
+
+    let _harness = HeadlessHarness::new_with_size(root, parent.children(child), 100.0, 100.0);
+    assert_eq!(inside.parent(), Some(outside));
+    assert_ne!(outside.parent(), Some(inside));
+
+    let read = Rc::new(Cell::new(None));
+    let seen = read.clone();
+    inside.enter(move || seen.set(Context::get::<i32>()));
+    assert_eq!(read.get(), Some(7));
+    outside.dispose();
+}

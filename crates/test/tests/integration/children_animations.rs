@@ -26,13 +26,13 @@ const DURATION: Duration = Duration::from_millis(100);
 #[derive(Clone, Copy, Debug)]
 enum Call {
     ChildrenClosure,
-    StatefulChildren,
+    ChildrenFrom,
     DynamicContainer,
 }
 
 const EVERY_CALL: [Call; 3] = [
     Call::ChildrenClosure,
-    Call::StatefulChildren,
+    Call::ChildrenFrom,
     Call::DynamicContainer,
 ];
 
@@ -76,8 +76,8 @@ fn parent(
         Call::ChildrenClosure => Stack::new()
             .children(move || recorded(&built, value.get(), &*make))
             .into_any(),
-        Call::StatefulChildren => Stack::new()
-            .stateful_children(
+        Call::ChildrenFrom => Stack::new()
+            .children_from(
                 move || value.get(),
                 move |v| vec![recorded(&built, v, &*make)],
             )
@@ -448,11 +448,11 @@ fn one_calls_wait_does_not_delay_another_calls_rerun() {
     let (slow_built, quick_built) = (Built::default(), Built::default());
     let (sb, qb) = (slow_built.clone(), quick_built.clone());
     let view = Stack::new()
-        .stateful_children(
+        .children_from(
             move || slow.get(),
             move |v| vec![recorded(&sb, v, &zero_leaves_slowly)],
         )
-        .stateful_children(
+        .children_from(
             move || quick.get(),
             move |v| vec![recorded(&qb, v, &|_| plain_view())],
         );
@@ -490,7 +490,7 @@ fn shape(parent_id: ViewId) -> Vec<(f64, f64, f64, f64)> {
 
 #[test]
 #[serial]
-fn stateful_children_and_dynamic_container_give_the_same_tree_at_each_step() {
+fn children_from_and_dynamic_container_give_the_same_tree_at_each_step() {
     let run = |call: Call| {
         let root = TestRoot::new();
         let value = RwSignal::new(0);
@@ -525,7 +525,7 @@ fn stateful_children_and_dynamic_container_give_the_same_tree_at_each_step() {
         steps
     };
     assert_eq!(
-        run(Call::StatefulChildren),
+        run(Call::ChildrenFrom),
         run(Call::DynamicContainer),
         "the same view tree and layout at each step"
     );

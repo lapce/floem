@@ -75,10 +75,10 @@ fn children_with_a_closure_returning_a_view_built_under_another_root_panics() {
 
 #[test]
 #[serial]
-fn stateful_children_returning_a_view_built_under_another_root_panics() {
+fn children_from_returning_a_view_built_under_another_root_panics() {
     let (early, early_id, root) = built_under_another_root();
     let slot = Rc::new(RefCell::new(Some(early)));
-    let parent = Stack::new().stateful_children(
+    let parent = Stack::new().children_from(
         || 0,
         move |_| slot.borrow_mut().take().into_iter().collect::<Vec<_>>(),
     );

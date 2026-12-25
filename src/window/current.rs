@@ -554,7 +554,7 @@ pub(crate) mod tests {
             )
             .scroll_to_item(|| Some(1)),
             Scroll::new(Empty::new().style(|s| s.size(500.0, 500.0))).scroll_to(|| None),
-            Stack::new().stateful_children(
+            Stack::new().children_from(
                 move || shown.get(),
                 |shown| match shown {
                     true => Label::new("yes").into_any(),

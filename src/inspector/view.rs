@@ -62,7 +62,7 @@ pub fn capture(window_id: WindowId) {
                     |it| *it,
                     move |it| match it {
                         0 => Stack::new()
-                            .stateful_children(
+                            .children_from(
                                 move || capture.get(),
                                 move |capture_value| {
                                     inspector_view(window_id, capture, &capture_value).into_any()

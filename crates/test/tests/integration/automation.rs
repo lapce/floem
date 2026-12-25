@@ -827,7 +827,7 @@ fn swap_on_press() -> (impl IntoView, Rc<Cell<Option<bool>>>) {
     let show_first = RwSignal::new(true);
     let first: Rc<Cell<Option<ViewId>>> = Rc::new(Cell::new(None));
     let old_alive_at_release = Rc::new(Cell::new(None));
-    let container = Stack::new().stateful_children(move || show_first.get(), {
+    let container = Stack::new().children_from(move || show_first.get(), {
         let first = first.clone();
         move |show| {
             let view = Empty::new().style(|s| s.size(10.0, 10.0));

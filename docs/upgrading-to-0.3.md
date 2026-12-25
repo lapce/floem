@@ -287,8 +287,9 @@ fn counter(count: RwSignal<i32>) -> impl IntoView {
 
 - `children` takes one view, a tuple, an array, a `Vec`, or an iterator whose last step is a `map` to views. Collect any other iterator into a `Vec`. It has to own what it goes through: `items.into_iter()`, not `items.iter()`.
 - A `Stack::new()` with no direction in its style is a row.
-- `children(move || ..)` with a closure builds the children again when a signal it read changes. It is what `dyn_view` was.
-- `keyed_children(items, key, view)` is what `dyn_stack` was, and `stateful_children(state, view)` what `dyn_container` was.
+- `children(move || ..)` with a closure builds the children again when anything it read changes. It is what `dyn_view` was.
+- `children_from(value, view)` makes the children from one value, and only that value counts: what `view` reads is not tracked. It is what `dyn_container` was.
+- `keyed_children(items, key, view)` is for a list, where the rows that stay are kept. It is what `dyn_stack` was. The list reruns for the signals that `items` and `key` read, and not for what `view` reads, as before.
 - `Empty::new()` is what `()` was.
 
 A chain that wraps a view in another turns inside out:
@@ -707,6 +708,7 @@ impl IntoView for Note {
 
 - What a handler writes to signals reaches the effects once, when the handler returns. It used to reach them at each write. Code that writes a signal and then reads what an effect made of it calls `Effect::flush()` in between, or reads a `Memo`, which is always up to date.
 - A `Memo` computes when something reads it. It used to compute at each write.
+- What the second closure of `create_updater` reads is not tracked, so it runs when what the first one read changes and for nothing else. A signal it read used to run it again too. Read such a signal in the first closure.
 - A key that the focused view does not use goes on to the view around it, and so on outwards, as a click does. It used to go straight to the view that the window's function returned. With nothing focused that view hears the keys, as before.
 - A view with `PointerDown` or `KeyDown` disabled still hears a `Click`. Disable `Click` too.
 - A view that listens for `Click` and `DoubleClick` hears both at the second press of a double click, the click first. A `DoubleClick` listener that stopped the event used to keep that click away. A third press in a row makes a click and no double click, as before.
@@ -956,7 +958,7 @@ These still work and will go in a later version. The warning says the same. Func
 | `drag_resize_window_area` | `DragResizeWindowArea::new(direction).children(..)` |
 | `drag_window` | `Window::drag`, as in `Window::current()` |
 | `drag_window_area` | `DragWindowArea::new().children(..)` |
-| `dyn_container`, `dyn_view!`, `DynamicContainer` | `Stack::new().stateful_children(..)`, or `children` with a closure |
+| `dyn_container`, `dyn_view!`, `DynamicContainer` | `Stack::new().children_from(..)`, or `children` with a closure |
 | `dyn_stack` | `Stack::new().keyed_children(..)` |
 | `dyn_view` | `Stack::new().children(..)` with a closure |
 | `empty` | `Empty::new` |

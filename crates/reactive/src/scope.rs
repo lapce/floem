@@ -61,6 +61,16 @@ impl Scope {
         Scope(child, PhantomData)
     }
 
+    /// Whether this scope is `outer` or was made under it, and so ends with it.
+    #[doc(hidden)]
+    pub fn is_within(&self, outer: Scope) -> bool {
+        RUNTIME.with(|runtime| {
+            let parents = runtime.parents.borrow();
+            std::iter::successors(Some(self.0), |scope| parents.get(scope).copied())
+                .any(|scope| scope == outer.0)
+        })
+    }
+
     /// Re-parent this scope to be a child of another scope.
     ///
     /// If this scope already has a parent, it will be removed from that parent first.

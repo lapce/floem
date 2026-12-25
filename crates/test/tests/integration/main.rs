@@ -39,6 +39,7 @@ mod keyboard_interaction;
 mod keyboard_navigation;
 mod layout;
 mod memo_count_reports;
+mod nested_children;
 mod nested_class_styles;
 mod old_widget_names;
 mod on_scroll;
