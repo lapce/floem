@@ -1490,14 +1490,14 @@ impl<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
         let font_blob_id = font.data.id();
         let skew = props.slant_degrees();
         let instance = FONT_INSTANCES.with_borrow_mut(|fi| fi.get(props.normalized_coords));
+        let scaled_font_size = props.font_size * raster_scale as f32;
+        let scaled_embolden = self
+            .embolden
+            .strength(scaled_font_size, raster_scale, brush_color);
 
         for glyph in glyphs {
             let glyph_x = (raster_origin.x + glyph.x as f64 * raster_scale) as f32;
             let glyph_y = (raster_origin.y + glyph.y as f64 * raster_scale) as f32;
-            let scaled_font_size = props.font_size * raster_scale as f32;
-            let scaled_embolden =
-                self.embolden
-                    .strength(scaled_font_size, raster_scale, brush_color);
             let (cache_key, new_x, new_y) = GlyphCacheKey::new(
                 font_blob_id,
                 font.index,
