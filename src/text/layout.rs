@@ -2606,11 +2606,11 @@ mod tests {
         (layout, image)
     }
 
-    // Black is more than 200 above medium, which is when a bold is synthesised.
     fn italic(attrs: Attrs) -> Attrs {
         attrs.font_style(parley::FontStyle::Italic)
     }
 
+    // Black is more than 200 above medium, which is when a bold is synthesised.
     fn black(attrs: Attrs) -> Attrs {
         attrs.weight(parley::FontWeight::BLACK)
     }
