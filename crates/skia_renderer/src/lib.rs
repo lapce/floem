@@ -9,7 +9,7 @@ use anyrender::{
 use anyrender_skia::{
     SkiaBackendPreference, SkiaImageRenderer, SkiaRendererOptions, SkiaWindowRenderer,
 };
-use floem_renderer::text::{Glyph, GlyphRunProps};
+use floem_renderer::text::{FontEmbolden, Glyph, GlyphRunProps};
 use floem_renderer::{FinishedFrame, Img, Renderer, Svg};
 use peniko::kurbo::{Affine, BezPath, Point, Rect, RoundedRect, Shape, Size, Stroke, Vec2};
 use peniko::{
@@ -68,6 +68,7 @@ enum Command {
         brush_alpha: f32,
         transform: Affine,
         glyph_transform: Option<Affine>,
+        embolden: Vec2,
         glyphs: Vec<anyrender::Glyph>,
     },
     Image {
@@ -91,6 +92,15 @@ pub struct SkiaRenderer {
     size: Size,
     transform: Affine,
     capture: bool,
+    system_smoothing: bool,
+}
+
+/// Whether text is to be as thick as macOS draws its own. Skia takes no amount.
+fn asks_for_smoothing(font_embolden: FontEmbolden) -> bool {
+    match font_embolden {
+        FontEmbolden::Platform => true,
+        FontEmbolden::Fixed(amount) => amount > 0.0,
+    }
 }
 
 #[derive(Clone)]
@@ -114,7 +124,7 @@ impl SkiaRenderer {
         width: u32,
         height: u32,
         scale: f64,
-        _font_embolden: f32,
+        font_embolden: FontEmbolden,
     ) -> Result<Self> {
         let width = width.max(1);
         let height = height.max(1);
@@ -136,12 +146,13 @@ impl SkiaRenderer {
             size: Size::new(width as f64, height as f64),
             transform: Affine::scale(scale),
             capture: false,
+            system_smoothing: asks_for_smoothing(font_embolden),
         })
     }
 
     /// A renderer with no window, for tests that read back frames through capture.
     #[cfg(test)]
-    fn without_window(width: u32, height: u32, scale: f64, _font_embolden: f32) -> Self {
+    fn without_window(width: u32, height: u32, scale: f64, font_embolden: FontEmbolden) -> Self {
         let mut capture_renderer = SkiaImageRenderer::new(width, height);
         capture_renderer.reset();
         Self {
@@ -152,6 +163,7 @@ impl SkiaRenderer {
             size: Size::new(width as f64, height as f64),
             transform: Affine::scale(scale),
             capture: false,
+            system_smoothing: asks_for_smoothing(font_embolden),
         }
     }
 
@@ -249,6 +261,7 @@ impl SkiaRenderer {
                     brush_alpha,
                     transform,
                     glyph_transform,
+                    embolden,
                     glyphs,
                 } => {
                     let pixel_snap = if *hint {
@@ -261,7 +274,7 @@ impl SkiaRenderer {
                         *font_size,
                         pixel_snap,
                         normalized_coords,
-                        Vec2::ZERO,
+                        *embolden,
                         style,
                         anyrender::PaintRef::from(BrushRef::from(brush)),
                         *brush_alpha,
@@ -501,6 +514,13 @@ impl Renderer for SkiaRenderer {
             glyph_transform: props
                 .glyph_transform
                 .map(|transform| Affine::FLIP_Y * transform * Affine::FLIP_Y),
+            // On macOS any amount but zero makes anyrender ask Core Text for font smoothing;
+            // elsewhere it does nothing with it.
+            embolden: if self.system_smoothing {
+                Vec2::new(1.0, 1.0)
+            } else {
+                Vec2::ZERO
+            },
             glyphs: glyphs
                 .map(|glyph| anyrender::Glyph {
                     id: glyph.id,
@@ -649,7 +669,7 @@ mod tests {
         font_embolden: f32,
         draw: impl FnOnce(&mut SkiaRenderer),
     ) -> Frame {
-        let mut renderer = SkiaRenderer::without_window(width, height, 1.0, font_embolden);
+        let mut renderer = SkiaRenderer::without_window(width, height, 1.0, font_embolden.into());
         renderer.begin(true);
         draw(&mut renderer);
         let image = renderer.finish(|| unreachable!("a capture is not presented"));

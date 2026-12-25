@@ -1,5 +1,6 @@
 //! A floem app run with no OS event loop, on any thread, driven by its caller.
 
+use crate::text::FontEmbolden;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -498,7 +499,7 @@ fn headless_window_handle(
     view_fn: Box<dyn FnOnce(WindowId) -> Box<dyn View>>,
     transparent: bool,
     apply_default_theme: bool,
-    font_embolden: f32,
+    font_embolden: FontEmbolden,
     title: String,
     theme: Option<Theme>,
 ) -> WindowHandle {
@@ -3116,7 +3117,8 @@ pub(crate) mod tests {
 
     /// How much darker than the page the text of a window with `font_embolden` is, summed over a
     /// screenshot. The page is the last pixel, which the text does not reach.
-    fn ink(font_embolden: f32) -> u64 {
+    fn ink(font_embolden: impl Into<crate::text::FontEmbolden>) -> u64 {
+        let font_embolden = font_embolden.into();
         let (app, handle) = AppThread::start_with(move || {
             app()
                 .open_window(
@@ -3138,12 +3140,15 @@ pub(crate) mod tests {
 
     #[test]
     fn a_headless_windows_screenshot_follows_its_font_embolden() {
-        let (plain, bold) = (ink(0.0), ink(2.0));
+        let (plain, bold, default) = (ink(0.0), ink(2.0), ink(crate::text::FontEmbolden::Platform));
         assert!(plain > 0, "the text is drawn");
         assert!(
             bold > plain,
             "emboldened text has more ink: {bold} against {plain}"
         );
+        if !cfg!(target_os = "macos") {
+            assert_eq!(default, plain, "the default is as the font has it");
+        }
     }
 
     #[test]

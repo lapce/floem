@@ -332,7 +332,7 @@ pub enum PaintState {
     PendingGpuResources {
         window: Arc<dyn Window>,
         rx: Receiver<Result<(GpuResources, wgpu::Surface<'static>), GpuResourceError>>,
-        font_embolden: f32,
+        font_embolden: crate::text::FontEmbolden,
         /// This field holds an instance of `Renderer::Uninitialized` until the GPU resources are acquired,
         /// which will be returned in `PaintState::renderer` and `PaintState::renderer_mut`.
         /// All calls to renderer methods will be no-ops until the renderer is initialized.
@@ -350,7 +350,7 @@ impl PaintState {
         window: Arc<dyn Window>,
         rx: Receiver<Result<(GpuResources, wgpu::Surface<'static>), GpuResourceError>>,
         size: Size,
-        font_embolden: f32,
+        font_embolden: crate::text::FontEmbolden,
     ) -> Self {
         Self::PendingGpuResources {
             window,
@@ -366,7 +366,7 @@ impl PaintState {
         gpu_resources: GpuResources,
         scale: f64,
         size: Size,
-        font_embolden: f32,
+        font_embolden: crate::text::FontEmbolden,
     ) -> Self {
         let renderer = Renderer::new(
             window.clone(),
@@ -380,7 +380,12 @@ impl PaintState {
     }
 
     #[cfg(feature = "skia")]
-    pub fn new_skia(window: Arc<dyn Window>, scale: f64, size: Size, font_embolden: f32) -> Self {
+    pub fn new_skia(
+        window: Arc<dyn Window>,
+        scale: f64,
+        size: Size,
+        font_embolden: crate::text::FontEmbolden,
+    ) -> Self {
         let renderer = Renderer::new_skia(window.clone(), scale, size, font_embolden);
         Self::Initialized { renderer }
     }
