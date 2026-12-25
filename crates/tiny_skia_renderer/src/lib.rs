@@ -2962,6 +2962,14 @@ mod tests {
         }
     }
 
+    /// Fira Sans, the same font at each call, so that draws meet in the glyph cache.
+    fn fira_sans() -> peniko::FontData {
+        static FONT: std::sync::LazyLock<peniko::FontData> = std::sync::LazyLock::new(|| {
+            peniko::FontData::new(peniko::Blob::new(Arc::new(FIRA_SANS.to_vec())), 0)
+        });
+        FONT.clone()
+    }
+
     /// Fira Sans' "I" with its origin at (20, 80), as RGBA rows of a [`SIZE`] square.
     fn drawn_i(
         size: f32,
@@ -2970,7 +2978,7 @@ mod tests {
         synthetic_bold: bool,
         glyph_transform: Option<Affine>,
     ) -> Vec<u8> {
-        let font = peniko::FontData::new(peniko::Blob::new(Arc::new(FIRA_SANS.to_vec())), 0);
+        let font = fira_sans();
         let font_ref = FontRef::from_index(FIRA_SANS, 0).expect("Fira Sans");
         let props = GlyphRunProps::new(&font)
             .font_size(size)
@@ -3056,17 +3064,22 @@ mod tests {
     fn synthetic_bold_keeps_the_slant() {
         let lean = |bold| {
             let frame = drawn_i(72.0, 1.0, 0.0, bold, slanted(14.0));
-            let ink: u32 = frame.chunks(4).map(|pixel| u32::from(pixel[3])).sum();
-            (lean(&frame), ink)
+            // The middle and the amount of the ink in a row at half its height.
+            let row = frame.chunks((SIZE * 4) as usize).nth(55).unwrap();
+            let ink = row.chunks(4).map(|pixel| f64::from(pixel[3]) / 255.0);
+            let amount: f64 = ink.clone().sum();
+            let moment: f64 = ink.zip(0..).map(|(ink, x)| ink * f64::from(x)).sum();
+            (lean(&frame), moment / amount, amount)
         };
-        let ((regular, thin), (bold, thick)) = (lean(false), lean(true));
+        let ((regular, middle, thin), (bold, bold_middle, thick)) = (lean(false), lean(true));
         assert!(
             (regular - 14.0).abs() < 1.0 && (bold - regular).abs() < 0.5,
             "an I slanted by 14 degrees leans {regular}, and {bold} in bold"
         );
+        let (moved, grown) = (bold_middle - middle, thick - thin);
         assert!(
-            thick > thin,
-            "the bold I has {thick} of ink, the regular one {thin}"
+            moved.abs() < 0.05 && (grown - 2.25).abs() < 0.05,
+            "half way up the bold I is {grown} wider, not 2.25, and {moved} to the right"
         );
     }
 
