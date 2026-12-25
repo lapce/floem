@@ -850,3 +850,186 @@ fn clearing_the_glyph_cache_releases_its_font_instances() {
         "the clear kept the instance"
     );
 }
+
+const EDGE_SIZE: u32 = 64;
+
+/// How much of each pixel `draw` covers, from 0 to 1, by row.
+fn coverage(draw: impl FnOnce(&mut Vger, PaintIndex)) -> Vec<Vec<f32>> {
+    let (device, queue) = setup();
+    let mut vger = Vger::new(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+    );
+    vger.begin(EDGE_SIZE as f32, EDGE_SIZE as f32, 1.0);
+    let white = vger.color_paint(Color::new(1.0, 1.0, 1.0, 1.0));
+    draw(&mut vger, white);
+    render_red(&mut vger, &device, &queue, EDGE_SIZE)
+        .chunks(EDGE_SIZE as usize)
+        .map(|row| row.iter().map(|v| *v as f32 / 255.0).collect())
+        .collect()
+}
+
+fn edge_rect(x0: f32, y0: f32, x1: f32, y1: f32) -> LocalRect {
+    LocalRect::new(LocalPoint::new(x0, y0), LocalSize::new(x1 - x0, y1 - y0))
+}
+
+/// How much of the pixel at (`x`, `y`) lies `inside`, by a grid of points.
+fn area(x: usize, y: usize, inside: impl Fn(f32, f32) -> bool) -> f32 {
+    const N: usize = 32;
+    let at = |i: usize| (i as f32 + 0.5) / N as f32;
+    let hits = (0..N * N)
+        .filter(|i| inside(x as f32 + at(i % N), y as f32 + at(i / N)))
+        .count();
+    hits as f32 / (N * N) as f32
+}
+
+/// The largest difference between `got` and the area `inside` covers, and where it is, over the
+/// pixels that `drawn` holds.
+fn worst(
+    got: &[Vec<f32>],
+    drawn: impl Fn(f32, f32) -> bool,
+    inside: impl Fn(f32, f32) -> bool,
+) -> (f32, (usize, usize)) {
+    let mut worst = (0.0, (0, 0));
+    for (y, row) in got.iter().enumerate() {
+        for (x, got) in row.iter().enumerate() {
+            let off = (got - area(x, y, &inside)).abs();
+            if drawn(x as f32 + 0.5, y as f32 + 0.5) && off > worst.0 {
+                worst = (off, (x, y));
+            }
+        }
+    }
+    worst
+}
+
+fn in_rounded_rect(half: (f32, f32), radius: f32) -> impl Fn(f32, f32) -> bool {
+    move |x, y| {
+        let (qx, qy) = (
+            (x - 32.0).abs() - half.0 + radius,
+            (y - 32.0).abs() - half.1 + radius,
+        );
+        qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) < radius
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn an_edge_on_a_whole_pixel_is_sharp() {
+    type Draw = fn(&mut Vger, PaintIndex);
+    let shapes: [(&str, Draw); 4] = [
+        ("a rect", |v, paint| {
+            v.fill_rect(edge_rect(8.0, 24.0, 56.0, 40.0), 0.0, paint, 0.0)
+        }),
+        ("two rects that touch", |v, paint| {
+            v.fill_rect(edge_rect(8.0, 24.0, 56.0, 31.0), 0.0, paint, 0.0);
+            v.fill_rect(edge_rect(8.0, 31.0, 56.0, 40.0), 0.0, paint, 0.0);
+        }),
+        ("a segment", |v, paint| {
+            v.stroke_segment(
+                LocalPoint::new(8.0, 32.0),
+                LocalPoint::new(56.0, 32.0),
+                16.0,
+                paint,
+            )
+        }),
+        ("a stroked rect's side", |v, paint| {
+            v.stroke_rect(
+                LocalPoint::new(-30.0, 32.0),
+                LocalPoint::new(94.0, 94.0),
+                0.0,
+                16.0,
+                paint,
+            )
+        }),
+    ];
+    for (name, draw) in shapes {
+        let column: Vec<f32> = coverage(draw).iter().map(|row| row[32]).collect();
+        let want: Vec<f32> = (0..EDGE_SIZE)
+            .map(|y| if (24..40).contains(&y) { 1.0 } else { 0.0 })
+            .collect();
+        assert_eq!(column, want, "{name}, rows 24 to 40, down the middle");
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn an_edge_within_a_pixel_covers_its_share_of_it() {
+    for at in [0.25, 0.5, 0.75] {
+        let rect =
+            coverage(|v, paint| v.fill_rect(edge_rect(8.0, 8.0, 56.0, 32.0 + at), 0.0, paint, 0.0));
+        // A rect is drawn on the pixels whose middle it holds.
+        if at > 0.5 {
+            assert!(
+                (rect[32][32] - at).abs() < 0.02,
+                "{} for {at}",
+                rect[32][32]
+            );
+        }
+        let hairline = coverage(|v, paint| {
+            v.stroke_segment(
+                LocalPoint::new(8.0, 32.5 + at),
+                LocalPoint::new(56.0, 32.5 + at),
+                1.0,
+                paint,
+            )
+        });
+        let (first, second) = (hairline[32][32], hairline[33][32]);
+        assert!(
+            (first - (1.0 - at)).abs() < 0.02 && (second - at).abs() < 0.02,
+            "a hairline {at} into its pixel covers {first} and {second}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_rounded_corner_covers_the_area_of_its_arc() {
+    for radius in [4.0, 8.0, 14.0] {
+        let filled =
+            coverage(|v, paint| v.fill_rect(edge_rect(16.0, 16.0, 48.0, 48.0), radius, paint, 0.0));
+        let off = worst(&filled, |_, _| true, in_rounded_rect((16.0, 16.0), radius));
+        assert!(off.0 < 0.03, "filled, radius {radius}: off by {off:?}");
+        let stroked = coverage(|v, paint| {
+            v.stroke_rect(
+                LocalPoint::new(16.0, 16.0),
+                LocalPoint::new(48.0, 48.0),
+                radius,
+                2.0,
+                paint,
+            )
+        });
+        let (outer, inner) = (
+            in_rounded_rect((17.0, 17.0), radius + 1.0),
+            in_rounded_rect((15.0, 15.0), radius - 1.0),
+        );
+        let off = worst(&stroked, |_, _| true, |x, y| outer(x, y) && !inner(x, y));
+        assert!(off.0 < 0.03, "stroked, radius {radius}: off by {off:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_slanted_segment_covers_its_area() {
+    for (dx, dy) in [(20.0, 20.0), (20.0, 10.0), (20.0, 2.0), (3.0, -20.0)] {
+        for width in [1.0f32, 6.0] {
+            let got = coverage(|v, paint| {
+                v.stroke_segment(
+                    LocalPoint::new(32.0 - dx, 32.0 - dy),
+                    LocalPoint::new(32.0 + dx, 32.0 + dy),
+                    width,
+                    paint,
+                )
+            });
+            let len = f32::hypot(dx, dy);
+            let along = |x: f32, y: f32| ((x - 32.0) * dx + (y - 32.0) * dy).abs() / len;
+            let across = |x: f32, y: f32| ((y - 32.0) * dx - (x - 32.0) * dy).abs() / len;
+            let off = worst(
+                &got,
+                |x, y| along(x, y) < len - 2.0,
+                |x, y| across(x, y) < width / 2.0,
+            );
+            assert!(off.0 < 0.05, "({dx}, {dy}), width {width}: off by {off:?}");
+        }
+    }
+}
