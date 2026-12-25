@@ -23,6 +23,7 @@ pub use id::WindowIdExt;
 pub use mock::MockWindow;
 pub use state::WindowState;
 
+use crate::text::FontEmbolden;
 use peniko::Color;
 use peniko::kurbo::{Point, Size};
 pub use winit::icon::{Icon, RgbaIcon};
@@ -72,7 +73,7 @@ pub struct WindowConfig {
     /// Applies chosen theme or os theme, when `None` is provided.
     pub(crate) theme_override: Option<Theme>,
     pub(crate) apply_default_theme: bool,
-    pub(crate) font_embolden: f32,
+    pub(crate) font_embolden: crate::text::FontEmbolden,
     #[allow(dead_code)]
     pub(crate) mac_os_config: Option<MacOsWindowConfig>,
     pub(crate) windows_config: Option<WindowsWindowConfig>,
@@ -102,7 +103,7 @@ impl Default for WindowConfig {
             window_level: WindowLevel::Normal,
             theme_override: None,
             apply_default_theme: true,
-            font_embolden: if cfg!(target_os = "macos") { 0.1 } else { 0. },
+            font_embolden: FontEmbolden::Platform,
             mac_os_config: None,
             windows_config: None,
             web_config: None,
@@ -287,12 +288,23 @@ impl WindowConfig {
         self
     }
 
-    /// Sets the amount by which fonts are emboldened.
+    /// Sets how much thicker than its font the window draws text: a number is the amount on each
+    /// side of a stroke in logical pixels, for all text, and 0.0 is none.
     ///
-    /// The default is 0.0 except for on macOS where the default is 0.1
+    /// The default is [`FontEmbolden::Platform`]: on macOS text is as thick as the system draws
+    /// its own, which goes by its size and color, and elsewhere as the font has it. Set
+    /// `AppleFontSmoothing` to 0 in the settings of macOS, and this default thickens nothing.
+    ///
+    /// Vello draws text as the font has it. Skia takes no amount: on macOS any but 0.0 is the
+    /// system's own.
+    ///
+    /// ```
+    /// # use floem::window::WindowConfig;
+    /// WindowConfig::default().font_embolden(0.0);
+    /// ```
     #[inline]
-    pub fn font_embolden(mut self, font_embolden: f32) -> Self {
-        self.font_embolden = font_embolden;
+    pub fn font_embolden(mut self, font_embolden: impl Into<FontEmbolden>) -> Self {
+        self.font_embolden = font_embolden.into();
         self
     }
 

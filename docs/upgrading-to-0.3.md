@@ -706,6 +706,7 @@ impl IntoView for Note {
 - The default theme looks different, and has a dark form, which follows the system. An app that sets light backgrounds or dark text itself can be hard to read on a dark system. Keep it light with `WindowConfig::theme_override(Theme::Light)`, as [shown above](#windows-menus-and-dialogs), or give it dark colors by the `dark_mode` style. `apply_default_theme(false)` turns the theme off, as before.
 - Text with no font family is drawn in the system's own font: San Francisco on macOS, Segoe UI on Windows. Set `font_family` for another.
 - Bold text in a font that has no bold is drawn thicker. It was drawn at the font's own weight, and still is with the features `skia` and `vello`. It takes the same room as before.
+- On macOS text is as thick as the system draws its own, by its size and color: on a Retina display black text of usual sizes is a little thinner than in 0.2, and light text thicker. 0.2 had one amount for all text. `WindowConfig::font_embolden` counts in logical pixels now, not in those of the screen, so on a Retina display `font_embolden(0.1)` is what 0.2 did by itself. `font_embolden(0.0)` is none.
 - `Bezier`, and with it `ease_in`, `ease_out` and `ease_in_out`, follows CSS's `cubic-bezier()`. The same animation is further along or further behind in its middle.
 
 ### Events

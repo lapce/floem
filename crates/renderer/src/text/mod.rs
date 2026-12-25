@@ -8,6 +8,7 @@
 //! [`FontStyle`] and [`FontWidth`] come from [`fontique`](https://docs.rs/fontique).
 
 mod attrs;
+mod embolden;
 
 use peniko::{
     BrushRef, Fill, FontData, StyleRef,
@@ -15,6 +16,9 @@ use peniko::{
 };
 
 pub use attrs::{Attrs, AttrsList, AttrsOwned, DEFAULT_FAMILIES, FamilyOwned, LineHeightValue};
+#[doc(hidden)]
+pub use embolden::EmboldenRule;
+pub use embolden::FontEmbolden;
 pub use fontique::{FontStyle, FontWeight, FontWidth};
 pub use parley::layout::Glyph;
 

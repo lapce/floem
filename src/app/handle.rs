@@ -548,6 +548,8 @@ impl ApplicationHandle {
             ..
         } = config;
 
+        let font_embolden = crate::platform::font_smoothing::font_embolden(font_embolden);
+
         let Ok(window) = event_loop.create_window(window_attributes) else {
             return;
         };
@@ -863,7 +865,7 @@ pub(crate) type NewWindowHandle = fn(
     Box<dyn FnOnce(WindowId) -> Box<dyn View>>,
     bool,
     bool,
-    f32,
+    crate::text::FontEmbolden,
     String,
     Option<Theme>,
 ) -> WindowHandle;
@@ -1797,7 +1799,7 @@ mod app_window_tests {
         view_fn: Box<dyn FnOnce(WindowId) -> Box<dyn View>>,
         _: bool,
         _: bool,
-        _: f32,
+        _: crate::text::FontEmbolden,
         _: String,
         _: Option<Theme>,
     ) -> WindowHandle {

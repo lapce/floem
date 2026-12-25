@@ -171,7 +171,7 @@ struct WindowParts {
 pub(crate) struct HeadlessConfig {
     pub(crate) apply_default_theme: bool,
     pub(crate) transparent: bool,
-    pub(crate) font_embolden: f32,
+    pub(crate) font_embolden: crate::text::FontEmbolden,
     pub(crate) title: String,
     pub(crate) theme: Option<winit::window::Theme>,
 }
@@ -182,7 +182,7 @@ impl Default for HeadlessConfig {
         Self {
             apply_default_theme: true,
             transparent: false,
-            font_embolden: 0.0,
+            font_embolden: crate::text::FontEmbolden::Fixed(0.0),
             title: String::new(),
             theme: None,
         }
@@ -209,7 +209,7 @@ impl WindowHandle {
         view_fn: impl FnOnce(winit::window::WindowId) -> Box<dyn View> + 'static,
         transparent: bool,
         apply_default_theme: bool,
-        font_embolden: f32,
+        font_embolden: crate::text::FontEmbolden,
         title: String,
         theme: Option<winit::window::Theme>,
     ) -> Self {
@@ -282,7 +282,7 @@ impl WindowHandle {
         _gpu_resources: Option<GpuResources>,
         os_scale: f64,
         size: Size,
-        font_embolden: f32,
+        font_embolden: crate::text::FontEmbolden,
         _required_features: wgpu::Features,
         _backends: Option<wgpu::Backends>,
     ) -> PaintState {
@@ -295,7 +295,7 @@ impl WindowHandle {
         gpu_resources: Option<GpuResources>,
         os_scale: f64,
         size: Size,
-        font_embolden: f32,
+        font_embolden: crate::text::FontEmbolden,
         required_features: wgpu::Features,
         backends: Option<wgpu::Backends>,
     ) -> PaintState {
@@ -2586,7 +2586,12 @@ mod tests {
         let (mut window, mock) = window_that_loses_its_frames();
         window.frame_clock = display.clock();
         let (_gpu, waits_for_gpu) = std::sync::mpsc::channel();
-        let pending = PaintState::new_pending(mock, waits_for_gpu, Size::new(80.0, 60.0), 0.0);
+        let pending = PaintState::new_pending(
+            mock,
+            waits_for_gpu,
+            Size::new(80.0, 60.0),
+            crate::text::FontEmbolden::Fixed(0.0),
+        );
         let ready = mem::replace(&mut window.paint_state, pending);
         asks_in_a_frame(&mut window, || {});
         window.ask_for_frame(Instant::now());

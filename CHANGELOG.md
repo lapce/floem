@@ -79,6 +79,7 @@
 - `Application::quit` closes the windows first, and `WillTerminate` comes on every platform [#1239](https://github.com/lapce/floem/pull/1239) [#1320](https://github.com/lapce/floem/pull/1320).
 - Text with no font family is drawn in the platform's own font [#1186](https://github.com/lapce/floem/pull/1186).
 - Bold text in a font that has no bold is drawn thicker, as in Chrome. The Skia and Vello renderers draw it at the font's own weight [#1380](https://github.com/lapce/floem/pull/1380).
+- On macOS text is as thick as macOS draws its own, which goes by its size and color. It had one amount for all. `WindowConfig::font_embolden` still takes such an amount, now in logical pixels and grown to the left as to the right, and `FontEmbolden::Platform` is the default. The Skia renderer asks macOS for the same [#1382](https://github.com/lapce/floem/pull/1382).
 - `ease_in` and the other curves are CSS's [#1155](https://github.com/lapce/floem/pull/1155).
 - An `active` style holds until the button is let go, also when the pointer leaves the view [#954](https://github.com/lapce/floem/pull/954).
 - A notch of the wheel goes 120 pixels on Linux and 100 on Windows, where the user's setting counts, and a line on macOS 40. It was 60 pixels everywhere. Shift turns a wheel sideways on every system [#1357](https://github.com/lapce/floem/pull/1357).
