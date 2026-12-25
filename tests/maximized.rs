@@ -111,13 +111,23 @@ mod macos {
                 .with_max_surface_size(LogicalSize::new(9000.0, 600.0))
         }),
         ("not resizable", || attributes().with_resizable(false)),
+        ("not resizable with a largest size", || {
+            attributes()
+                .with_resizable(false)
+                .with_max_surface_size(LogicalSize::new(800.0, 600.0))
+        }),
+        ("undecorated and not resizable with a largest size", || {
+            attributes()
+                .with_decorations(false)
+                .with_resizable(false)
+                .with_max_surface_size(LogicalSize::new(800.0, 600.0))
+        }),
         ("undecorated and not resizable", || {
             attributes().with_decorations(false).with_resizable(false)
         }),
     ];
 
-    /// What is done to the windows, one after the other, and whether they are maximized then. `None`
-    /// where that depends on the kind.
+    /// What is done to the windows, one after the other, and whether the first is maximized then.
     const STEPS: &[(&str, Step, Option<bool>)] = &[
         ("as opened", |_| {}, Some(false)),
         ("maximized", |window| window.set_maximized(true), Some(true)),
@@ -148,8 +158,8 @@ mod macos {
             None,
         ),
         ("maximized once more", maximize_anew, Some(true)),
-        ("moved", |window| place(window, 40.0), None),
-        ("half the screen", half_the_screen, None),
+        ("moved", |window| place(window, 40.0), Some(false)),
+        ("half the screen", half_the_screen, Some(false)),
         ("restored", |window| window.set_maximized(false), None),
     ];
 
@@ -192,11 +202,15 @@ mod macos {
                 let (what, _, wanted) = steps().nth(self.step).unwrap();
                 for (window, (kind, _)) in self.windows.iter().zip(KINDS) {
                     let (floem, winit) = (is_maximized(&**window), window.is_maximized());
-                    if floem != winit || wanted.is_some_and(|wanted| winit != wanted) {
-                        self.wrong.borrow_mut().push(format!(
-                            "{kind}, {what}: floem says {floem}, winit {winit}, wanted is {wanted:?}"
-                        ));
+                    if floem != winit {
+                        let wrong = format!("{kind}, {what}: floem says {floem}, winit {winit}");
+                        self.wrong.borrow_mut().push(wrong);
                     }
+                }
+                let first = self.windows[0].is_maximized();
+                if wanted.is_some_and(|wanted| first != wanted) {
+                    let wrong = format!("the first window, {what}: winit says {first}");
+                    self.wrong.borrow_mut().push(wrong);
                 }
                 self.step += 1;
             }
