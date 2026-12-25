@@ -3,7 +3,8 @@
 use winit::window::Window;
 
 pub(crate) fn is_maximized(window: &dyn Window) -> bool {
-    // On macOS winit resizes a window without a title bar to find out: asked at a resize, for ever.
+    // winit#4071: on macOS it resizes a window without a title bar to find out, so asking at each
+    // resize never ends.
     #[cfg(target_os = "macos")]
     if let Some(fills) = fills_its_screen(window) {
         return fills;
@@ -11,7 +12,8 @@ pub(crate) fn is_maximized(window: &dyn Window) -> bool {
     window.is_maximized()
 }
 
-/// Whether `window` fills what the menu bar and the Dock leave of its screen. `None` for one with
+/// Whether `window` fills what the menu bar and the Dock leave of its screen, or as much of it as
+/// its largest size lets it. `None` for one with
 /// a title bar that can be resized, whose style winit leaves alone.
 #[cfg(target_os = "macos")]
 fn fills_its_screen(window: &dyn Window) -> Option<bool> {
@@ -33,12 +35,30 @@ fn fills_its_screen(window: &dyn Window) -> Option<bool> {
     let Some(screen) = window.screen() else {
         return Some(false);
     };
-    let (frame, free) = (window.frame(), screen.visibleFrame());
+    let (frame, free, max) = (window.frame(), screen.visibleFrame(), window.maxSize());
     let alike = |a: f64, b: f64| (a - b).abs() <= 1.0;
+    // As AppKit has it, a side that may not grow to the whole is maximized at its largest, wherever
+    // the window is.
+    let fills = |at: f64, length: f64, free_at: f64, free: f64, max: f64| {
+        if max < free {
+            length >= max - 1.0
+        } else {
+            alike(at, free_at) && alike(length, free)
+        }
+    };
     Some(
-        alike(frame.origin.x, free.origin.x)
-            && alike(frame.origin.y, free.origin.y)
-            && alike(frame.size.width, free.size.width)
-            && alike(frame.size.height, free.size.height),
+        fills(
+            frame.origin.x,
+            frame.size.width,
+            free.origin.x,
+            free.size.width,
+            max.width,
+        ) && fills(
+            frame.origin.y,
+            frame.size.height,
+            free.origin.y,
+            free.size.height,
+            max.height,
+        ),
     )
 }

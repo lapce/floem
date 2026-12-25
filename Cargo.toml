@@ -336,6 +336,10 @@ name = "display_link"
 harness = false
 
 [[test]]
+name = "maximized"
+harness = false
+
+[[test]]
 name = "dashboard_checks"
 path = "benches/dashboard_checks.rs"
 
