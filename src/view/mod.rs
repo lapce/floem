@@ -289,7 +289,7 @@ pub use view_ref::ViewRef;
 
 use crate::call_site::CallSite;
 use floem_reactive::{Effect, ReadSignal, RwSignal, Scope, SignalGet};
-use peniko::kurbo::*;
+use peniko::{Brush, kurbo::*};
 use smallvec::SmallVec;
 use std::any::Any;
 use std::hash::Hash;
@@ -1455,13 +1455,30 @@ pub(crate) fn paint_border(
 
     let Pct(border_progress) = style.border_progress();
 
-    let half_width = borders[0].0.width / 2.0;
-    let rect = rect.inflate(-half_width, -half_width);
+    let sides_differ = borders.windows(2).any(|sides| sides[0] != sides[1]);
+    if sides_differ && border_progress >= 100. {
+        let radii = border_to_radii_view(style, rect.size(), &cx.font_size_cx);
+        if radii_max(radii) == 0.0 {
+            paint_square_sides(cx, &borders, rect);
+            return;
+        }
+        if borders.iter().all(|b| b.0.dash_pattern.is_empty()) {
+            paint_round_sides(cx, &borders, rect, radii);
+            return;
+        }
+    }
 
-    let radii = radii_map(
-        border_to_radii_view(style, rect.size(), &cx.font_size_cx),
-        |r| (r - half_width).max(0.0),
-    );
+    let [top, right, bottom, left] = [0, 1, 2, 3].map(|side| borders[side].0.width / 2.0);
+    let rect = rect.inset(Insets::new(-left, -top, -right, -bottom));
+
+    let radii = border_to_radii_view(style, rect.size(), &cx.font_size_cx);
+    let inner = |r: f64, a: f64, b: f64| (r - (a + b) / 2.0).max(0.0);
+    let radii = RoundedRectRadii {
+        top_left: inner(radii.top_left, top, left),
+        top_right: inner(radii.top_right, top, right),
+        bottom_right: inner(radii.bottom_right, bottom, right),
+        bottom_left: inner(radii.bottom_left, bottom, left),
+    };
 
     let mut border_path = BorderPath::new(rect, radii);
 
@@ -1495,6 +1512,156 @@ pub(crate) fn paint_border(
     assert!(current_path.is_empty());
 }
 
+/// Paints the sides of a border that are not all alike, inside a `rect` with square corners.
+/// `borders` starts at the top and goes clockwise.
+fn paint_square_sides(cx: &mut PaintCx, borders: &[(Stroke, Brush); 4], rect: Rect) {
+    // The top and the bottom go over the left and the right, as with vger.
+    for side in [3, 1, 0, 2] {
+        let (stroke, brush) = &borders[side];
+        if stroke.width == 0.0 {
+            continue;
+        }
+        let across = stroke.width.min(if side % 2 == 0 {
+            rect.height()
+        } else {
+            rect.width()
+        });
+        let band = match side {
+            0 => Rect {
+                y1: rect.y0 + across,
+                ..rect
+            },
+            1 => Rect {
+                x0: rect.x1 - across,
+                ..rect
+            },
+            2 => Rect {
+                y0: rect.y1 - across,
+                ..rect
+            },
+            _ => Rect {
+                x1: rect.x0 + across,
+                ..rect
+            },
+        };
+        if stroke.dash_pattern.is_empty() {
+            cx.fill(&band, brush, 0.0);
+        } else {
+            let middle = band.center();
+            let line = if side % 2 == 0 {
+                Line::new((band.x0, middle.y), (band.x1, middle.y))
+            } else {
+                Line::new((middle.x, band.y0), (middle.x, band.y1))
+            };
+            cx.stroke(&line, brush, stroke);
+        }
+    }
+}
+
+/// Paints the sides of a border that are not all alike, between the rounded `rect` and the inner
+/// edge that the widths of the sides leave.
+fn paint_round_sides(
+    cx: &mut PaintCx,
+    borders: &[(Stroke, Brush); 4],
+    rect: Rect,
+    radii: RoundedRectRadii,
+) {
+    // Sides of one brush are one path, or their shared edge at a corner would show.
+    let mut painted = [false; 4];
+    for first in 0..4 {
+        let brush = &borders[first].1;
+        let mut path = BezPath::new();
+        for side in first..4 {
+            if !painted[side] && borders[side].0.width > 0.0 && borders[side].1 == *brush {
+                painted[side] = true;
+                add_round_side(&mut path, side, borders, rect, radii);
+            }
+        }
+        if !path.is_empty() {
+            cx.fill(&path, brush, 0.0);
+        }
+    }
+}
+
+/// Adds the outline of one side of a border to `path`. A side shares a corner with the side next
+/// to it half and half, and has all of it if there is no border on that one.
+fn add_round_side(
+    path: &mut BezPath,
+    side: usize,
+    borders: &[(Stroke, Brush); 4],
+    rect: Rect,
+    radii: RoundedRectRadii,
+) {
+    let max_radius = rect.size().min_side() / 2.0;
+    let width = |side: usize| borders[side % 4].0.width;
+    // The arc of a corner, clockwise, on the outer or the inner edge. Corner `n` is where side
+    // `n` starts.
+    let arc = |corner: usize, inner: bool, from: f64, to: f64| {
+        let corner = corner % 4;
+        let (at, into, radius) = match corner {
+            0 => (
+                Point::new(rect.x0, rect.y0),
+                Vec2::new(1.0, 1.0),
+                radii.top_left,
+            ),
+            1 => (
+                Point::new(rect.x1, rect.y0),
+                Vec2::new(-1.0, 1.0),
+                radii.top_right,
+            ),
+            2 => (
+                Point::new(rect.x1, rect.y1),
+                Vec2::new(-1.0, -1.0),
+                radii.bottom_right,
+            ),
+            _ => (
+                Point::new(rect.x0, rect.y1),
+                Vec2::new(1.0, -1.0),
+                radii.bottom_left,
+            ),
+        };
+        let radius = radius.clamp(0.0, max_radius);
+        let (one, other) = (width(corner), width(corner + 3));
+        let inset = match (inner, corner % 2) {
+            (false, _) => Vec2::ZERO,
+            (true, 0) => Vec2::new(other, one),
+            (true, _) => Vec2::new(one, other),
+        };
+        let center = at + into * radius;
+        let arc_radii = Vec2::new(radius - inset.x, radius - inset.y);
+        if arc_radii.x <= 0.0 || arc_radii.y <= 0.0 {
+            // The inner edge has a square corner.
+            let at = at + Vec2::new(into.x * inset.x, into.y * inset.y);
+            return Arc::new(at, Vec2::ZERO, 0.0, 0.0, 0.0);
+        }
+        let quarter = std::f64::consts::FRAC_PI_2;
+        Arc::new(
+            center,
+            arc_radii,
+            quarter * ((corner + 2) as f64 + from),
+            quarter * (to - from),
+            0.0,
+        )
+    };
+    let from = if width(side + 3) > 0.0 { 0.5 } else { 0.0 };
+    let to = if width(side + 1) > 0.0 { 0.5 } else { 1.0 };
+    let arcs = [
+        arc(side, false, from, 1.0),
+        arc(side + 1, false, 0.0, to),
+        arc(side + 1, true, to, 0.0),
+        arc(side, true, 1.0, from),
+    ];
+    for (n, arc) in arcs.into_iter().enumerate() {
+        for el in arc.path_elements(0.01) {
+            match el {
+                PathEl::MoveTo(at) if n > 0 => path.line_to(at),
+                el => path.push(el),
+            }
+        }
+    }
+    path.close_path();
+}
+
 // Helper functions for futzing with RoundedRectRadii. These should probably be in kurbo.
 
 fn radii_map(radii: RoundedRectRadii, f: impl Fn(f64) -> f64) -> RoundedRectRadii {
@@ -1521,12 +1688,19 @@ fn radii_add(radii: RoundedRectRadii, offset: f64) -> RoundedRectRadii {
 #[cfg(test)]
 mod tests {
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+    use peniko::Color;
+    use peniko::color::palette::css;
+    use peniko::kurbo::{Rect, Shape};
 
     use super::{HasViewId, ParentView, ViewId};
+    use crate::paint::record::PaintEntry;
+    use crate::prelude::UnitExt;
+    use crate::style::Style;
     use crate::{
         headless::{HeadlessHarness, LeakOnPanic, TestRoot},
         views::{Decorators, Empty, Stack},
     };
+    use peniko::kurbo::Point;
 
     fn sized(size: f64) -> Empty {
         Empty::new().style(move |s| s.size(size, size))
@@ -1604,5 +1778,224 @@ mod tests {
         rebuild_with_current(false, |size, stem| {
             stem.children_from(move || size.get(), |size| vec![sized(size)])
         });
+    }
+
+    /// The box whose border the tests draw, on white.
+    const BORDERED: Rect = Rect::new(20.0, 20.0, 80.0, 50.0);
+
+    fn bordered(scale: f64, style: impl Fn(Style) -> Style + 'static) -> HeadlessHarness {
+        let root = TestRoot::new();
+        let view = Stack::new()
+            .children(Empty::new().style(move |s| {
+                style(
+                    s.absolute()
+                        .inset_left(BORDERED.x0)
+                        .inset_top(BORDERED.y0)
+                        .size(BORDERED.width(), BORDERED.height()),
+                )
+            }))
+            .style(|s| s.size_full().background(css::WHITE));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 70.0);
+        harness.set_scale(scale);
+        harness.set_size(100.0, 70.0);
+        harness
+    }
+
+    /// Checks each pixel of a picture at `scale` against `want`, which gives the color at a point
+    /// of the window. A pixel is the mean over its area, give or take `slack`.
+    fn assert_drawn(
+        what: &str,
+        scale: f64,
+        slack: f64,
+        style: impl Fn(Style) -> Style + 'static,
+        want: impl Fn(Point) -> Color,
+    ) {
+        const N: usize = 4;
+        let harness = bordered(scale, style);
+        let shot = harness
+            .with_window(|window| window.screenshot())
+            .expect("a screenshot");
+        assert_eq!(f64::from(shot.width), 100.0 * scale);
+        for y in 0..shot.height as usize {
+            for x in 0..shot.width as usize {
+                let mut mean = [0.0; 3];
+                for n in 0..N * N {
+                    let at = |i: usize| (i as f64 + 0.5) / N as f64;
+                    let (px, py) = (x as f64 + at(n % N), y as f64 + at(n / N));
+                    let point = Point::new(px / scale, py / scale);
+                    let color = want(point).to_rgba8();
+                    for (mean, part) in mean.iter_mut().zip([color.r, color.g, color.b]) {
+                        *mean += f64::from(part) / (N * N) as f64;
+                    }
+                }
+                let at = (y * shot.width as usize + x) * 4;
+                let got = &shot.data[at..at + 3];
+                assert!(
+                    got.iter()
+                        .zip(mean)
+                        .all(|(got, want)| (f64::from(*got) - want).abs() <= slack * 255.0 + 1.0),
+                    "{what}, scale {scale}: pixel ({x}, {y}) is {got:?}, not {mean:?}"
+                );
+            }
+        }
+    }
+
+    /// Whether `point` is in the border of these widths, from the top clockwise, around
+    /// [`BORDERED`] with corners of `radius`.
+    fn in_border(point: Point, [top, right, bottom, left]: [f64; 4], radius: f64) -> bool {
+        let inside = |rect: Rect, radii: [(f64, f64); 4]| {
+            let corner = |x: f64, y: f64, (rx, ry): (f64, f64)| {
+                // How far `point` is into the corner's box, which is `rx` by `ry`.
+                let (dx, dy) = (rx - x, ry - y);
+                dx <= 0.0 || dy <= 0.0 || (dx / rx).hypot(dy / ry) <= 1.0
+            };
+            let (l, t) = (point.x - rect.x0, point.y - rect.y0);
+            let (r, b) = (rect.x1 - point.x, rect.y1 - point.y);
+            rect.contains(point)
+                && corner(l, t, radii[0])
+                && corner(r, t, radii[1])
+                && corner(r, b, radii[2])
+                && corner(l, b, radii[3])
+        };
+        let hole = Rect::new(
+            BORDERED.x0 + left,
+            BORDERED.y0 + top,
+            BORDERED.x1 - right,
+            BORDERED.y1 - bottom,
+        );
+        let less = |x: f64, y: f64| ((radius - x).max(0.0), (radius - y).max(0.0));
+        inside(BORDERED, [(radius, radius); 4])
+            && !inside(
+                hole,
+                [
+                    less(left, top),
+                    less(right, top),
+                    less(right, bottom),
+                    less(left, bottom),
+                ],
+            )
+    }
+
+    fn widths(s: Style, [top, right, bottom, left]: [f64; 4]) -> Style {
+        s.border_top(top)
+            .border_right(right)
+            .border_bottom(bottom)
+            .border_left(left)
+    }
+
+    fn one_side_or_uneven() -> Vec<[f64; 4]> {
+        let mut all = vec![
+            [2.0, 4.0, 6.0, 8.0],
+            [3.0, 3.0, 0.0, 0.0],
+            [1.0, 0.0, 1.0, 0.0],
+        ];
+        for width in [1.0, 8.0] {
+            for side in 0..4 {
+                let mut one = [0.0; 4];
+                one[side] = width;
+                all.push(one);
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn a_border_fills_the_width_of_each_side_inside_its_box() {
+        for scale in [1.0, 2.0] {
+            for sides in one_side_or_uneven() {
+                assert_drawn(
+                    &format!("{sides:?}"),
+                    scale,
+                    0.0,
+                    move |s| widths(s, sides).border_color(css::NAVY),
+                    move |point| match in_border(point, sides, 0.0) {
+                        true => css::NAVY,
+                        false => css::WHITE,
+                    },
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_border_on_some_sides_of_a_round_box_follows_its_corners() {
+        for scale in [1.0, 2.0] {
+            for sides in one_side_or_uneven() {
+                for radius in [5.0, 12.0] {
+                    assert_drawn(
+                        &format!("{sides:?}, radius {radius}"),
+                        scale,
+                        0.2,
+                        move |s| {
+                            widths(s, sides)
+                                .border_color(css::BLACK)
+                                .border_radius(radius)
+                        },
+                        move |point| match in_border(point, sides, radius) {
+                            true => css::BLACK,
+                            false => css::WHITE,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sides_of_their_own_color_meet_without_a_hole() {
+        let [top, right, bottom, left] = [2.0, 4.0, 6.0, 8.0];
+        let colors = |s: Style| {
+            s.border_top_color(css::RED)
+                .border_right_color(css::GREEN)
+                .border_bottom_color(css::BLUE)
+                .border_left_color(css::BLACK)
+        };
+        for scale in [1.0, 2.0] {
+            assert_drawn(
+                "a color for each side",
+                scale,
+                0.0,
+                move |s| colors(widths(s, [top, right, bottom, left])),
+                move |point| match point {
+                    _ if !BORDERED.contains(point) => css::WHITE,
+                    Point { y, .. } if y < BORDERED.y0 + top => css::RED,
+                    Point { y, .. } if y >= BORDERED.y1 - bottom => css::BLUE,
+                    Point { x, .. } if x < BORDERED.x0 + left => css::BLACK,
+                    Point { x, .. } if x >= BORDERED.x1 - right => css::GREEN,
+                    _ => css::WHITE,
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn a_border_alike_on_all_sides_is_one_stroke_along_its_middle() {
+        for (radius, progress) in [(0.0, 100.0), (8.0, 100.0), (8.0, 50.0)] {
+            let mut harness = bordered(1.0, move |s| {
+                s.border(4.0)
+                    .border_color(css::NAVY)
+                    .border_radius(radius)
+                    .border_progress(progress.pct())
+            });
+            let record = harness.paint_record();
+            let strokes: Vec<_> = record
+                .entries()
+                .iter()
+                .filter_map(|entry| match entry {
+                    PaintEntry::Stroke { path, width, .. } => Some((path.bounding_box(), *width)),
+                    _ => None,
+                })
+                .collect();
+            let middle = BORDERED.inset(-2.0);
+            let [(drawn, width)] = strokes[..] else {
+                panic!("{} strokes", strokes.len());
+            };
+            assert_eq!(width, 4.0);
+            if progress == 100.0 {
+                assert_eq!(drawn, middle, "radius {radius}");
+            } else {
+                assert_eq!(drawn.union(middle), middle, "part of it");
+            }
+        }
     }
 }
