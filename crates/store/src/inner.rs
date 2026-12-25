@@ -2,7 +2,8 @@
 
 use std::{
     any::Any,
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
+    collections::HashMap,
     panic::Location,
     rc::Rc,
 };
@@ -22,12 +23,42 @@ pub(crate) enum Removal {
     None,
     /// The value `set` replaced.
     Set(Rc<dyn Any>),
-    /// Elements a collection operation removed, each with the index that keeps it.
+    /// Elements a collection operation removed, each with the index that keeps it, in order.
     Elements(Vec<(usize, Rc<dyn Any>)>),
     /// Entries a map operation removed, each with its key.
     Entries(Vec<(Rc<dyn DynKey>, Rc<dyn Any>)>),
     /// The write ran an `update` closure, which keeps nothing.
     Update,
+}
+
+/// A write's [`Removal`], with its elements' or entries' places by the hash of their key.
+struct Removed {
+    removal: Removal,
+    /// Made for the first path by key that asks. A hash lists its places in order.
+    by_key: OnceCell<HashMap<u64, Vec<usize>>>,
+}
+
+impl Removed {
+    /// The place of the first of `items` that `is` the one with `key`, given each one's hash.
+    fn place<T>(
+        &self,
+        key: &dyn DynKey,
+        items: &[T],
+        hash: impl Fn(&T) -> Option<u64>,
+        is: impl Fn(&T) -> bool,
+    ) -> Option<usize> {
+        let by_key = self.by_key.get_or_init(|| {
+            let mut by_key: HashMap<u64, Vec<usize>> = HashMap::with_capacity(items.len());
+            for (place, item) in items.iter().enumerate() {
+                if let Some(hash) = hash(item) {
+                    by_key.entry(hash).or_default().push(place);
+                }
+            }
+            by_key
+        });
+        let places = by_key.get(&key.hash64())?;
+        places.iter().copied().find(|&place| is(&items[place]))
+    }
 }
 
 #[doc(hidden)]
@@ -128,6 +159,10 @@ impl Inner {
         removal: Removal,
         members: Members,
     ) {
+        let removed = Removed {
+            removal,
+            by_key: OnceCell::new(),
+        };
         let mut fire = Fire::default();
         let mut gone = Vec::new();
         let value = self.value.borrow();
@@ -152,7 +187,7 @@ impl Inner {
             if let Some(v) = target.resolve(store) {
                 let mut w = Walk {
                     target,
-                    removal: &removal,
+                    removed: &removed,
                     fire,
                     gone,
                 };
@@ -287,7 +322,10 @@ impl Rekey {
         }
         let mut w = Walk {
             target: &self.vec,
-            removal: &Removal::None,
+            removed: &Removed {
+                removal: Removal::None,
+                by_key: OnceCell::new(),
+            },
             fire,
             gone,
         };
@@ -341,7 +379,7 @@ fn present(node: &Rc<Node>, fire: &mut Fire) {
 /// The readers under a write's target to rerun, and the nodes it made absent.
 struct Walk<'a> {
     target: &'a Rc<Node>,
-    removal: &'a Removal,
+    removed: &'a Removed,
     fire: &'a mut Fire,
     gone: &'a mut Vec<Rc<Node>>,
 }
@@ -370,7 +408,7 @@ impl Walk<'_> {
             None if child.present.get() => {
                 absent(&child, self.fire, self.gone);
                 if child.wants_kept() {
-                    *child.kept.borrow_mut() = kept_for(self.target, &child, self.removal);
+                    *child.kept.borrow_mut() = kept_for(self.target, &child, self.removed);
                 }
             }
             None => {}
@@ -468,43 +506,45 @@ impl Walk<'_> {
     }
 }
 
-fn kept_for(target: &Rc<Node>, child: &Rc<Node>, removal: &Removal) -> Kept {
-    match removal {
-        Removal::None => Kept::Nothing,
-        Removal::Update => Kept::RemovedByUpdate,
-        Removal::Set(old) => Kept::Value {
-            base: old.clone(),
-            from: Rc::downgrade(target),
-        },
-        Removal::Elements(elements) => {
-            let element = match (child.key(), child.item_key()) {
-                (Some(StepKey::Index(i)), _) => {
-                    elements.iter().find(|(at, _)| *at == i).map(|(_, e)| e)
-                }
-                (_, Some(key)) => elements
-                    .iter()
-                    .find(|(_, e)| key.matches(&**e))
-                    .map(|(_, e)| e),
-                _ => None,
+fn kept_for(target: &Rc<Node>, child: &Rc<Node>, removed: &Removed) -> Kept {
+    let item = match &removed.removal {
+        Removal::None => None,
+        Removal::Update => return Kept::RemovedByUpdate,
+        Removal::Set(old) => {
+            return Kept::Value {
+                base: old.clone(),
+                from: Rc::downgrade(target),
             };
-            element.map_or(Kept::Nothing, |e| Kept::Value {
-                base: e.clone(),
-                from: Rc::downgrade(child),
-            })
         }
-        Removal::Entries(entries) => {
-            let entry = child.item_key().and_then(|key| {
-                entries
-                    .iter()
-                    .find(|(k, _)| key.is(k.key_any()))
-                    .map(|(_, v)| v)
-            });
-            entry.map_or(Kept::Nothing, |v| Kept::Value {
-                base: v.clone(),
-                from: Rc::downgrade(child),
-            })
+        // A path deeper down can have the index or the key of a removed item, and not be it.
+        _ if !child.parent().is_some_and(|p| Rc::ptr_eq(&p, target)) => None,
+        Removal::Elements(elements) => match (child.key(), child.item_key()) {
+            (Some(StepKey::Index(i)), _) => elements.binary_search_by_key(&i, |(at, _)| *at).ok(),
+            (_, Some(key)) => removed.place(
+                &**key,
+                elements,
+                |(_, e)| key.hash_of(&**e),
+                |(_, e)| key.matches(&**e),
+            ),
+            _ => None,
         }
-    }
+        .map(|place| &elements[place].1),
+        Removal::Entries(entries) => child
+            .item_key()
+            .and_then(|key| {
+                removed.place(
+                    &**key,
+                    entries,
+                    |(k, _)| Some(k.hash64()),
+                    |(k, _)| key.is(k.key_any()),
+                )
+            })
+            .map(|place| &entries[place].1),
+    };
+    item.map_or(Kept::Nothing, |item| Kept::Value {
+        base: item.clone(),
+        from: Rc::downgrade(child),
+    })
 }
 
 /// Marks `node`, absent after a write, and every path under it absent, rerunning the `try_`

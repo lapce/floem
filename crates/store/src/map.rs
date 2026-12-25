@@ -149,6 +149,10 @@ impl<M: Map> DynKey for EntryKey<M> {
         false
     }
 
+    fn hash_of(&self, _item: &dyn Any) -> Option<u64> {
+        None
+    }
+
     fn find<'a>(&self, _map_node: &Node, map: &'a dyn Any) -> Option<&'a dyn Any> {
         self.scan(map)
     }
