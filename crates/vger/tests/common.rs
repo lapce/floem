@@ -88,7 +88,7 @@ fn get_texture_data(
     let texture_extent = descriptor.size;
 
     let bytes_per_pixel = match descriptor.format {
-        wgpu::TextureFormat::Rgba8UnormSrgb => 4,
+        wgpu::TextureFormat::Rgba8UnormSrgb | wgpu::TextureFormat::Rgba8Unorm => 4,
         wgpu::TextureFormat::R8Unorm => 1,
         _ => panic!("unsupported pixel format"),
     };
@@ -232,4 +232,48 @@ pub fn png_not_black(path: &str) -> bool {
     }
 
     false
+}
+
+/// The red of each pixel of what `vger` holds, drawn over black on a `size` by `size` target.
+pub fn render_red(
+    vger: &mut Vger,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    size: u32,
+) -> Vec<u8> {
+    let descriptor = wgpu::TextureDescriptor {
+        size: wgpu::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        label: Some("render_texture"),
+        view_formats: &[],
+    };
+    let texture = device.create_texture(&descriptor);
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    vger.encode(&wgpu::RenderPassDescriptor {
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &view,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                store: StoreOp::Store,
+            },
+            depth_slice: None,
+        })],
+        ..Default::default()
+    });
+    let buffer = get_texture_data(&descriptor, device, queue, &texture);
+    buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let pixels = buffer.slice(..).get_mapped_range();
+    pixels.chunks(4).map(|p| p[0]).collect()
 }

@@ -493,6 +493,50 @@ fn sdPrim(prim: Prim, p: vec2<f32>, filterWidth: f32) -> f32 {
     return d;
 }
 
+/// The direction in which `sdBox` grows at `p`.
+fn boxNormal(p: vec2<f32>, b: vec2<f32>, r: f32) -> vec2<f32> {
+    let q = abs(p)-b+r;
+    let side = select(vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, 1.0), p >= vec2<f32>(0.0, 0.0));
+    if(min(q.x, q.y) > 0.0) {
+        return side * normalize(q);
+    }
+    return side * select(vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), q.x > q.y);
+}
+
+/// The normal of the edge nearest to `p`, or zero for a shape that has no simple one.
+fn edgeNormal(prim: Prim, p: vec2<f32>) -> vec2<f32> {
+    switch(prim.prim_type) {
+        case 2u, 3u: { // vgerRect, vgerRectStroke
+            let center = 0.5*(prim.cv1 + prim.cv0);
+            return boxNormal(p - center, 0.5*(prim.cv1 - prim.cv0), prim.radius);
+        }
+        case 5u, 7u: { // vgerSegment, vgerWire
+            let u = normalize(prim.cv1 - prim.cv0);
+            let v = rot90(u);
+            let pp = (p - 0.5*(prim.cv0 + prim.cv1)) * mat2x2<f32>(u, v);
+            let half_size = 0.5*vec2<f32>(length(prim.cv1 - prim.cv0), prim.width);
+            return mat2x2<f32>(u, v) * boxNormal(pp, half_size, 0.0);
+        }
+        default: {
+            return vec2<f32>(0.0, 0.0);
+        }
+    }
+}
+
+/// How much of a pixel lies inside a straight edge at the signed distance `d` from its middle.
+/// `a` and `b` are the lengths of the pixel's two sides along the edge's normal.
+fn edgeCoverage(d: f32, a: f32, b: f32) -> f32 {
+    let wide = max(a, b);
+    let narrow = min(a, b);
+    let reach = 0.5*(wide + narrow);
+    let x = min(abs(d), reach);
+    var past = x/wide;
+    if(x > 0.5*(wide - narrow)) {
+        past = 0.5 - (reach - x)*(reach - x)/(2.0*wide*max(narrow, 1e-6*wide));
+    }
+    return 0.5 - sign(d)*past;
+}
+
 struct XForms {
     xforms: array<mat4x4<f32>>,
 };
@@ -683,6 +727,8 @@ fn fs_main(
 ) -> @location(0) vec4<f32> {
 
     let fw = length(fwidth(in.t));
+    let dx = dpdx(in.t);
+    let dy = dpdy(in.t);
     let prim = prims.prims[in.prim_index];
     let paint = paints.paints[prim.paint];
     let scissor = scissors.scissors[prim.scissor];
@@ -772,9 +818,14 @@ fn fs_main(
     }
 
     let d = sdPrim(prim, in.t, fw);
+    let normal = edgeNormal(prim, in.t);
+    var inside = 1.0-smoothstep(-fw/2.0,fw/2.0,d);
+    if(dot(normal, normal) > 0.0) {
+        inside = edgeCoverage(d, abs(dot(normal, dx)), abs(dot(normal, dy)));
+    }
     if paint.image == -1 {
         color = apply(paint, in.t);
     }
 
-    return s * mix(vec4<f32>(color.rgb,0.0), color, 1.0-smoothstep(-fw/2.0,fw/2.0,d) );
+    return s * mix(vec4<f32>(color.rgb,0.0), color, inside);
 }
