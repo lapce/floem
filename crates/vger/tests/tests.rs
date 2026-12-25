@@ -51,6 +51,7 @@ fn render_text_line(
                 subpx: (0, 0),
                 hint: false,
                 embolden_bits: 0,
+                synthetic_bold: false,
                 skew_bits: 0,
                 instance: FontInstance::DEFAULT,
             };
@@ -699,6 +700,7 @@ fn each_glyph_key_part_gets_its_own_cache_entry() {
         subpx: (0, 0),
         hint: false,
         embolden_bits: 0.25f32.to_bits(),
+        synthetic_bold: false,
         skew_bits: 0,
         instance: vger.font_instance(&[0]),
     };
@@ -740,6 +742,13 @@ fn each_glyph_key_part_gets_its_own_cache_entry() {
             },
         ),
         ("hinting", GlyphKey { hint: true, ..base }),
+        (
+            "synthetic bold",
+            GlyphKey {
+                synthetic_bold: true,
+                ..base
+            },
+        ),
         (
             "embolden strength",
             GlyphKey {
@@ -800,6 +809,7 @@ fn an_identical_glyph_key_reuses_its_entry() {
         subpx: (1, 2),
         hint: true,
         embolden_bits: 0.25f32.to_bits(),
+        synthetic_bold: false,
         skew_bits: 14f32.to_bits(),
         instance: vger.font_instance(&[9830]),
     };

@@ -59,8 +59,11 @@ pub struct GlyphKey {
     /// The quarter-pixel subpixel bin on each axis.
     pub subpx: (u8, u8),
     pub hint: bool,
-    /// The synthetic embolden strength in device pixels, as [`f32::to_bits`].
+    /// The embolden strength in device pixels, as [`f32::to_bits`].
     pub embolden_bits: u32,
+    /// Whether the glyph is thickened for a bold its font does not have, on top of
+    /// `embolden_bits`.
+    pub synthetic_bold: bool,
     /// The synthetic skew angle in degrees, as [`f32::to_bits`].
     pub skew_bits: u32,
     pub instance: FontInstance,

@@ -10,6 +10,7 @@ use std::{
 use floem_renderer::Renderer as _;
 use floem_renderer::text::{
     Attrs, AttrsList, DEFAULT_FAMILIES, FamilyOwned, GlyphRunProps, TextBrush,
+    synthetic_bold_strength,
 };
 use floem_style::TextBoxEdge;
 use parking_lot::{Mutex, MutexGuard};
@@ -191,6 +192,7 @@ fn cap_and_x_height_per_em(blob: &peniko::Blob<u8>, index: u32) -> HeightsPerEm 
             &data,
             units_per_em,
             &[],
+            false,
             None,
             u16::try_from(glyph).ok()?,
         )?;
@@ -296,6 +298,7 @@ struct GlyphOutlineBoundsKey {
     glyph_id: u16,
     font_size_bits: u32,
     normalized_coords: Vec<i16>,
+    synthetic_bold: bool,
     skew_bits: u32,
 }
 
@@ -493,6 +496,7 @@ impl TextLayout {
         font: &FontData,
         font_size: f32,
         normalized_coords: &[i16],
+        synthetic_bold: bool,
         skew: Option<f32>,
         glyph_id: u16,
     ) -> Option<zeno::Bounds> {
@@ -502,6 +506,7 @@ impl TextLayout {
             glyph_id,
             font_size_bits: font_size.to_bits(),
             normalized_coords: normalized_coords.to_vec(),
+            synthetic_bold,
             skew_bits: skew.unwrap_or(0.0).to_bits(),
         };
 
@@ -520,6 +525,12 @@ impl TextLayout {
                 .normalized_coords(normalized_coords)
                 .build();
             let mut outline = scaler.scale_outline(glyph_id)?;
+            if synthetic_bold {
+                let strength = synthetic_bold_strength(font_size);
+                outline.embolden(strength, strength);
+                // swash leaves the left and lower edges where they are.
+                outline.transform(&zeno::Transform::translation(-strength, -strength));
+            }
             if let Some(angle) = skew {
                 outline.transform(&zeno::Transform::skew(
                     zeno::Angle::from_degrees(angle),
@@ -1036,7 +1047,7 @@ impl TextLayout {
     /// - the additional Floem work here is proportional to the number of selected runs/clusters/glyphs
     ///   on the affected lines
     /// - outline extraction itself is cached by font blob, font index, glyph id, size,
-    ///   normalized coords, and skew, so repeated paints normally pay lookup cost rather than
+    ///   normalized coords, synthetic bold and skew, so repeated paints normally pay lookup cost rather than
     ///   outline-scaling cost
     ///
     /// In practice, this is more expensive than raw cursor-box geometry but is only intended for
@@ -1083,6 +1094,7 @@ impl TextLayout {
                                         run.font(),
                                         run.font_size(),
                                         bytemuck::cast_slice(run.normalized_coords()),
+                                        run.synthesis().embolden(),
                                         run.synthesis().skew(),
                                         glyph.id as u16,
                                     ) {
@@ -1176,7 +1188,8 @@ impl TextLayout {
                     .normalized_coords(bytemuck::cast_slice(run.normalized_coords()))
                     .style(Fill::NonZero)
                     .brush(glyph_run.style().brush.0)
-                    .glyph_transform(glyph_transform);
+                    .glyph_transform(glyph_transform)
+                    .synthetic_bold(synthesis.embolden());
 
                 renderer.draw_glyphs(origin, &props, glyph_run.positioned_glyphs());
             }
@@ -2570,15 +2583,17 @@ mod tests {
         });
     }
 
-    /// "I" in the italic of a font that has none, at 40 px, and its frame from tiny-skia, drawn
-    /// at [`I_ORIGIN`].
-    fn drawn_slanted_i() -> (TextLayout, peniko::ImageData) {
+    /// "I" in `family` at `size` with `style`, and its frame from tiny-skia, drawn at
+    /// [`I_ORIGIN`].
+    fn drawn_i(
+        family: &str,
+        size: f32,
+        style: impl Fn(Attrs) -> Attrs,
+    ) -> (TextLayout, peniko::ImageData) {
         register_lone_family();
-        let family = families(LONE_FAMILY);
-        let attrs = Attrs::new()
-            .family(&family)
-            .font_size(40.0)
-            .font_style(parley::FontStyle::Italic);
+        register_variable_fonts();
+        let family = families(family);
+        let attrs = style(Attrs::new().family(&family).font_size(size));
         let layout = TextLayout::new_with_text("I", AttrsList::new(attrs), None);
         let mut renderer = Renderer::TinySkia(
             floem_tiny_skia_renderer::TinySkiaRenderer::new_offscreen(120, 120, 1.0, 0.0)
@@ -2589,6 +2604,15 @@ mod tests {
         let frame = renderer.finish(|| {});
         let image = frame.captured().expect("a frame").image;
         (layout, image)
+    }
+
+    fn italic(attrs: Attrs) -> Attrs {
+        attrs.font_style(parley::FontStyle::Italic)
+    }
+
+    // Black is more than 200 above medium, which is when a bold is synthesised.
+    fn black(attrs: Attrs) -> Attrs {
+        attrs.weight(parley::FontWeight::BLACK)
     }
 
     const I_ORIGIN: Point = Point::new(20.0, 20.0);
@@ -2618,7 +2642,7 @@ mod tests {
 
     #[test]
     fn italic_text_in_a_font_without_an_italic_leans_right_by_the_synthesised_angle() {
-        let (layout, image) = drawn_slanted_i();
+        let (layout, image) = drawn_i(LONE_FAMILY, 40.0, italic);
         let line = layout.layout.lines().next().expect("a line");
         let run = line.runs().next().expect("a run");
         let angle = run.synthesis().skew().expect("a synthesised slant");
@@ -2629,21 +2653,99 @@ mod tests {
         );
     }
 
-    #[test]
-    fn slanted_text_stays_inside_its_selection() {
-        let (layout, image) = drawn_slanted_i();
+    /// The columns the selection of the whole of `layout` covers, drawn at [`I_ORIGIN`].
+    fn selected(layout: &TextLayout) -> (f64, f64) {
         let mut selection = None;
         layout.selection_geometry_with_line_metrics(
             &layout.selection_from_byte_range(0, 1),
             |x0, _, x1, _| selection = Some((x0 + I_ORIGIN.x, x1 + I_ORIGIN.x)),
         );
-        let (left, right) = selection.expect("a selected line");
-        let inked = |x: &u32| (0..image.height).any(|y| alpha(&image, *x, y) > 0);
-        let first = (0..image.width).find(inked).expect("ink");
-        let last = (0..image.width).rev().find(inked).expect("ink");
-        assert!(
-            f64::from(first) >= left.floor() && f64::from(last) < right.ceil(),
-            "ink in columns {first} to {last}, selected from {left} to {right}"
+        selection.expect("a selected line")
+    }
+
+    #[test]
+    fn slanted_and_synthetic_bold_text_stays_inside_its_selection() {
+        for (what, size, style) in [
+            ("slanted", 40.0, italic as fn(Attrs) -> Attrs),
+            ("slanted and bold", 72.0, |attrs| black(italic(attrs))),
+        ] {
+            let (layout, image) = drawn_i(LONE_FAMILY, size, style);
+            let (left, right) = selected(&layout);
+            let inked = |x: &u32| (0..image.height).any(|y| alpha(&image, *x, y) > 0);
+            let first = (0..image.width).find(inked).expect("ink");
+            let last = (0..image.width).rev().find(inked).expect("ink");
+            assert!(
+                f64::from(first) >= left.floor() && f64::from(last) < right.ceil(),
+                "{what}: ink in columns {first} to {last}, selected from {left} to {right}"
+            );
+        }
+    }
+
+    /// How thick the stem of the drawn "I" is, in pixels: the most ink of any row.
+    fn stem(image: &peniko::ImageData) -> f32 {
+        (0..image.height)
+            .map(|y| {
+                (0..image.width)
+                    .map(|x| f32::from(alpha(image, x, y)) / 255.0)
+                    .sum()
+            })
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn bold_text_in_a_font_without_a_bold_is_thicker_and_takes_the_same_room() {
+        let (regular, thin) = drawn_i(LONE_FAMILY, 40.0, |attrs| attrs);
+        let (bold, thick) = drawn_i(LONE_FAMILY, 40.0, black);
+        let grown = stem(&thick) - stem(&thin);
+        // 1/32 of the size, as Skia adds.
+        assert!((grown - 1.25).abs() < 0.05, "the stem grows by {grown}");
+        assert_eq!(bold.size(), regular.size(), "the size of the text");
+        let selected = |layout: &TextLayout| {
+            let mut rect = None;
+            layout.selection_geometry_with(
+                &layout.selection_from_byte_range(0, 1),
+                |x0, y0, x1, y1| rect = Some((x0, y0, x1, y1)),
+            );
+            rect.expect("a selected line")
+        };
+        assert_eq!(
+            selected(&bold),
+            selected(&regular),
+            "its selection by carets"
         );
+    }
+
+    #[test]
+    fn text_with_the_weight_it_asks_for_is_drawn_as_its_font_has_it() {
+        fn bold(attrs: Attrs) -> Attrs {
+            attrs.weight(parley::FontWeight::BOLD)
+        }
+        for (what, family, style) in [
+            (
+                "a font without a bold",
+                LONE_FAMILY,
+                (|attrs| attrs) as fn(Attrs) -> Attrs,
+            ),
+            ("a weight axis", NOTO_VF_FAMILY, bold),
+        ] {
+            let (layout, image) = drawn_i(family, 72.0, style);
+            let line = layout.layout.lines().next().expect("a line");
+            let run = line.runs().next().expect("a run");
+            let glyph = run.clusters().next().expect("a cluster").glyphs().next();
+            let bounds = TextLayout::glyph_outline_bounds(
+                run.font(),
+                run.font_size(),
+                bytemuck::cast_slice(run.normalized_coords()),
+                false,
+                None,
+                glyph.expect("a glyph").id as u16,
+            )
+            .expect("an outline");
+            let (stem, outline) = (stem(&image), bounds.width());
+            assert!(
+                (stem - outline).abs() < 0.05,
+                "{what}: a stem {stem} wide of an outline {outline} wide"
+            );
+        }
     }
 }
