@@ -1,6 +1,10 @@
 use peniko::Color;
 
 /// How much thicker than its font a window draws its text.
+///
+/// vger and tiny-skia follow it to the amount. Skia takes no amount: on macOS anything but
+/// `Fixed(0.0)` turns the system's own font smoothing on, and elsewhere nothing changes. Vello
+/// draws text as the font has it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum FontEmbolden {
     /// As the system draws its own text: on macOS thicker by an amount that goes by the size and
