@@ -35,12 +35,13 @@ fn main() {
 #[cfg(target_os = "macos")]
 mod macos {
     use std::cell::RefCell;
+    use std::fs::File;
     use std::rc::Rc;
     use std::time::{Duration, Instant};
 
     use winit::application::ApplicationHandler;
     use winit::dpi::{LogicalPosition, LogicalSize};
-    use winit::event::{StartCause, WindowEvent};
+    use winit::event::WindowEvent;
     use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
     use winit::monitor::Fullscreen;
     use winit::platform::macos::WindowAttributesMacOS;
@@ -48,8 +49,8 @@ mod macos {
 
     use crate::maximized::is_maximized;
 
-    /// Longer than AppKit takes to maximize a window or to bring it to fullscreen.
-    const SETTLED: Duration = Duration::from_millis(1200);
+    type Kind = fn() -> WindowAttributes;
+    type Step = fn(&dyn Window);
 
     fn attributes() -> WindowAttributes {
         WindowAttributes::default()
@@ -62,8 +63,41 @@ mod macos {
         attributes().with_platform_attributes(Box::new(mac))
     }
 
+    fn shrink(window: &dyn Window, width: f64, height: f64) {
+        let size = window
+            .surface_size()
+            .to_logical::<f64>(window.scale_factor());
+        let _ = window.request_surface_size(
+            LogicalSize::new(size.width - width, size.height - height).into(),
+        );
+    }
+
+    fn place(window: &dyn Window, at: f64) {
+        window.set_outer_position(LogicalPosition::new(at, at).into());
+    }
+
+    fn half_the_screen(window: &dyn Window) {
+        let mode = window.current_monitor().unwrap().current_video_mode();
+        let size = mode
+            .unwrap()
+            .size()
+            .to_logical::<f64>(window.scale_factor());
+        place(window, 0.0);
+        let _ = window.request_surface_size(LogicalSize::new(size.width / 2.0, size.height).into());
+    }
+
+    fn fullscreen(window: &dyn Window) {
+        window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+    }
+
+    /// From a size that is not maximized for anyone, or winit would do nothing.
+    fn maximize_anew(window: &dyn Window) {
+        shrink(window, 100.0, 100.0);
+        window.set_maximized(true);
+    }
+
     /// The kinds of window that winit gives another style for a moment to find out.
-    const KINDS: &[(&str, fn() -> WindowAttributes)] = &[
+    const KINDS: &[(&str, Kind)] = &[
         ("undecorated", || attributes().with_decorations(false)),
         ("with a hidden title bar", hidden_titlebar),
         ("undecorated with a largest size", || {
@@ -82,89 +116,101 @@ mod macos {
         }),
     ];
 
-    /// What is done to a window, one after the other, and whether it is maximized then. `None` where
-    /// that depends on its largest size.
-    const STEPS: &[(&str, fn(&dyn Window), Option<bool>)] = &[
+    /// What is done to the windows, one after the other, and whether they are maximized then. `None`
+    /// where that depends on the kind.
+    const STEPS: &[(&str, Step, Option<bool>)] = &[
         ("as opened", |_| {}, Some(false)),
         ("maximized", |window| window.set_maximized(true), Some(true)),
         (
-            "moved a little",
-            |window| window.set_outer_position(LogicalPosition::new(40.0, 40.0).into()),
+            "8 points less wide",
+            |window| shrink(window, 8.0, 0.0),
             None,
         ),
         (
-            "maximized again",
-            |window| window.set_maximized(true),
-            Some(true),
+            "20 points less wide",
+            |window| shrink(window, 12.0, 0.0),
+            None,
+        ),
+        ("maximized again", maximize_anew, Some(true)),
+        (
+            "8 points less high",
+            |window| shrink(window, 0.0, 8.0),
+            None,
         ),
         (
-            "restored",
-            |window| window.set_maximized(false),
+            "28 points less high",
+            |window| shrink(window, 0.0, 20.0),
+            None,
+        ),
+        (
+            "50 points less high",
+            |window| shrink(window, 0.0, 22.0),
+            None,
+        ),
+        ("maximized once more", maximize_anew, Some(true)),
+        ("moved", |window| place(window, 40.0), None),
+        ("half the screen", half_the_screen, None),
+        ("restored", |window| window.set_maximized(false), None),
+    ];
+
+    /// What is done to the first window then, with the others closed.
+    const ALONE: &[(&str, Step, Option<bool>)] = &[
+        ("maximized", |window| window.set_maximized(true), Some(true)),
+        ("fullscreen from maximized", fullscreen, Some(true)),
+        ("out of it", |window| window.set_fullscreen(None), None),
+        ("half the screen", half_the_screen, Some(false)),
+        ("fullscreen from half", fullscreen, Some(true)),
+        (
+            "out of it",
+            |window| window.set_fullscreen(None),
             Some(false),
         ),
-        (
-            "half the screen",
-            |window| {
-                let size = window
-                    .current_monitor()
-                    .unwrap()
-                    .current_video_mode()
-                    .unwrap();
-                let size = size.size().to_logical::<f64>(window.scale_factor());
-                window.set_outer_position(LogicalPosition::new(0.0, 0.0).into());
-                let _ = window
-                    .request_surface_size(LogicalSize::new(size.width / 2.0, size.height).into());
-            },
-            None,
-        ),
-        (
-            "fullscreen",
-            |window| window.set_fullscreen(Some(Fullscreen::Borderless(None))),
-            Some(true),
-        ),
-        ("out of it", |window| window.set_fullscreen(None), None),
     ];
 
     #[derive(Default)]
     struct App {
-        window: Option<Box<dyn Window>>,
-        kind: usize,
+        windows: Vec<Box<dyn Window>>,
         step: usize,
         next: Option<Instant>,
         wrong: Rc<RefCell<Vec<String>>>,
     }
 
     impl ApplicationHandler for App {
-        fn can_create_surfaces(&mut self, _: &dyn ActiveEventLoop) {}
+        fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
+            for (_, attributes) in KINDS {
+                self.windows
+                    .push(event_loop.create_window(attributes()).unwrap());
+            }
+        }
 
-        fn new_events(&mut self, event_loop: &dyn ActiveEventLoop, _: StartCause) {
+        fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
             if self.next.is_some_and(|next| Instant::now() < next) {
                 return;
             }
-            if let Some(window) = &self.window {
-                let (what, _, wanted) = STEPS[self.step];
-                let (floem, winit) = (is_maximized(&**window), window.is_maximized());
-                if floem != winit || wanted.is_some_and(|wanted| winit != wanted) {
-                    let kind = KINDS[self.kind].0;
-                    self.wrong.borrow_mut().push(format!(
-                        "{kind}, {what}: floem says {floem}, winit {winit}, wanted is {wanted:?}"
-                    ));
+            let steps = || STEPS.iter().chain(ALONE);
+            if self.next.is_some() {
+                let (what, _, wanted) = steps().nth(self.step).unwrap();
+                for (window, (kind, _)) in self.windows.iter().zip(KINDS) {
+                    let (floem, winit) = (is_maximized(&**window), window.is_maximized());
+                    if floem != winit || wanted.is_some_and(|wanted| winit != wanted) {
+                        self.wrong.borrow_mut().push(format!(
+                            "{kind}, {what}: floem says {floem}, winit {winit}, wanted is {wanted:?}"
+                        ));
+                    }
                 }
                 self.step += 1;
-                if self.step == STEPS.len() {
-                    (self.window, self.step, self.kind) = (None, 0, self.kind + 1);
-                }
             }
-            if self.kind == KINDS.len() {
-                self.next = None;
+            if self.step == STEPS.len() {
+                self.windows.truncate(1);
+            }
+            let Some((_, act, _)) = steps().nth(self.step) else {
                 return event_loop.exit();
+            };
+            for window in &self.windows {
+                act(&**window);
             }
-            let kind = KINDS[self.kind].1;
-            let window = self
-                .window
-                .get_or_insert_with(|| event_loop.create_window(kind()).unwrap());
-            STEPS[self.step].1(&**window);
-            let next = Instant::now() + SETTLED;
+            let settled = if self.step < STEPS.len() { 700 } else { 1500 };
+            let next = Instant::now() + Duration::from_millis(settled);
             self.next = Some(next);
             event_loop.set_control_flow(ControlFlow::WaitUntil(next));
         }
@@ -173,6 +219,18 @@ mod macos {
     }
 
     pub fn floem_and_winit_agree() {
+        // The lock of `crates/test/tests/window`: real windows take turns.
+        let lock = std::env::var_os("FLOEM_TEST_LOCK").map_or_else(
+            || std::env::temp_dir().join("floem-window-tests.lock"),
+            Into::into,
+        );
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(lock);
+        let lock = lock.expect("the file of the lock");
+        lock.lock().expect("the lock of the window tests");
         let app = App::default();
         let wrong = app.wrong.clone();
         EventLoop::new().unwrap().run_app(Box::new(app)).unwrap();

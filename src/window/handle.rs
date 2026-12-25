@@ -1803,8 +1803,9 @@ impl WindowHandle {
                         let _ = self.window.drag_resize_window(direction);
                     }
                     UpdateMessage::ToggleWindowMaximized => {
-                        let is_maximized = crate::platform::maximized::is_maximized(&*self.window);
-                        self.window.set_maximized(!is_maximized);
+                        // winit does nothing if it is asked for the state that it takes the window to
+                        // be in, so the answer has to be its own.
+                        self.window.set_maximized(!self.window.is_maximized());
                     }
                     UpdateMessage::Window(update) => {
                         if let WindowUpdate::Visibility(visible) = update {
