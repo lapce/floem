@@ -262,11 +262,6 @@ localization = [
   "floem_style/localization",
 ]
 
-[target.'cfg(target_os = "macos")'.dev-dependencies]
-objc2-foundation = { version = "0.3", default-features = false, features = [
-  "NSDictionary",
-] }
-
 [dev-dependencies]
 accesskit_consumer = "0.39"
 criterion = { version = "0.8.1", features = ["html_reports"] }
