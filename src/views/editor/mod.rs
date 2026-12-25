@@ -142,6 +142,10 @@ pub struct Editor {
 
     pub active: RwSignal<bool>,
 
+    /// The press that a drag extends from, when it was a double or triple click: its count and the
+    /// word or line it selected, as a start and an end offset.
+    click_drag: Rc<Cell<Option<(u8, usize, usize)>>>,
+
     /// Whether you can edit within this editor.
     pub read_only: RwSignal<bool>,
 
@@ -293,6 +297,7 @@ impl Editor {
             effects_cx: Cell::new(cx.create_child()),
             id,
             active: cx.create_rw_signal(false),
+            click_drag: Rc::new(Cell::new(None)),
             read_only: cx.create_rw_signal(false),
             doc,
             style,
@@ -595,6 +600,7 @@ impl Editor {
     }
 
     pub fn left_click(&self, state: &PointerState) {
+        self.click_drag.set(None);
         match state.count {
             1 => {
                 self.single_click(state);
@@ -646,6 +652,7 @@ impl Editor {
         let mode = self.cursor.with_untracked(|c| c.get_mode());
         let (mouse_offset, ..) = self.offset_of_point(mode, pointer_event.logical_point());
         let (start, end) = self.select_word(mouse_offset);
+        self.click_drag.set(Some((2, start, end)));
         let end = self.region_end(mode, start, end);
 
         self.cursor.update(|cursor| {
@@ -666,7 +673,9 @@ impl Editor {
         let (mouse_offset, ..) = self.offset_of_point(mode, pointer_event.logical_point());
         let line = self.line_of_offset(mouse_offset);
         let start = self.offset_of_line(line);
-        let end = self.region_end(mode, start, self.offset_of_line(line + 1));
+        let end = self.offset_of_line(line + 1);
+        self.click_drag.set(Some((3, start, end)));
+        let end = self.region_end(mode, start, end);
 
         self.cursor.update(|cursor| {
             cursor.add_region(
@@ -682,7 +691,26 @@ impl Editor {
     pub fn pointer_move(&self, pointer_event: &PointerState) {
         let mode = self.cursor.with_untracked(|c| c.get_mode());
         let (offset, _, affinity) = self.offset_of_point(mode, pointer_event.logical_point());
-        if self.active.get_untracked() && self.cursor.with_untracked(|c| c.offset()) != offset {
+        if !self.active.get_untracked() {
+            return;
+        }
+        if let Some((count, start, end)) = self.click_drag.get() {
+            if let Some(selection) = self.click_drag_selection(mode, count, start, end, offset)
+                && self.cursor.with_untracked(|c| c.get_selection()) != Some(selection)
+            {
+                self.commit_preedit();
+                self.cursor.update(|cursor| match &mut cursor.mode {
+                    CursorMode::Insert(_) => {
+                        cursor.set_insert(Selection::region(selection.0, selection.1, affinity));
+                    }
+                    CursorMode::Visual { start, end, .. } => {
+                        *start = selection.0;
+                        *end = selection.1;
+                    }
+                    CursorMode::Normal { .. } => {}
+                });
+            }
+        } else if self.cursor.with_untracked(|c| c.offset()) != offset {
             self.commit_preedit();
 
             self.cursor.update(|cursor| {
@@ -691,8 +719,45 @@ impl Editor {
         }
     }
 
+    /// The selection a drag makes while the press that is held is a double (`count` 2) or triple
+    /// (`count` 3) click that selected `start..end`: the whole word, or line, under `offset` added
+    /// to the clicked one. The pair is the selection's anchor and cursor offsets, or `None` for
+    /// any other click.
+    fn click_drag_selection(
+        &self,
+        mode: Mode,
+        count: u8,
+        clicked_start: usize,
+        clicked_end: usize,
+        offset: usize,
+    ) -> Option<(usize, usize)> {
+        let (start, end) = match count {
+            2 => self.select_word(offset),
+            3 => {
+                let line = self.line_of_offset(offset);
+                (self.offset_of_line(line), self.offset_of_line(line + 1))
+            }
+            _ => return None,
+        };
+        if mode == Mode::Insert {
+            return Some(if offset < clicked_start {
+                (clicked_end, start)
+            } else {
+                (clicked_start, end.max(clicked_end))
+            });
+        }
+        // Outside insert mode a selection ends on its last character.
+        let last = |start, end| self.region_end(mode, start, end) - 1;
+        Some(if offset < clicked_start {
+            (last(clicked_start, clicked_end), start)
+        } else {
+            (clicked_start, last(clicked_start, end.max(clicked_end)))
+        })
+    }
+
     pub fn pointer_up(&self, _pointer_event: &PointerState) {
         self.active.set(false);
+        self.click_drag.set(None);
     }
 
     fn right_click(&self, pointer_event: &PointerState) {
@@ -2036,5 +2101,160 @@ mod tests {
                 harness.pointer_up(two.0, two.1);
             }
         }
+    }
+
+    #[test]
+    fn a_drag_after_a_word_or_line_click_selects_whole_words_or_lines() {
+        let mut made = None;
+        let mut harness = crate::headless::HeadlessHarness::open(
+            |_| {
+                let view = crate::views::TextEditor::new("one twothreefour five\nsecond line\n");
+                made = Some(view.editor().clone());
+                view.style(|s| s.size(400.0, 200.0))
+            },
+            (400.0, 200.0),
+        );
+        for _ in 0..4 {
+            harness.rebuild();
+        }
+        let editor = made.unwrap();
+        let at = |offset: usize| {
+            let (above, below) = editor.points_of_offset(offset, CursorAffinity::Forward);
+            let origin = editor
+                .editor_view_id
+                .get_untracked()
+                .unwrap()
+                .visual_origin();
+            let middle = (above.y + below.y) / 2.0;
+            (origin.x + above.x + 2.0, origin.y + middle)
+        };
+        let selected = || editor.cursor.with_untracked(|c| c.get_selection());
+        let elsewhere = at(30);
+        // A double click on "twothreefour" (4..16) and a triple one on either line of the
+        // document, with the presses that count from a click elsewhere.
+        let double_click = |harness: &mut crate::headless::HeadlessHarness, (x, y)| {
+            harness.click(elsewhere.0, elsewhere.1);
+            harness.click(x, y);
+            harness.pointer_down(x, y);
+        };
+        let triple_click = |harness: &mut crate::headless::HeadlessHarness, (x, y)| {
+            harness.click(elsewhere.0, elsewhere.1);
+            harness.click(x, y);
+            harness.click(x, y);
+            harness.pointer_down(x, y);
+        };
+
+        // A pixel of drag inside the word the second press selected keeps the whole word.
+        let word = at(5);
+        double_click(&mut harness, word);
+        assert_eq!(selected(), Some((4, 16)), "the second press selects a word");
+        let one_pixel_right = {
+            let (x, y) = at(13);
+            (x + 1.0, y)
+        };
+        harness.pointer_move(one_pixel_right.0, one_pixel_right.1);
+        assert_eq!(selected(), Some((4, 16)), "a pixel of drag keeps the word");
+        harness.pointer_up(one_pixel_right.0, one_pixel_right.1);
+        assert_eq!(
+            selected(),
+            Some((4, 16)),
+            "the word stays after the release"
+        );
+
+        // Dragging to the right takes in every whole word up to the pointer.
+        double_click(&mut harness, word);
+        harness.pointer_move(at(19).0, at(19).1);
+        assert_eq!(
+            selected(),
+            Some((4, 21)),
+            "a drag right selects whole words"
+        );
+        harness.pointer_up(at(19).0, at(19).1);
+
+        // Dragging to the left takes in the whole word to the left of the clicked one, with the
+        // cursor at the pointer's end.
+        double_click(&mut harness, word);
+        harness.pointer_move(at(1).0, at(1).1);
+        assert_eq!(selected(), Some((16, 0)), "a drag left selects whole words");
+        harness.pointer_up(at(1).0, at(1).1);
+
+        // A triple click selects the line (with its newline), and dragging takes in whole lines.
+        triple_click(&mut harness, word);
+        assert_eq!(selected(), Some((0, 22)), "the third press selects a line");
+        harness.pointer_move(at(25).0, at(25).1);
+        assert_eq!(selected(), Some((0, 34)), "a drag down selects whole lines");
+        harness.pointer_up(at(25).0, at(25).1);
+
+        let second_line = at(25);
+        triple_click(&mut harness, second_line);
+        assert_eq!(
+            selected(),
+            Some((22, 34)),
+            "a triple click selects the second line"
+        );
+        harness.pointer_move(at(5).0, at(5).1);
+        assert_eq!(selected(), Some((34, 0)), "a drag up selects whole lines");
+        harness.pointer_up(at(5).0, at(5).1);
+    }
+
+    #[test]
+    fn a_drag_after_a_word_click_in_normal_mode_selects_whole_words() {
+        let mut made = None;
+        let mut harness = crate::headless::HeadlessHarness::open(
+            |_| {
+                let view = crate::views::TextEditor::new("one twothreefour five\nsecond line\n");
+                made = Some(view.editor().clone());
+                view.style(|s| s.size(400.0, 200.0))
+            },
+            (400.0, 200.0),
+        );
+        for _ in 0..4 {
+            harness.rebuild();
+        }
+        let editor = made.unwrap();
+        editor.cursor.update(|cursor| {
+            cursor.mode = super::CursorMode::Normal {
+                offset: 0,
+                affinity: CursorAffinity::Backward,
+            };
+        });
+        let at = |offset: usize| {
+            let (above, below) = editor.points_of_offset(offset, CursorAffinity::Forward);
+            let origin = editor
+                .editor_view_id
+                .get_untracked()
+                .unwrap()
+                .visual_origin();
+            let middle = (above.y + below.y) / 2.0;
+            (origin.x + above.x + 2.0, origin.y + middle)
+        };
+        let selected = || editor.cursor.with_untracked(|c| c.get_selection());
+        let elsewhere = at(30);
+        let double_click = |harness: &mut crate::headless::HeadlessHarness, (x, y)| {
+            harness.click(elsewhere.0, elsewhere.1);
+            harness.click(x, y);
+            harness.pointer_down(x, y);
+        };
+
+        // In normal mode a selection is the characters between its anchor and its cursor, both
+        // ends included: the word 4..16 ends on the character at 15.
+        let word = at(5);
+        double_click(&mut harness, word);
+        assert_eq!(selected(), Some((4, 15)));
+        let (x, y) = at(13);
+        harness.pointer_move(x + 1.0, y);
+        assert_eq!(selected(), Some((4, 15)), "a pixel of drag keeps the word");
+        harness.pointer_move(at(19).0, at(19).1);
+        assert_eq!(
+            selected(),
+            Some((4, 20)),
+            "a drag right selects whole words"
+        );
+        harness.pointer_up(at(19).0, at(19).1);
+
+        double_click(&mut harness, word);
+        harness.pointer_move(at(1).0, at(1).1);
+        assert_eq!(selected(), Some((15, 0)), "a drag left selects whole words");
+        harness.pointer_up(at(1).0, at(1).1);
     }
 }
