@@ -685,10 +685,10 @@ fn draw_glyph(
     y: f32,
     paint: PaintIndex,
 ) {
-    let (key, offset) = run.key(glyph_id, x, y);
+    let (key, (pixel_x, pixel_y), offset) = run.key(glyph_id, x, y);
     vger.render_glyph(
-        x.floor(),
-        y.floor(),
+        pixel_x,
+        pixel_y,
         key,
         || {
             let image = SCALE_CONTEXT.with_borrow_mut(|ctx| {
@@ -730,6 +730,13 @@ fn draw_glyph(
     );
 }
 
+/// The quarter of a pixel nearest to `pos`: the whole pixel it is in, and which quarter of it.
+fn nearest_quarter(pos: f32) -> (f32, u8) {
+    let quarters = (pos * 4.0).round();
+    let pixel = (quarters / 4.0).floor();
+    (pixel, (quarters - pixel * 4.0) as u8)
+}
+
 /// The parts of a glyph's cache key that every glyph of one run shares.
 struct RunGlyphs {
     font_blob_id: u64,
@@ -765,11 +772,11 @@ impl RunGlyphs {
         }
     }
 
-    /// The cache key for glyph `glyph_id` drawn at device position (`x`, `y`), and the
-    /// subpixel offset to rasterise it at.
-    fn key(&self, glyph_id: u16, x: f32, y: f32) -> (GlyphKey, (f32, f32)) {
-        let x_bin = ((x.fract() + 1.0).fract() * 4.0).min(3.0) as u8;
-        let y_bin = ((y.fract() + 1.0).fract() * 4.0).min(3.0) as u8;
+    /// The cache key for glyph `glyph_id` drawn at device position (`x`, `y`), the pixel to draw
+    /// it at, and the subpixel offset to rasterise it at.
+    fn key(&self, glyph_id: u16, x: f32, y: f32) -> (GlyphKey, (f32, f32), (f32, f32)) {
+        let (pixel_x, x_bin) = nearest_quarter(x);
+        let (pixel_y, y_bin) = nearest_quarter(y);
         let key = GlyphKey {
             font_blob_id: self.font_blob_id,
             font_index: self.font_index,
@@ -782,7 +789,11 @@ impl RunGlyphs {
             skew_bits: self.skew.unwrap_or(0.0).to_bits(),
             instance: self.instance,
         };
-        (key, (f32::from(x_bin) / 4.0, f32::from(y_bin) / 4.0))
+        (
+            key,
+            (pixel_x, pixel_y),
+            (f32::from(x_bin) / 4.0, f32::from(y_bin) / 4.0),
+        )
     }
 }
 
@@ -1055,8 +1066,8 @@ mod tests {
 
     #[test]
     fn draws_in_one_bin_share_a_key_and_rasterise_at_the_bin_offset() {
-        let (first, first_offset) = run().key(5, 10.26, 20.51);
-        let (second, second_offset) = run().key(5, 10.49, 20.74);
+        let (first, _, first_offset) = run().key(5, 10.13, 20.38);
+        let (second, _, second_offset) = run().key(5, 10.37, 20.62);
         assert_eq!(first, second, "one bin, one key");
         assert_eq!(
             (first_offset, second_offset),
@@ -1257,9 +1268,14 @@ mod tests {
 
     const FIRA_SANS: &[u8] = include_bytes!("../../../examples/webgpu/fonts/FiraSans-Medium.ttf");
 
-    /// The bottom edge of the left stem of Fira Sans' "H", drawn at 28 px with its origin at
-    /// (20, `baseline`), as the coverage of the stem's last pixels puts it.
-    fn h_stem_bottom(device: &Device, queue: &Queue, vger: &mut Vger, baseline: f32) -> f32 {
+    /// The left and bottom edges of the left stem of Fira Sans' "H", drawn at 28 px with its
+    /// origin at (`x`, `y`), as the coverage of the stem's edge pixels puts them.
+    fn h_stem_edges(
+        device: &Device,
+        queue: &Queue,
+        vger: &mut Vger,
+        (x, y): (f32, f32),
+    ) -> (f32, f32) {
         let font_ref = FontRef::from_index(FIRA_SANS, 0).expect("Fira Sans");
         let glyph_id = font_ref.charmap().map('H');
         let run = RunGlyphs {
@@ -1268,22 +1284,67 @@ mod tests {
             ..run()
         };
         vger.begin(SIZE as f32, SIZE as f32, 1.0);
+        let white = vger.color_paint(floem_vger_rs::Color::new(1., 1., 1., 1.));
+        let ground = SIZE as f64 + 10.;
+        vger.fill_rect(rect(-10., -10., ground, ground), 0., white, 0.);
         let black = vger.color_paint(floem_vger_rs::Color::new(0., 0., 0., 1.));
-        draw_glyph(vger, &run, font_ref, &[], glyph_id, 20.0, baseline, black);
+        draw_glyph(vger, &run, font_ref, &[], glyph_id, x, y, black);
         let image = render_to_image(device, queue, vger, SIZE, SIZE).expect("an image");
         let pixels = image.image.data.data();
-        let alpha =
-            |px: u32, py: u32| f32::from(pixels[((py * SIZE + px) * 4 + 3) as usize]) / 255.0;
+        let ink =
+            |px: u32, py: u32| 1.0 - f32::from(pixels[((py * SIZE + px) * 4) as usize]) / 255.0;
         // The stem's middle column is right of the leftmost one that is fully covered somewhere.
         let stem = (0..SIZE)
-            .find(|&px| (0..SIZE).any(|py| alpha(px, py) == 1.0))
+            .find(|&px| (0..SIZE).any(|py| ink(px, py) == 1.0))
             .expect("a stem")
             + 1;
+        let row = (0..SIZE)
+            .find(|&py| ink(stem, py) == 1.0)
+            .expect("a stem row");
+        let first = (0..SIZE).find(|&px| ink(px, row) > 0.0).expect("ink");
         let last = (0..SIZE)
             .rev()
-            .find(|&py| alpha(stem, py) > 0.0)
+            .find(|&py| ink(stem, py) > 0.0)
             .expect("ink");
-        last as f32 + alpha(stem, last)
+        (
+            first as f32 + 1.0 - ink(first, row),
+            last as f32 + ink(stem, last),
+        )
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn a_glyph_is_drawn_on_average_where_it_is_asked_for() {
+        let (device, queue, mut vger) = gpu_vger();
+        let mut edges = |at| h_stem_edges(&device, &queue, &mut vger, (20.0 + at, 60.0 + at));
+        let (whole_left, whole_bottom) = edges(0.0);
+        // A place in each of 16 parts of a pixel, and so none half way between two quarters.
+        let misses: Vec<[f32; 2]> = (0..16)
+            .map(|part| (part as f32 + 0.5) / 16.0)
+            .map(|at| {
+                let (left, bottom) = edges(at);
+                [left - whole_left - at, bottom - whole_bottom - at]
+            })
+            .collect();
+        for (axis, name) in ["x", "y"].into_iter().enumerate() {
+            let misses: Vec<f32> = misses.iter().map(|miss| miss[axis]).collect();
+            let mean = misses.iter().sum::<f32>() / misses.len() as f32;
+            assert!(
+                mean.abs() < 0.02,
+                "{name}: {mean} px off on average, {misses:?}"
+            );
+            assert!(
+                misses.iter().all(|miss| miss.abs() < 0.13),
+                "{name}: more than an eighth of a pixel off, {misses:?}"
+            );
+        }
+        for off in [-0.01, 0.01] {
+            assert_eq!(
+                edges(off),
+                (whole_left, whole_bottom),
+                "{off} from a whole pixel"
+            );
+        }
     }
 
     #[test]
@@ -1292,7 +1353,7 @@ mod tests {
         let (device, queue, mut vger) = gpu_vger();
         for fract in [0.0, 0.25, 0.5, 0.75] {
             let baseline = 60.0 + fract;
-            let bottom = h_stem_bottom(&device, &queue, &mut vger, baseline);
+            let (_, bottom) = h_stem_edges(&device, &queue, &mut vger, (20.0, baseline));
             assert!(
                 (bottom - baseline).abs() <= 0.25,
                 "an H on a baseline at {baseline} has its bottom edge at {bottom}"

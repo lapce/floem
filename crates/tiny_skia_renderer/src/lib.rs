@@ -34,6 +34,13 @@ use swash::scale::{Render, ScaleContext, Scaler, Source, StrikeWith};
 use swash::zeno::{self, Angle, Format, Vector};
 use tiny_skia::{LineCap, LineJoin};
 
+/// The quarter of a pixel nearest to `pos`: the whole pixel it is in, and which quarter of it.
+fn nearest_quarter(pos: f32) -> (f32, u8) {
+    let quarters = (pos * 4.0).round();
+    let pixel = (quarters / 4.0).floor();
+    (pixel, (quarters - pixel * 4.0) as u8)
+}
+
 /// Cache key for rasterized glyphs, replacing cosmic-text's CacheKey.
 /// Uses Parley's font blob identity + swash-compatible glyph parameters.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -68,13 +75,8 @@ impl GlyphCacheKey {
         skew: Option<f32>,
     ) -> (Self, f32, f32) {
         let font_size_bits = font_size.to_bits();
-        let x_floor = x.floor();
-        let y_floor = y.floor();
-        let x_fract = x - x_floor;
-        let y_fract = y - y_floor;
-        // 4 subpixel bins per axis (matching old SubpixelBin behavior)
-        let x_bin = (x_fract * 4.0).min(3.0) as u8;
-        let y_bin = (y_fract * 4.0).min(3.0) as u8;
+        let (x_floor, x_bin) = nearest_quarter(x);
+        let (y_floor, y_bin) = nearest_quarter(y);
         let skew_bits = skew.unwrap_or(0.0).to_bits();
 
         (
@@ -2588,12 +2590,48 @@ mod tests {
         }
     }
 
+    /// A place in each of 16 parts of a pixel, and so none half way between two quarters.
+    fn places_in_a_pixel() -> impl Iterator<Item = f32> {
+        (0..16).map(|part| (part as f32 + 0.5) / 16.0)
+    }
+
+    #[test]
+    fn a_glyph_is_drawn_on_average_where_it_is_asked_for() {
+        let (whole_left, whole_bottom) = h_stem_edges(20.0, 60.0);
+        let miss = |at: f32| {
+            let (left, bottom) = h_stem_edges(20.0 + at, 60.0 + at);
+            [left - whole_left - at, bottom - whole_bottom - at]
+        };
+        for (axis, name) in ["x", "y"].into_iter().enumerate() {
+            let misses: Vec<f32> = places_in_a_pixel().map(|at| miss(at)[axis]).collect();
+            let mean = misses.iter().sum::<f32>() / misses.len() as f32;
+            assert!(
+                mean.abs() < 0.02,
+                "{name}: {mean} px off on average, {misses:?}"
+            );
+            assert!(
+                misses.iter().all(|miss| miss.abs() < 0.13),
+                "{name}: more than an eighth of a pixel off, {misses:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_glyph_a_hair_from_a_whole_pixel_is_drawn_on_it() {
+        for off in [-0.01, 0.01] {
+            assert_eq!(
+                h_stem_edges(20.0 + off, 60.0 + off),
+                h_stem_edges(20.0, 60.0)
+            );
+        }
+    }
+
     #[test]
     fn draws_in_one_bin_share_a_key_and_rasterise_at_the_bin_position() {
         let (first, first_x, first_y) =
-            GlyphCacheKey::new(1, 0, 5, 24.0, 10.26, 20.51, false, 0, 0.0, false, None);
+            GlyphCacheKey::new(1, 0, 5, 24.0, 10.13, 20.38, false, 0, 0.0, false, None);
         let (second, second_x, second_y) =
-            GlyphCacheKey::new(1, 0, 5, 24.0, 10.49, 20.74, false, 0, 0.0, false, None);
+            GlyphCacheKey::new(1, 0, 5, 24.0, 10.37, 20.62, false, 0, 0.0, false, None);
         assert!(first == second, "one bin, one key");
         assert_eq!(
             ((first_x, first_y), (second_x, second_y)),
