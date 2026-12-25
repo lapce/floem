@@ -52,6 +52,8 @@ pub(crate) trait DynKey {
     fn is(&self, key: &dyn Any) -> bool;
     /// Whether `item` has this key.
     fn matches(&self, item: &dyn Any) -> bool;
+    /// The hash of `item`'s key, if `item` is of this key's item type.
+    fn hash_of(&self, item: &dyn Any) -> Option<u64>;
     /// The item with this key in `vec`, the value of `vec_node`, found by its index.
     fn find<'a>(&self, vec_node: &Node, vec: &'a dyn Any) -> Option<&'a dyn Any>;
     /// The item with this key in `vec`, found by a scan: `vec` may be a kept value.
@@ -96,6 +98,10 @@ impl<U: Keyed> DynKey for KeyOf<U> {
 
     fn matches(&self, item: &dyn Any) -> bool {
         item.downcast_ref::<U>().is_some_and(|u| u.key() == &self.0)
+    }
+
+    fn hash_of(&self, item: &dyn Any) -> Option<u64> {
+        item.downcast_ref::<U>().map(|u| hash64(u.key()))
     }
 
     fn find<'a>(&self, vec_node: &Node, vec: &'a dyn Any) -> Option<&'a dyn Any> {

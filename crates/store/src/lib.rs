@@ -239,8 +239,9 @@
 //! reactive state, and for an absent path the value it kept. A present path's value stays in
 //! the store, and a later read makes its reactive state again, so a path whose last reader went
 //! while it was present keeps nothing when it later becomes absent. Writes and untracked reads
-//! make no reactive state, so key churn does not grow the store, and no write's cost grows with
-//! how many paths are read.
+//! make no reactive state, so key churn does not grow the store. A write costs time in proportion
+//! to the paths read under what it writes and to the length of a `Vec` it changes; the paths read
+//! elsewhere cost it nothing.
 //!
 //! A keyed `Vec`'s key index is part of the `Vec`'s value: made on its first use by key and
 //! kept while the `Vec` is present, read or not.
