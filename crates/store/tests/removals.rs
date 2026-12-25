@@ -3,7 +3,7 @@
 use std::{
     cell::Cell,
     collections::{BTreeMap, HashMap},
-    hash::Hash,
+    hash::{Hash, Hasher},
     panic::{AssertUnwindSafe, catch_unwind},
 };
 
@@ -114,6 +114,64 @@ map!(
     removing_all_entries_of_a_btree_map_compares_each_key_a_few_times,
     BTreeMap
 );
+
+/// A key whose hash is that of every other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Alike(usize);
+
+impl Hash for Alike {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        0.hash(state);
+    }
+}
+
+#[derive(Store)]
+struct Twin {
+    #[store(key, rename = key)]
+    id: Alike,
+    text: String,
+}
+
+fn twin(id: usize, text: &str) -> Twin {
+    Twin {
+        id: Alike(id),
+        text: text.into(),
+    }
+}
+
+#[test]
+fn items_whose_keys_have_one_hash_each_keep_their_own_value() {
+    let store = Store::new(vec![twin(0, "a"), twin(1, "b"), twin(2, "c")]);
+    let texts = [2, 0, 1].map(|id| store.by_key(Alike(id)).text());
+    for text in texts {
+        Effect::new(move |_| text.track());
+    }
+    store.clear();
+    assert_eq!(texts.map(|text| text.get_untracked()), ["c", "a", "b"]);
+}
+
+#[test]
+fn entries_whose_keys_have_one_hash_each_keep_their_own_value() {
+    let entries = [(0, "a"), (1, "b"), (2, "c")];
+    let entries = entries.map(|(key, text)| (Alike(key), text.to_string()));
+    let store = Store::new(HashMap::from(entries));
+    let texts = [2, 0, 1].map(|key| store.by_key(Alike(key)));
+    for text in texts {
+        Effect::new(move |_| text.track());
+    }
+    store.clear();
+    assert_eq!(texts.map(|text| text.get_untracked()), ["c", "a", "b"]);
+}
+
+#[test]
+fn a_key_that_two_removed_items_have_keeps_the_first() {
+    let store = Store::new(vec![twin(1, "first"), twin(1, "second")]);
+    let text = store.by_key(Alike(1)).text();
+    Effect::new(move |_| text.track());
+    assert_eq!(text.get_untracked(), "first");
+    store.clear();
+    assert_eq!(text.get_untracked(), "first");
+}
 
 #[derive(Store, Clone, Debug, PartialEq)]
 struct Tree {
