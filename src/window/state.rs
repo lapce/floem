@@ -17,7 +17,7 @@ use crate::window::sticky::{StickyInsets, sticky_offset};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 use taffy::{AvailableSpace, NodeId};
-use ui_events::pointer::{PointerId, PointerInfo};
+use ui_events::pointer::{PointerButton, PointerId, PointerInfo};
 use understory_event_state::{click::ClickState, focus::FocusState, hover::HoverState};
 use understory_focus::{FocusEntry, FocusSpace};
 use winit::cursor::CursorIcon;
@@ -122,6 +122,16 @@ pub(crate) struct FocusScopeRecord {
     pub(crate) keyboard_navigation: bool,
 }
 
+/// A capture that a view has asked for.
+pub(crate) struct PendingCapture {
+    pointer_id: PointerId,
+    target: ElementId,
+    /// Whether it was asked for with the first button down. The release of another one does not
+    /// give it up then. Not so for any other button, whose release may never come: on macOS the
+    /// menu that a right press opens takes it.
+    with_first_button: bool,
+}
+
 /// Encapsulates and owns the global state of the application,
 pub struct WindowState {
     /// Restyles, layout passes and paints since the counts were last read.
@@ -143,7 +153,9 @@ pub struct WindowState {
     /// This two-phase approach (pending → active) ensures proper event ordering:
     /// lostpointercapture fires before gotpointercapture.
     /// Uses SmallVec for O(1) stack allocation in the common 1-2 pointer case.
-    pub(crate) pending_pointer_capture_target: PointerCaptureMap,
+    pub(crate) pending_pointer_capture_target: SmallVec<[PendingCapture; 2]>,
+    /// The last press of a button that has not been released.
+    pub(crate) last_press: Option<(PointerId, PointerButton)>,
 
     pub(crate) root_view_id: ViewId,
     /// The view the window's view function returned, below floem's wrappers. With nothing
@@ -300,7 +312,8 @@ impl WindowState {
             layout_tree,
             box_tree,
             pointer_capture_target: PointerCaptureMap::new(),
-            pending_pointer_capture_target: PointerCaptureMap::new(),
+            pending_pointer_capture_target: SmallVec::new(),
+            last_press: None,
             frame: Duration::ZERO,
             wheel_jumps: false,
             gestures: Default::default(),
@@ -541,7 +554,7 @@ impl WindowState {
         self.pointer_capture_target
             .retain(|(_, v)| *v != this_element_id);
         self.pending_pointer_capture_target
-            .retain(|(_, v)| *v != this_element_id);
+            .retain(|capture| capture.target != this_element_id);
     }
 
     pub fn is_hovered(&self, id: impl Into<ElementId>) -> bool {
@@ -709,17 +722,18 @@ impl WindowState {
         pointer_id: PointerId,
         target: impl Into<ElementId>,
     ) -> bool {
-        // Update existing entry or push new one
-        if let Some(entry) = self
+        let target = target.into();
+        let had_with_first_button = self
             .pending_pointer_capture_target
-            .iter_mut()
-            .find(|(id, _)| *id == pointer_id)
-        {
-            entry.1 = target.into();
-        } else {
-            self.pending_pointer_capture_target
-                .push((pointer_id, target.into()));
-        }
+            .iter()
+            .any(|c| c.pointer_id == pointer_id && c.target == target && c.with_first_button);
+        self.remove_pending_capture(pointer_id);
+        self.pending_pointer_capture_target.push(PendingCapture {
+            pointer_id,
+            target,
+            with_first_button: had_with_first_button
+                || self.last_press == Some((pointer_id, PointerButton::Primary)),
+        });
         true
     }
 
@@ -746,13 +760,26 @@ impl WindowState {
         self.remove_pending_capture(pointer_id);
     }
 
+    /// Whether a view has the capture for the first button and this is another.
+    pub(crate) fn is_captured_by_another(
+        &self,
+        pointer_id: PointerId,
+        button: Option<PointerButton>,
+    ) -> bool {
+        self.pending_pointer_capture_target.iter().any(|capture| {
+            capture.pointer_id == pointer_id
+                && capture.with_first_button
+                && button != Some(PointerButton::Primary)
+        })
+    }
+
     /// Remove a pointer from the pending capture map.
     #[inline]
     fn remove_pending_capture(&mut self, pointer_id: PointerId) {
         if let Some(pos) = self
             .pending_pointer_capture_target
             .iter()
-            .position(|(id, _)| *id == pointer_id)
+            .position(|capture| capture.pointer_id == pointer_id)
         {
             self.pending_pointer_capture_target.swap_remove(pos);
         }
@@ -802,7 +829,7 @@ impl WindowState {
         let target = target.into();
         self.pending_pointer_capture_target
             .iter()
-            .any(|(id, v)| *id == pointer_id && *v == target)
+            .any(|capture| capture.pointer_id == pointer_id && capture.target == target)
     }
 
     /// Get the pending capture target for a pointer.
@@ -810,8 +837,8 @@ impl WindowState {
     pub(crate) fn get_pending_capture_target(&self, pointer_id: PointerId) -> Option<ElementId> {
         self.pending_pointer_capture_target
             .iter()
-            .find(|(id, _)| *id == pointer_id)
-            .map(|(_, v)| *v)
+            .find(|capture| capture.pointer_id == pointer_id)
+            .map(|capture| capture.target)
     }
 
     /// Get the effective target for a pointer event, considering capture.
@@ -841,7 +868,7 @@ impl WindowState {
     pub(crate) fn has_pending_capture(&self, pointer_id: PointerId) -> bool {
         self.pending_pointer_capture_target
             .iter()
-            .any(|(id, _)| *id == pointer_id)
+            .any(|capture| capture.pointer_id == pointer_id)
     }
 
     pub(crate) fn set_root_size(&mut self, size: Size) {
