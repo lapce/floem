@@ -37,16 +37,24 @@ fn main() {
     }
     let named = |name: &str| args.iter().any(|arg| arg == name);
     let asked = |name: &str| named(name) || TESTS.iter().all(|(other, _)| !named(other));
-    for (name, run) in TESTS.into_iter().filter(|(name, _)| asked(name)) {
+    let tests: Vec<_> = TESTS.into_iter().filter(|(name, _)| asked(name)).collect();
+    let alone = tests.len() == 1;
+    let mut failed = false;
+    for (name, run) in tests {
         if has("--list") {
             println!("{name}: test");
         } else if ignored {
             println!("test {name} ... ignored, needs FLOEM_TEST_BACKEND=window");
-        } else {
+        } else if alone {
             run();
             println!("test {name} ... ok");
+        } else {
+            // winit makes one event loop in a process.
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            failed |= !child.args(["--exact", name]).status().unwrap().success();
         }
     }
+    assert!(!failed, "a test failed");
 }
 
 #[cfg(target_os = "macos")]
@@ -168,9 +176,11 @@ mod macos {
             |window| shrink(window, 0.0, 8.0),
             None,
         ),
+        // To ask winit takes the height of a title bar from a window without one.
+        ("maximized for the third time", maximize_anew, Some(true)),
         (
             "28 points less high",
-            |window| shrink(window, 0.0, 20.0),
+            |window| shrink(window, 0.0, 28.0),
             None,
         ),
         (
