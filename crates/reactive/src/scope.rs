@@ -215,7 +215,7 @@ impl Scope {
     ///
     /// Call it once, on any thread. `handler` runs soon after with the value, in the window this
     /// was called in, as a delivery of its own: the effects its writes reach run once, when it
-    /// returns.
+    /// returns. Drop it without a call, and `handler` is dropped soon after.
     ///
     /// When this scope is disposed first, `handler` is dropped, and so is a value sent later. So
     /// the scope should be one that ends with what `handler` touches. The current scope of a

@@ -252,30 +252,34 @@ pub(crate) fn create_sender<T: Send + 'static>(
     scope: Scope,
     handler: impl FnOnce(T) + 'static,
 ) -> impl FnOnce(T) + Send + 'static {
+    /// Queues the delivery when it goes, with the value sent or without one.
+    struct Sent<T>(Arc<Mutex<Option<T>>>, ExtSendTrigger);
+
+    impl<T> Drop for Sent<T> {
+        fn drop(&mut self) {
+            register_ext_trigger(self.1);
+        }
+    }
+
     let place = place::place();
     let scope = scope.create_child();
     let trigger = {
         let _current = CurrentScope::set(scope.0);
         ExtSendTrigger::new()
     };
-    let sent = Arc::new(Mutex::new(None));
+    let sent = Sent(Arc::default(), trigger);
     let handler = Cell::new(Some(handler));
-    let taken = sent.clone();
+    let taken = sent.0.clone();
     scope.enter(|| {
         trigger.on_delivery(move || {
-            let Some(value) = taken.lock().take() else {
-                return;
-            };
-            if let Some(handler) = handler.take() {
+            let value = taken.lock().take();
+            if let (Some(value), Some(handler)) = (value, handler.take()) {
                 place::run_at(place, || handler(value));
             }
             scope.dispose();
         });
     });
-    move |value| {
-        *sent.lock() = Some(value);
-        register_ext_trigger(trigger);
-    }
+    move |value| *sent.0.lock() = Some(value)
 }
 
 #[cfg(test)]
@@ -297,15 +301,19 @@ mod tests {
     }
 
     #[test]
-    fn a_sender_leaves_its_threads_list_once_its_value_has_come() {
+    fn a_sender_leaves_its_threads_list_once_its_value_has_come_or_it_is_dropped() {
         let listed = || HANDLERS.with_borrow(HashSet::len);
         let scope = Scope::new();
-        let [first, _second] = [(); 2].map(|()| create_sender(scope, |()| {}));
-        assert_eq!(listed(), 2);
+        let [first, second, unsent] = [(); 3].map(|()| create_sender(scope, |()| {}));
+        assert_eq!(listed(), 3);
         first(());
+        run();
+        assert_eq!(listed(), 2);
+        drop(unsent);
         run();
         assert_eq!(listed(), 1);
         scope.dispose();
         assert_eq!(listed(), 0);
+        drop(second);
     }
 }
