@@ -1715,8 +1715,6 @@ fn apply_undo_redo(
                 cursor_mode.affinity(),
             ))
         };
-    } else if let Some(new_cursor) = get_first_selection_after(cursor, buffer, &delta) {
-        *cursor = new_cursor
     } else if !delta
         .els
         .iter()
@@ -1724,8 +1722,10 @@ fn apply_undo_redo(
     {
         // if there's no copy that means the whole document was swapped
         // we'd better not moving the cursor
-    } else {
+    } else if buffer.is_over_a_reload() {
         cursor.apply_delta(&delta);
+    } else if let Some(new_cursor) = get_first_selection_after(cursor, buffer, &delta) {
+        *cursor = new_cursor
     }
     vec![(text, delta, inval_lines)]
 }
@@ -1737,11 +1737,13 @@ enum DuplicateDirection {
 
 #[cfg(test)]
 mod test {
+    use lapce_xi_rope::RopeDelta;
+
     use crate::{
         buffer::{Buffer, rope_text::RopeText},
         command::EditCommand,
         cursor::{ColPosition, Cursor, CursorAffinity, CursorMode},
-        editor::{Action, DuplicateDirection, EditConf},
+        editor::{Action, DuplicateDirection, EditConf, EditType},
         line_ending::LineEnding,
         mode::VisualMode,
         register::{Clipboard, Register, RegisterData},
@@ -1764,6 +1766,108 @@ mod test {
 
         Action::insert(&mut cursor, &mut buffer, "e", &prev_unmatched, true, true);
         assert_eq!("aebc", buffer.slice_to_cow(0..buffer.len()));
+    }
+
+    /// A hundred lines, those of `changed` with a word before and after what they have.
+    fn hundred_lines(changed: &[usize]) -> String {
+        let line = |line: usize| match changed.contains(&line) {
+            true => format!("other {line} words\n"),
+            false => format!("{line}\n"),
+        };
+        (0..100).map(line).collect()
+    }
+
+    /// The lines of a caret that was on `line`, after `change`, after its undo and after a redo.
+    fn lines_over_an_undo(
+        line: usize,
+        modal: bool,
+        change: impl Fn(&mut Buffer) -> RopeDelta,
+    ) -> [usize; 3] {
+        let mut buffer = Buffer::new(hundred_lines(&[]));
+        let offset = buffer.offset_of_line(line);
+        let affinity = CursorAffinity::Backward;
+        let mode = match modal {
+            true => CursorMode::Normal { offset, affinity },
+            false => CursorMode::Insert(Selection::caret(offset, affinity)),
+        };
+        let mut cursor = Cursor::new(mode, None, None);
+        cursor.apply_delta(&change(&mut buffer));
+        let changed = buffer.line_of_offset(cursor.offset());
+        let [undone, redone] = [EditCommand::Undo, EditCommand::Redo].map(|command| {
+            let conf = EditConf {
+                comment_token: "",
+                modal,
+                smart_tab: false,
+                keep_indent: false,
+                auto_indent: false,
+            };
+            let mut register = Register::default();
+            Action::do_edit(
+                &mut cursor,
+                &mut buffer,
+                &command,
+                &mut NoClipboard,
+                &mut register,
+                conf,
+            );
+            buffer.line_of_offset(cursor.offset())
+        });
+        [changed, undone, redone]
+    }
+
+    #[test]
+    fn a_caret_stays_on_its_line_over_the_undo_of_a_reload() {
+        for changed in [&[5][..], &[5, 40, 90], &[0], &[99]] {
+            for line in [0, 2, 5, 20, 40, 60, 90, 95, 99] {
+                for modal in [false, true] {
+                    let lines = lines_over_an_undo(line, modal, |buffer| {
+                        buffer.reload(hundred_lines(changed).into(), true).1
+                    });
+                    assert_eq!([line; 3], lines, "{changed:?}, modal {modal}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_caret_goes_to_the_nearest_change_over_an_undo() {
+        let edit_of = |lines: &'static [usize]| {
+            move |buffer: &mut Buffer| {
+                let edits: Vec<_> = lines
+                    .iter()
+                    .map(|line| {
+                        // The line past the last is the text's end.
+                        let offset = buffer.offset_of_line(*line);
+                        let place = Selection::caret(offset, CursorAffinity::Backward);
+                        (place, "new ")
+                    })
+                    .collect();
+                buffer.edit(&edits, EditType::Other).1
+            }
+        };
+        for (changed, line, nearest) in [
+            (&[5][..], 2, 5),
+            (&[5], 5, 5),
+            (&[5], 20, 5),
+            (&[5], 60, 5),
+            (&[5], 99, 5),
+            (&[5, 90], 2, 5),
+            (&[5, 90], 20, 5),
+            (&[5, 90], 80, 90),
+            (&[5, 90], 99, 90),
+            (&[0], 60, 0),
+            (&[100], 60, 100),
+            (&[5, 100], 90, 100),
+        ] {
+            for modal in [false, true] {
+                let lines = lines_over_an_undo(line, modal, edit_of(changed));
+                assert_eq!(
+                    [line, nearest, nearest],
+                    lines,
+                    "{changed:?}, modal {modal}"
+                );
+            }
+        }
     }
 
     #[test]

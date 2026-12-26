@@ -83,6 +83,8 @@ pub struct Buffer {
     undos: BTreeSet<usize>,
     undo_group_id: usize,
     live_undos: Vec<usize>,
+    /// The undo groups that are a [`Self::reload`].
+    reloads: BTreeSet<usize>,
     deletes_from_union: Subset,
     undone_groups: BTreeSet<usize>,
     tombstones: Rope,
@@ -132,6 +134,7 @@ impl Buffer {
             undos: BTreeSet::new(),
             undo_group_id: 1,
             live_undos: vec![0],
+            reloads: BTreeSet::new(),
             deletes_from_union: Subset::new(len),
             undone_groups: BTreeSet::new(),
             tombstones: Rope::default(),
@@ -214,6 +217,8 @@ impl Buffer {
         self.set_pristine();
     }
 
+    /// Makes `content` the text, as one edit to undo. What did not change stays in place: only the
+    /// lines that differ are in the delta.
     pub fn reload(&mut self, content: Rope, set_pristine: bool) -> (Rope, RopeDelta, InvalLines) {
         // Determine the line ending of the new text
         let line_ending = LineEndingDetermination::determine(&content);
@@ -221,10 +226,10 @@ impl Buffer {
 
         let content = self.line_ending.normalize_limited(&content);
 
-        let len = self.text.len();
-        let delta = Delta::simple_edit(Interval::new(0, len), content, len);
+        let delta = diff::line_delta(&self.text, &content);
         self.this_edit_type = EditType::Other;
         let (text, delta, inval_lines) = self.add_delta(delta);
+        self.reloads.extend(self.live_undos.last());
         if set_pristine {
             self.set_pristine();
         }
@@ -638,6 +643,16 @@ impl Buffer {
             self.undo(self.undos.clone());
 
         Some((text, delta, inval_lines, cursor_before))
+    }
+
+    /// Whether the last edit was the undo or the redo of a [`Self::reload`].
+    pub(crate) fn is_over_a_reload(&self) -> bool {
+        let group = match self.last_edit_type {
+            EditType::Undo => self.live_undos.get(self.cur_undo),
+            EditType::Redo => self.live_undos.get(self.cur_undo - 1),
+            _ => None,
+        };
+        group.is_some_and(|group| self.reloads.contains(group))
     }
 
     pub fn do_redo(&mut self) -> Option<(Rope, RopeDelta, InvalLines, Option<CursorMode>)> {

@@ -96,6 +96,7 @@
 - A view's style is computed again only for what changed, and views with the same style share it [#829](https://github.com/lapce/floem/pull/829) [#1005](https://github.com/lapce/floem/pull/1005) [#1012](https://github.com/lapce/floem/pull/1012) [#1041](https://github.com/lapce/floem/pull/1041) [#1063](https://github.com/lapce/floem/pull/1063) [#1130](https://github.com/lapce/floem/pull/1130).
 - The editor keeps the layouts of the text it paints [4390ffd5](https://github.com/lapce/floem/commit/4390ffd5), and painting on the CPU is faster [#1043](https://github.com/lapce/floem/pull/1043).
 - A `Tab` computes the styles of the tab it shows, and not of the hidden ones [#895](https://github.com/lapce/floem/pull/895).
+- Editor: `rope_diff` takes at most 16 MB beside its texts. It took 1.6 GB for 20,000 changed lines on each side [#1392](https://github.com/lapce/floem/pull/1392).
 - Vello draws faster [#921](https://github.com/lapce/floem/pull/921), and a cursor key in a very long wrapped line of the editor is fast [#1321](https://github.com/lapce/floem/pull/1321).
 
 ### Bug Fixes
@@ -105,6 +106,8 @@
 - Editor: cursors do not overlap [#913](https://github.com/lapce/floem/pull/913).
 - Editor: `\r\n` for a new line on Windows [#721](https://github.com/lapce/floem/pull/721).
 - Editor: a click at the end of a wrapped line puts the cursor on that line [#897](https://github.com/lapce/floem/pull/897).
+- Editor: `Buffer::reload` leaves alone the lines that did not change, so cursors and selections stay where they are. `line_delta` gives such a delta between any two texts [#1392](https://github.com/lapce/floem/pull/1392).
+- Editor: the undo of an edit that was not made at the cursor, such as a format, puts it at the nearest change, and not at the end of the text [#1392](https://github.com/lapce/floem/pull/1392).
 - Editor: a selection shows on empty lines [#708](https://github.com/lapce/floem/pull/708) [#892](https://github.com/lapce/floem/pull/892).
 - Editor: an editor without the focus neither blinks nor takes text from an input method [#738](https://github.com/lapce/floem/pull/738) [#807](https://github.com/lapce/floem/pull/807) [#896](https://github.com/lapce/floem/pull/896).
 - Editor: the current line's color stays out of the gutter [#891](https://github.com/lapce/floem/pull/891).
