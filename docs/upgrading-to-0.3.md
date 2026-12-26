@@ -780,7 +780,7 @@ impl IntoView for Note {
 - When the focused view is hidden or removed, the focus goes to the nearest view around it that can have it. It used to stay on a hidden view, and to go with a removed one.
 - The Tab key passes over the views inside a disabled view.
 - A `popout_menu` opens when the button is let go. It used to open on the press.
-- A finger on the window sends `PointerDown`, `PointerMove`, `PointerUp` and `Click` to the views under it. 0.2 did nothing with a finger.
+- A finger on the window sends `PointerDown`, `PointerMove`, `PointerUp` and `Click` to the views under it. In 0.2 a finger pressed and clicked nothing.
 - Only the first button of the mouse moves a `Slider`. Any button used to.
 - A notch of the wheel goes another distance: 120 pixels on Linux and 100 on Windows, where the user's setting counts, and a line on macOS 40. It was 60 pixels everywhere. A listener that zooms or steps by the wheel wants another factor.
 - A `Scroll` glides to where the wheel or a press beside the bar's handle takes it, and `on_scroll` hears each frame of that. It rests there within a fifth of a second. `ScrollCustomStyle::smooth_wheel(false)` makes it jump, for a whole app in a rule for `ScrollClass`.
