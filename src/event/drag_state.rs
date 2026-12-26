@@ -964,6 +964,32 @@ mod tests {
     }
 
     #[test]
+    fn a_drag_starts_with_the_first_button_and_with_a_finger() {
+        use winit::event::{ElementState, MouseButton};
+        for (button, starts) in [
+            (MouseButton::Left, true),
+            (MouseButton::Middle, false),
+            (MouseButton::Right, false),
+        ] {
+            let log = Log::default();
+            let mut harness = scene(&log, true);
+            harness.mouse_button(10., 10., ElementState::Pressed, button);
+            harness.pointer_move(30., 30.);
+            harness.rebuild();
+            harness.pointer_move(60., 60.);
+            let started = log.borrow().contains(&"source start");
+            assert_eq!(started, starts, "{button:?}: {:?}", log.borrow());
+        }
+        let log = Log::default();
+        let mut harness = scene(&log, true);
+        harness.touch_down(10., 10.);
+        harness.touch_move(30., 30.);
+        harness.rebuild();
+        harness.touch_move(60., 60.);
+        assert!(log.borrow().contains(&"source start"), "a finger");
+    }
+
+    #[test]
     fn a_release_over_a_target_sends_drop_then_end_then_the_leaves() {
         let log = Log::default();
         let mut harness = scene(&log, true);

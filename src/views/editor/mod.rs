@@ -2052,12 +2052,18 @@ mod tests {
         assert!(!hidden_after(500));
     }
 
-    #[test]
-    fn a_double_click_after_a_click_elsewhere_selects_a_word_and_a_triple_a_line() {
+    /// An editor on `text`, and where the letters of its first line are in the window.
+    fn pressed_editor(
+        text: &str,
+    ) -> (
+        crate::headless::HeadlessHarness,
+        Editor,
+        impl Fn(usize) -> (f64, f64) + use<>,
+    ) {
         let mut made = None;
         let mut harness = crate::headless::HeadlessHarness::open(
             |_| {
-                let view = crate::views::TextEditor::new("one two three\nfour\n");
+                let view = crate::views::TextEditor::new(text);
                 made = Some(view.editor().clone());
                 view.style(|s| s.size(400.0, 200.0))
             },
@@ -2067,23 +2073,106 @@ mod tests {
             harness.rebuild();
         }
         let editor = made.unwrap();
-        let at = |offset: usize| {
-            let (above, below) = editor.points_of_offset(offset, CursorAffinity::Forward);
-            let origin = editor
-                .editor_view_id
-                .get_untracked()
-                .unwrap()
-                .visual_origin();
+        let of = editor.clone();
+        let at = move |offset: usize| {
+            let (above, below) = of.points_of_offset(offset, CursorAffinity::Forward);
+            let origin = of.editor_view_id.get_untracked().unwrap().visual_origin();
             let middle = (above.y + below.y) / 2.0;
             (origin.x + above.x + 2.0, origin.y + middle)
         };
-        let selected = || editor.cursor.with_untracked(|c| c.get_selection());
+        (harness, editor, at)
+    }
+
+    fn selected(editor: &Editor) -> (usize, usize) {
+        editor.cursor.with_untracked(|c| c.get_selection()).unwrap()
+    }
+
+    #[test]
+    fn a_right_click_moves_the_caret_only_outside_of_the_selection() {
+        let (mut harness, editor, at) = pressed_editor("one two three four five");
+        let ((from_x, y), (to_x, _)) = (at(0), at(13));
+        harness.pointer_down(from_x, y);
+        harness.pointer_move(to_x, y);
+        harness.pointer_up(to_x, y);
+        assert_eq!(selected(&editor), (0, 13));
+        harness.secondary_click(at(10).0, y);
+        assert_eq!(selected(&editor), (0, 13), "inside");
+        harness.secondary_click(at(20).0, y);
+        assert_eq!(selected(&editor), (20, 20), "outside");
+    }
+
+    #[test]
+    fn only_the_first_button_selects() {
+        use winit::event::{ElementState, MouseButton};
+        let (mut harness, editor, at) = pressed_editor("one two three four five");
+        let ((from_x, y), (to_x, _)) = (at(4), at(13));
+        harness.click(from_x, y);
+        for (button, caret) in [(MouseButton::Middle, 4), (MouseButton::Right, 13)] {
+            harness.mouse_button(to_x, y, ElementState::Pressed, button);
+            harness.pointer_move(at(20).0, y);
+            harness.mouse_button(at(20).0, y, ElementState::Released, button);
+            assert_eq!(selected(&editor), (caret, caret), "{button:?}");
+        }
+        harness.pointer_down(from_x, y);
+        for state in [ElementState::Pressed, ElementState::Released] {
+            harness.mouse_button(from_x, y, state, MouseButton::Middle);
+        }
+        harness.pointer_move(to_x, y);
+        assert_eq!(selected(&editor), (4, 13), "the first is still down");
+    }
+
+    #[test]
+    fn a_release_outside_of_the_editor_ends_the_selection() {
+        use winit::event::{ElementState, MouseButton};
+        let (mut harness, editor, at) = pressed_editor("one two three four five");
+        let (x, y) = at(4);
+        harness.pointer_down(x, y);
+        for state in [ElementState::Pressed, ElementState::Released] {
+            harness.mouse_button(x, y, state, MouseButton::Middle);
+        }
+        harness.pointer_move(x, 500.0);
+        harness.pointer_up(x, 500.0);
+        let ended = selected(&editor);
+        harness.pointer_move(at(20).0, y);
+        assert_eq!(selected(&editor), ended);
+    }
+
+    #[test]
+    fn a_finger_that_the_system_takes_away_ends_the_selection() {
+        use ui_events::pointer::{PointerEvent, PointerId, PointerInfo, PointerType};
+        let (mut harness, editor, at) = pressed_editor("one two three four five");
+        let (x, y) = at(4);
+        harness.touch_down(x, y);
+        // Every id that the harness's finger can have.
+        for id in 1..4 {
+            harness.dispatch_event(crate::event::Event::Pointer(PointerEvent::Cancel(
+                PointerInfo {
+                    pointer_id: PointerId::new(id),
+                    persistent_device_id: None,
+                    pointer_type: PointerType::Touch,
+                },
+            )));
+        }
+        harness.pointer_move(at(20).0, y);
+        assert_eq!(selected(&editor), (4, 4));
+    }
+
+    #[test]
+    fn a_tap_places_the_caret() {
+        let (mut harness, editor, at) = pressed_editor("one two three four five");
+        harness.tap(at(13).0, at(13).1);
+        assert_eq!(selected(&editor), (13, 13));
+    }
+
+    #[test]
+    fn a_double_click_after_a_click_elsewhere_selects_a_word_and_a_triple_a_line() {
+        let (mut harness, editor, at) = pressed_editor("one two three\nfour\n");
         let (elsewhere, two) = (at(15), at(5));
         for _ in 0..2 {
             harness.click(elsewhere.0, elsewhere.1);
             for expected in [(5, 5), (4, 7), (0, 14)] {
                 harness.pointer_down(two.0, two.1);
-                assert_eq!(selected(), Some(expected));
+                assert_eq!(selected(&editor), expected);
                 harness.pointer_up(two.0, two.1);
             }
         }
