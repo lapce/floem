@@ -1391,9 +1391,9 @@ impl RouteCx<'_, '_> {
             }
         }
 
-        // Pointer up — end drag and release capture, but for another button than the one the
-        // capture was taken with. Which are down is not asked: when the system takes the pointer
-        // over, to move the window, a button has no release.
+        // Pointer up — end drag and release capture, but for another button than the first when
+        // the capture was taken with that. Which are down is not asked: when the system takes the
+        // pointer over, to move the window, a button has no release.
         let pe = match &self.event {
             Event::Pointer(PointerEvent::Up(pe)) => Some(pe.clone()),
             _ => None,
@@ -1589,12 +1589,20 @@ impl RouteCx<'_, '_> {
             return;
         };
 
+        // The menu has the pointer from here on, and may take the release.
+        let release_capture = |state: &mut WindowState| {
+            if let Some(pointer_id) = pbe.pointer.pointer_id {
+                state.release_pointer_capture_unconditional(pointer_id);
+            }
+        };
+
         if button == PointerButton::Secondary
             && let Some((_, menu)) = nearest_menu(hit.owning_id(), listener::PointerUp, |state| {
                 state.context_menu.clone()
             })
         {
             let position = pbe.state.logical_point();
+            release_capture(self.gcx.window_state);
             hit.owning_id()
                 .window()
                 .show_context_menu(menu(), Some(position));
@@ -1615,6 +1623,7 @@ impl RouteCx<'_, '_> {
                 .world_bounds(owner.element_id().0)
                 .unwrap_or_default();
             let bottom_left = Point::new(bounds.x0, bounds.y1);
+            release_capture(self.gcx.window_state);
             owner.window().show_context_menu(menu(), Some(bottom_left));
             self.gcx.window_state.click_state.clear();
         }
@@ -3594,9 +3603,9 @@ mod tests {
     }
 
     #[test]
-    fn a_capture_is_given_up_by_the_button_that_took_it() {
+    fn a_capture_of_the_first_button_outlasts_the_others() {
         use winit::event::{ElementState::*, MouseButton::*};
-        for (first, other) in [(Left, Middle), (Left, Right), (Right, Left)] {
+        for (first, other) in [(Left, Middle), (Left, Right)] {
             let (mut harness, log) = a_taker_above_a_listener();
             harness.mouse_button(20., 20., Pressed, first);
             harness.mouse_button(20., 20., Pressed, other);
@@ -3607,6 +3616,53 @@ mod tests {
             harness.pointer_move(20., 71.);
             assert_eq!(*log.borrow(), ["lost", "move below"], "{first:?}");
         }
+    }
+
+    /// On macOS the menu that a right press opens takes its release.
+    #[test]
+    fn a_first_click_ends_the_capture_of_a_right_press_with_no_release() {
+        use winit::event::{ElementState::*, MouseButton::*};
+        let (mut harness, log) = a_taker_above_a_listener();
+        harness.mouse_button(20., 20., Pressed, Right);
+        harness.mouse_button(20., 70., Pressed, Left);
+        harness.mouse_button(20., 70., Released, Left);
+        harness.pointer_move(20., 71.);
+        assert_eq!(*log.borrow(), ["lost", "move below"]);
+    }
+
+    #[test]
+    fn a_first_press_takes_over_its_views_capture_of_a_right_one() {
+        use winit::event::{ElementState::*, MouseButton::*};
+        let (mut harness, log) = a_taker_above_a_listener();
+        harness.mouse_button(20., 20., Pressed, Right);
+        harness.mouse_button(20., 20., Pressed, Left);
+        harness.mouse_button(20., 20., Pressed, Middle);
+        harness.mouse_button(20., 20., Released, Middle);
+        harness.pointer_move(20., 70.);
+        assert_eq!(*log.borrow(), [""; 0]);
+    }
+
+    #[test]
+    fn a_menu_that_opens_ends_a_capture() {
+        use winit::event::{ElementState::*, MouseButton::*};
+        let root = TestRoot::new();
+        let log = Log::default();
+        let taker = Empty::new()
+            .style(|s| s.size(100., 50.))
+            .context_menu(|| crate::menu::Menu::new().item("Copy", |i| i))
+            .on_event_cont(listener::PointerDown, |cx, press| {
+                cx.request_pointer_capture(press.pointer.pointer_id.unwrap());
+            })
+            .on_event_cont(listener::LostPointerCapture, {
+                let log = log.clone();
+                move |_, _| log.borrow_mut().push("lost".into())
+            });
+        let mut harness = HeadlessHarness::new_with_context_menu(root, taker, 100., 200.);
+        harness.mouse_button(20., 20., Pressed, Left);
+        harness.mouse_button(20., 20., Pressed, Right);
+        harness.mouse_button(20., 20., Released, Right);
+        harness.pointer_move(20., 71.);
+        assert_eq!(*log.borrow(), ["lost"]);
     }
 
     /// As when the window manager takes the pointer over to move the window.

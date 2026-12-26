@@ -126,9 +126,10 @@ pub(crate) struct FocusScopeRecord {
 pub(crate) struct PendingCapture {
     pointer_id: PointerId,
     target: ElementId,
-    /// The button whose press it was asked for in, which gives it up. `None` for a finger, and
-    /// with no button down.
-    button: Option<PointerButton>,
+    /// Whether it was asked for with the first button down. The release of another one does not
+    /// give it up then. Not so for any other button, whose release may never come: on macOS the
+    /// menu that a right press opens takes it.
+    with_first_button: bool,
 }
 
 /// Encapsulates and owns the global state of the application,
@@ -722,16 +723,17 @@ impl WindowState {
         target: impl Into<ElementId>,
     ) -> bool {
         let target = target.into();
-        // A view that has it already keeps it for the press that it took it with.
-        if !self.has_pointer_capture(pointer_id, target) {
-            self.remove_pending_capture(pointer_id);
-            let press = self.last_press.filter(|(id, _)| *id == pointer_id);
-            self.pending_pointer_capture_target.push(PendingCapture {
-                pointer_id,
-                target,
-                button: press.map(|(_, button)| button),
-            });
-        }
+        let had_with_first_button = self
+            .pending_pointer_capture_target
+            .iter()
+            .any(|c| c.pointer_id == pointer_id && c.target == target && c.with_first_button);
+        self.remove_pending_capture(pointer_id);
+        self.pending_pointer_capture_target.push(PendingCapture {
+            pointer_id,
+            target,
+            with_first_button: had_with_first_button
+                || self.last_press == Some((pointer_id, PointerButton::Primary)),
+        });
         true
     }
 
@@ -758,14 +760,16 @@ impl WindowState {
         self.remove_pending_capture(pointer_id);
     }
 
-    /// Whether a view has the capture for the press of another button than this one.
+    /// Whether a view has the capture for the first button and this is another.
     pub(crate) fn is_captured_by_another(
         &self,
         pointer_id: PointerId,
         button: Option<PointerButton>,
     ) -> bool {
         self.pending_pointer_capture_target.iter().any(|capture| {
-            capture.pointer_id == pointer_id && capture.button.is_some() && capture.button != button
+            capture.pointer_id == pointer_id
+                && capture.with_first_button
+                && button != Some(PointerButton::Primary)
         })
     }
 

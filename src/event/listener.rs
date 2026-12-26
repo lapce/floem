@@ -615,7 +615,7 @@ mod inner {
         /// # Default Actions (preventable with `cx.prevent_default()`)
         /// - Ends any active drag (fires `DragSourceEvent::End`).
         /// - Releases pointer capture.
-        /// - Does neither when the capture was taken with another button, which is still down.
+        /// - Does neither for another button when the capture was taken with the first.
         /// - On non-macOS platforms: shows context menu on secondary button release.
         pub PointerUp: PointerButtonEvent,
         |event| {
