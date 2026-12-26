@@ -962,6 +962,19 @@ mod tests {
         };
         assert!(last.0 > 7.0 && last.1 == 0.0, "{last:?}");
 
+        // As wide behind another letter.
+        for (text, place) in [("ni", (last.0 + width, width)), ("", last)] {
+            handle.event(ime(ImeEvent::Preedit {
+                text: text.into(),
+                cursor: None,
+            }));
+            handle.process_update();
+            let [found] = places()[..] else {
+                panic!("one place for {text:?}")
+            };
+            assert!((found.0 - place.0).abs() < 1.0 && (found.1 - place.1).abs() < 1.0);
+        }
+
         id.clear_focus();
         handle.process_update();
         id.request_focus();

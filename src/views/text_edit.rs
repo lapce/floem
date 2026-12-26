@@ -415,7 +415,10 @@ impl TextEdit {
                 .field
                 .lines()
                 .caret(preedit.start, Affinity::Downstream);
-            let below = caret.baseline - caret.top + (self.font.size() * PREEDIT_LINE).ceil();
+            let feet = caret.baseline + (self.font.size() * PREEDIT_LINE).ceil();
+            // A view may be no taller than its text, and a row's height is rounded up.
+            let bottom = caret.bottom.min(self.field.lines().size().height);
+            let below = feet.min(bottom - 1.0) - caret.top;
             self.field.lines().selection_boxes(preedit, shown, |rect| {
                 let y = rect.y0 + below;
                 let line = Rect::new(rect.x0, y, rect.x1, y + 1.0) + at;

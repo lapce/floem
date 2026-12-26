@@ -1468,9 +1468,9 @@ pub(super) mod tests {
 
     #[test]
     fn the_letter_under_a_point_is_a_whole_one_in_its_row() {
-        // A flag, a family, accents and Hebrew with points.
+        // A flag, a family, accents, Hebrew with points, and two that the layout takes apart.
         let text = "one \u{1f1ec}\u{1f1e7} two \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} \
-                    e\u{301}\u{323} \u{5e9}\u{5c1}\u{5b8}\u{5dc} three four";
+                    e\u{301}\u{323} \u{5e9}\u{5c1}\u{5b8}\u{5dc} x\u{903} a\u{e33} three four";
         for center_edge in [TextBoxEdge::LineBox, TextBoxEdge::XHeight] {
             let mut style = sized(14.0, 3.0);
             style.center_edge = center_edge;
