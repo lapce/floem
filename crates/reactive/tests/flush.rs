@@ -750,3 +750,20 @@ fn flush_inside_untrack_in_a_batch_runs_the_queued_effects() {
         assert_eq!(runs.get(), 1, "untrack is not a run");
     });
 }
+
+#[test]
+fn a_flush_in_a_batch_without_flush_does_nothing() {
+    let s = RwSignal::new(0);
+    let runs = counted(s);
+    Effect::batch(|| {
+        Runtime::batch_without_flush(|| {
+            s.set(1);
+            Effect::batch(Effect::flush);
+            assert_eq!(runs.get(), 0, "inside");
+        });
+        Effect::flush();
+        assert_eq!(runs.get(), 1, "in the batch around it");
+    });
+    Runtime::batch_without_flush(|| s.set(2));
+    assert_eq!(runs.get(), 2, "at its end");
+}
