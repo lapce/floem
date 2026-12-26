@@ -16,7 +16,7 @@ use floem_editor_core::{
     word::WordCursor,
 };
 use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate, SignalWith};
-use lapce_xi_rope::{Rope, RopeDelta, Transformer};
+use floem_rope::{Rope, RopeDelta, Transformer};
 use smallvec::{SmallVec, smallvec};
 use ui_events::keyboard::Modifiers;
 
@@ -604,7 +604,7 @@ mod tests {
         selection::{SelRegion, Selection},
     };
     use floem_reactive::{Scope, SignalGet, SignalUpdate, SignalWith};
-    use lapce_xi_rope::{DeltaElement, Rope, RopeDelta};
+    use floem_rope::{DeltaElement, Rope, RopeDelta};
     use peniko::kurbo::{Rect, Size};
     use ui_events::keyboard::Modifiers;
 

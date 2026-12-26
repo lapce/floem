@@ -1,7 +1,7 @@
 use super::{Buffer, RopeText};
 
 mod editing {
-    use lapce_xi_rope::Rope;
+    use floem_rope::Rope;
 
     use super::*;
     use crate::{cursor::CursorAffinity, editor::EditType, selection::Selection};
@@ -25,7 +25,7 @@ mod editing {
 }
 
 mod inserts {
-    use lapce_xi_rope::{
+    use floem_rope::{
         Delta,
         DeltaElement::{Copy, Insert},
         Rope,

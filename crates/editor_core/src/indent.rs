@@ -1,4 +1,4 @@
-use lapce_xi_rope::Rope;
+use floem_rope::Rope;
 
 use crate::{
     buffer::{Buffer, rope_text::RopeText},

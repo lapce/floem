@@ -71,6 +71,11 @@ jobs:
         if: startsWith(matrix.os, 'ubuntu')
         run: cargo test --doc --no-fail-fast
 
+      - name: Test floem_rope with all its features
+        # No member of the workspace turns `find` on.
+        if: startsWith(matrix.os, 'ubuntu')
+        run: cargo test -p floem_rope --all-features
+
 
   fmt:
     name: Rustfmt
@@ -134,3 +139,7 @@ jobs:
 
       - name: Run clippy
         run: cargo clippy --target ${{ matrix.target }} -- --deny warnings
+
+      - name: Run clippy on floem_rope with all its features
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: cargo clippy -p floem_rope --all-features -- --deny warnings

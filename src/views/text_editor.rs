@@ -4,7 +4,7 @@ use floem_editor_core::{buffer::rope_text::RopeTextVal, indent::IndentStyle};
 use floem_reactive::{RwSignal, Scope, SignalUpdate, SignalWith, UpdaterEffect};
 use peniko::Color;
 
-use lapce_xi_rope::Rope;
+use floem_rope::Rope;
 
 use crate::{
     style::{CursorColor, Style},

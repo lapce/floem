@@ -22,6 +22,7 @@
 - Text is laid out by `parley` in place of `cosmic-text`: `FontWeight`, `FontStyle` and `FontWidth` for `Weight`, `Style` and `Stretch`, and `FONT_CONTEXT` for `FONT_SYSTEM` [#1034](https://github.com/lapce/floem/pull/1034) [#1040](https://github.com/lapce/floem/pull/1040) [#1185](https://github.com/lapce/floem/pull/1185).
 - `taffy` is 0.16, `wgpu` 27, and `winit` the upstream one: `AlignItems::CENTER` for `AlignItems::Center` [#679](https://github.com/lapce/floem/pull/679) [#741](https://github.com/lapce/floem/pull/741) [#767](https://github.com/lapce/floem/pull/767) [#833](https://github.com/lapce/floem/pull/833) [#879](https://github.com/lapce/floem/pull/879) [#1120](https://github.com/lapce/floem/pull/1120) [#1138](https://github.com/lapce/floem/pull/1138).
 - `im` is `imbl`, as `floem::imbl`.
+- Editor: `lapce-xi-rope` is the crate `floem_rope`, and `xi_rope` in `floem-editor-core` is `rope` [#1399](https://github.com/lapce/floem/pull/1399). See [`floem-editor-core`](docs/upgrading-to-0.3.md#floem-editor-core).
 - **Many names changed**, so that each thing has one name, and in styles that is its CSS name [#1318](https://github.com/lapce/floem/pull/1318) [#1322](https://github.com/lapce/floem/pull/1322) [#1323](https://github.com/lapce/floem/pull/1323) [#1325](https://github.com/lapce/floem/pull/1325) [#1326](https://github.com/lapce/floem/pull/1326) [#1328](https://github.com/lapce/floem/pull/1328). An old name that a plain call can stand for still works, and its deprecation warning gives the new one. See [the deprecated names](docs/upgrading-to-0.3.md#every-name-that-is-deprecated).
 - `Editor::screen_lines` is a memo and is read only [#1259](https://github.com/lapce/floem/pull/1259). Each region of an editor's selection has a `CursorAffinity` [#899](https://github.com/lapce/floem/pull/899).
 - An angle says its unit: `rotate(x)`, in radians, is `rotate(x.rad())` [#1354](https://github.com/lapce/floem/pull/1354).
@@ -117,6 +118,7 @@
 - Editor: the current line's color stays out of the gutter [#891](https://github.com/lapce/floem/pull/891).
 - Editor: a backtick is closed as a quote is [#723](https://github.com/lapce/floem/pull/723).
 - Editor: `InsertsValueIter` gives two inserts at one place, as an undo has them, the same `old_offset` [#1395](https://github.com/lapce/floem/pull/1395).
+- Editor: a rope tells the right deletions and inserts of a delta that replaces text or inserts twice at one place, in `iter_deletions` and `iter_inserts`, and the right letter's end in `at_or_next_codepoint_boundary` [#1399](https://github.com/lapce/floem/pull/1399).
 - Editor: it fills the room it is given when that grows [#893](https://github.com/lapce/floem/pull/893).
 - Editor: taking a selection away no longer panics [#890](https://github.com/lapce/floem/pull/890).
 - Editor: the commands to the next unmatched bracket go to the bracket, and not behind it [#1397](https://github.com/lapce/floem/pull/1397).

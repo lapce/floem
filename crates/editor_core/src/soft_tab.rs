@@ -1,4 +1,4 @@
-use lapce_xi_rope::Rope;
+use floem_rope::Rope;
 
 /// The direction to snap. Left is used when moving left, Right when moving right.
 /// Nearest is used for mouse selection.
@@ -80,7 +80,7 @@ fn snap_to_soft_tab_logic(
 
 /// Count the number of spaces found after a certain offset.
 fn count_spaces_from(text: &Rope, from_offset: usize) -> usize {
-    let mut cursor = lapce_xi_rope::Cursor::new(text, from_offset);
+    let mut cursor = floem_rope::Cursor::new(text, from_offset);
     let mut space_count = 0usize;
     while let Some(next) = cursor.next_codepoint() {
         if next != ' ' {

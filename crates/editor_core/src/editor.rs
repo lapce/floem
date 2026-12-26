@@ -1,7 +1,7 @@
 use std::{borrow::Cow, collections::HashSet, iter, ops::Range};
 
+use floem_rope::{DeltaElement, Rope, RopeDelta};
 use itertools::Itertools;
-use lapce_xi_rope::{DeltaElement, Rope, RopeDelta};
 
 use crate::{
     buffer::{Buffer, InvalLines, rope_text::RopeText},
@@ -1737,7 +1737,7 @@ enum DuplicateDirection {
 
 #[cfg(test)]
 mod test {
-    use lapce_xi_rope::RopeDelta;
+    use floem_rope::RopeDelta;
 
     use crate::{
         buffer::{Buffer, rope_text::RopeText},

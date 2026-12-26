@@ -69,7 +69,7 @@ use floem_editor_core::{
     word::WordCursor,
 };
 use floem_reactive::Scope;
-use lapce_xi_rope::{Interval, Rope};
+use floem_rope::{Interval, Rope};
 
 use super::{layout::TextLayoutLine, listener::Listener};
 
@@ -1762,7 +1762,7 @@ mod tests {
         cursor::CursorAffinity,
     };
     use floem_reactive::Scope;
-    use lapce_xi_rope::Rope;
+    use floem_rope::Rope;
     use smallvec::smallvec;
 
     use crate::views::editor::{

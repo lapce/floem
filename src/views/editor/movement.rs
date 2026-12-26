@@ -212,7 +212,7 @@ fn correct_crlf(text: &RopeTextVal, offset: usize) -> usize {
         return offset;
     }
 
-    let mut cursor = lapce_xi_rope::Cursor::new(text.text(), offset);
+    let mut cursor = floem_rope::Cursor::new(text.text(), offset);
     if cursor.peek_next_codepoint() == Some('\n') && cursor.prev_codepoint() == Some('\r') {
         return offset - 1;
     }
@@ -811,7 +811,7 @@ mod tests {
         mode::Mode,
     };
     use floem_reactive::{Scope, SignalUpdate, SignalWith};
-    use lapce_xi_rope::Rope;
+    use floem_rope::Rope;
     use peniko::kurbo::{Point, Rect, Size};
 
     use crate::{

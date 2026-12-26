@@ -1,0 +1,29 @@
+[package]
+name = "floem_rope"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license = "Apache-2.0"
+readme = "README.md"
+description = "The rope that Floem's text editor keeps its text in"
+
+[dependencies]
+bytecount = "0.6"
+memchr = "2.0"
+serde = { version = "1.0", optional = true, features = ["derive"] }
+unicode-segmentation = "1.2.1"
+regex = { version = "1.0", optional = true }
+
+[dev-dependencies]
+serde_test = "1.0"
+serde_json = "1.0"
+
+[features]
+default = []
+# Searches a rope for a string or a regular expression.
+find = ["dep:regex"]
+serde = ["dep:serde"]
+
+[package.metadata.docs.rs]
+all-features = true
