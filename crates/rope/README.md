@@ -24,6 +24,7 @@ The code is that of [`lapce-xi-rope` 0.4.0](https://crates.io/crates/lapce-xi-ro
 - The modules `engine`, `compare`, `breaks` and `diff`, the benches and the example are gone.
 - `find` is behind a feature.
 - `Rope::at_or_next_codepoint_boundary`, `Delta::iter_inserts` and `Delta::iter_deletions` give the right answer where they gave a wrong one: from inside a letter, for two inserts at one place, and for a replacement.
+- `UnitConverter`'s methods are `count_affinity` and `measure_affinity`. They were spelled `affinty`.
 - The edition, the format and the lints are those of this repository.
 
 `docs/MetricsAndBoundaries.md` explains the tree's metrics.

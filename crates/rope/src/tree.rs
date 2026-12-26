@@ -225,13 +225,13 @@ pub trait UnitConverter<N: NodeInfo, U> {
     /// when the unit is at the edge of two nodes
     /// For UnitAffinity::Before, it will use the node before
     /// For UnitAffinity::After, it will use the node after
-    fn count_affinty() -> UnitAffinity;
+    fn count_affinity() -> UnitAffinity;
 
     /// Return The UnitAffinity of the converter when doing measure
     /// when the unit is at the edge of two nodes
     /// For UnitAffinity::Before, it will use the node before
     /// For UnitAffinity::After, it will use the node after
-    fn measure_affinty() -> UnitAffinity;
+    fn measure_affinity() -> UnitAffinity;
 }
 
 impl<N: NodeInfo> Node<N> {
@@ -487,7 +487,7 @@ impl<N: NodeInfo> Node<N> {
     where
         U: PartialOrd + Sub<Output = U>,
     {
-        let affinity = C::count_affinty();
+        let affinity = C::count_affinity();
 
         let mut m = if m >= C::node_measured(&self.0.info) {
             if affinity == UnitAffinity::After {
@@ -534,7 +534,7 @@ impl<N: NodeInfo> Node<N> {
     where
         U: Default + Add<Output = U>,
     {
-        let affinity = C::measure_affinty();
+        let affinity = C::measure_affinity();
 
         let mut base = if base >= C::base(&self.0.info) {
             if affinity == UnitAffinity::After {
@@ -582,8 +582,8 @@ impl<N: NodeInfo> Node<N> {
         U1: PartialOrd + Sub<Output = U1>,
         U2: Default + Add<Output = U2>,
     {
-        let affinity = if C1::count_affinty() == UnitAffinity::Before
-            || C2::measure_affinty() == UnitAffinity::Before
+        let affinity = if C1::count_affinity() == UnitAffinity::Before
+            || C2::measure_affinity() == UnitAffinity::Before
         {
             UnitAffinity::Before
         } else {
