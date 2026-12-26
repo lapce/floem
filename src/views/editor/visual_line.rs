@@ -3433,6 +3433,69 @@ mod tests {
         assert_eq!(lines.last_vline(&text), VLine(70));
     }
 
+    /// The text, the width, the font sizes and the phantom text change while some lines are laid
+    /// out, as an editor has them.
+    #[test]
+    fn rows_are_found_as_by_a_walk_whatever_changes() {
+        const LINES: [&str; 5] = ["", "a", "aa bb", "aa bb cc", "a bb\u{5b57} cc dd"];
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut below = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as usize % n
+        };
+        for _ in 0..8 {
+            let mut text = vec![LINES[2]; 1 + below(40)];
+            let (id, every) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(3)));
+            let size = {
+                let every = every.clone();
+                Rc::new(move |line| if line % every.get() == 0 { 20 } else { 12 })
+            };
+            let sizes = SizesByLine(size, Rc::default(), id.clone());
+            let lines = Lines::new(Scope::new(), RefCell::new(Rc::new(sizes)));
+            let mut phantom = HashMap::new();
+            let mut rev = 0;
+            for _ in 0..60 {
+                match below(7) {
+                    0 => {
+                        let from = below(text.len() + 1);
+                        let to = (from + below(4)).min(text.len());
+                        let new = vec![LINES[below(LINES.len())]; below(30)];
+                        text.splice(from..to, new);
+                        rev += 1;
+                    }
+                    1 => lines.set_wrap(match below(4) {
+                        0 => ResolvedWrap::None,
+                        n => ResolvedWrap::Width([2., 40., 1000.][n - 1]),
+                    }),
+                    2 => {
+                        every.set(1 + below(4));
+                        id.set(id.get() + 1);
+                    }
+                    3 => {
+                        phantom.clear();
+                        for _ in 0..below(5) {
+                            let parts = smallvec![mph(PhantomTextKind::Completion, 0, "x\ny\nz")];
+                            phantom.insert(below(text.len() + 1), PhantomTextLine { text: parts });
+                        }
+                        rev += 1;
+                    }
+                    _ => {}
+                }
+                let rope = Rope::from(text.join("\n"));
+                let (text, _) = make_lines_ph(&rope, 2., false, phantom.clone());
+                let count = text.rope_text().num_lines();
+                let from = below(count);
+                for line in from..(from + below(6)).min(count) {
+                    lines.get_init_text_layout(rev, ConfigId::new(0, 0), &text, line, true);
+                }
+                lines.check_cache_rev(rev);
+                assert_rows_as_walked(&lines, &text);
+            }
+        }
+    }
+
     #[test]
     fn a_row_deep_in_a_long_file_is_found_without_asking_each_line() {
         let text = Rope::from("aa bb\n".repeat(10_000));
