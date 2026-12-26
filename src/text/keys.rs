@@ -218,8 +218,11 @@ mod tests {
                 (ALT, ArrowLeft),
                 (META, ArrowLeft),
                 (CONTROL, ArrowUp),
+                (CONTROL, PageUp),
+                (CONTROL, PageDown),
                 (CONTROL | ALT, ArrowRight),
                 (ALT, Backspace),
+                (META, Backspace),
             ] {
                 assert_eq!(named(system, modifiers, key), None, "{system:?} {key:?}");
             }
@@ -234,7 +237,14 @@ mod tests {
         ] {
             assert_eq!(named(Mac, modifiers, key), go(motion), "{key:?}");
         }
-        assert_eq!(named(Mac, CONTROL, ArrowLeft), None);
+        for (modifiers, key) in [
+            (CONTROL, ArrowLeft),
+            (CONTROL, PageUp),
+            (META, PageUp),
+            (META, PageDown),
+        ] {
+            assert_eq!(named(Mac, modifiers, key), None, "{key:?}");
+        }
         for system in [Linux, Windows, Mac] {
             let none = Modifiers::empty();
             for (key, motion) in [
@@ -277,6 +287,10 @@ mod tests {
             // With Shift the key gives a capital.
             let redo = letter(system, held | Modifiers::SHIFT, "Z");
             assert_eq!(redo, Some(KeyCommand::Redo), "{system:?}");
+            for key in ["A", "C", "X", "V", "Y"] {
+                let asked = letter(system, held | Modifiers::SHIFT, key);
+                assert_eq!(asked, None, "{system:?} {key}");
+            }
             assert_eq!(letter(system, held, "n"), None, "{system:?}: the app's");
             assert_eq!(
                 letter(system, held | Modifiers::ALT, "c"),
@@ -298,6 +312,29 @@ mod tests {
         let cyrillic = Key::Character("\u{441}".into());
         let asked = asks(Linux, Modifiers::CONTROL, cyrillic, Code::KeyC);
         assert_eq!(asked, Some(KeyCommand::Copy));
+        for (code, letter) in [
+            (Code::KeyA, 'a'),
+            (Code::KeyB, 'b'),
+            (Code::KeyC, 'c'),
+            (Code::KeyD, 'd'),
+            (Code::KeyE, 'e'),
+            (Code::KeyF, 'f'),
+            (Code::KeyH, 'h'),
+            (Code::KeyK, 'k'),
+            (Code::KeyN, 'n'),
+            (Code::KeyP, 'p'),
+            (Code::KeyV, 'v'),
+            (Code::KeyX, 'x'),
+            (Code::KeyY, 'y'),
+            (Code::KeyZ, 'z'),
+        ] {
+            let event = KeyboardEvent {
+                key: Key::Character("\u{441}".into()),
+                code,
+                ..Default::default()
+            };
+            assert_eq!(letter_of(&event), Some(letter));
+        }
         // On a Dvorak keyboard the letter counts and not the place.
         let dvorak = asks(
             Linux,
@@ -342,6 +379,16 @@ mod tests {
             if key != "a" {
                 assert_eq!(letter(Linux, Modifiers::CONTROL, key), None, "{key}");
             }
+            let selecting = match asked {
+                Some(KeyCommand::Go { motion, .. }) => Some(KeyCommand::Go {
+                    motion,
+                    select: true,
+                }),
+                _ => None,
+            };
+            let held = Modifiers::CONTROL | Modifiers::SHIFT;
+            let capital = key.to_uppercase();
+            assert_eq!(letter(Mac, held, &capital), selecting, "{capital}");
         }
     }
 
@@ -377,6 +424,11 @@ mod tests {
         assert_eq!(cut, Some(KeyCommand::Cut));
         let paste = named(Linux, Modifiers::SHIFT, Insert);
         assert_eq!(paste, Some(KeyCommand::Paste));
+        assert_eq!(named(Mac, Modifiers::SHIFT, Insert), None);
+        for system in [Linux, Windows] {
+            let copy = named(system, Modifiers::CONTROL, Insert);
+            assert_eq!(copy, Some(KeyCommand::Copy));
+        }
         assert_eq!(named(Mac, Modifiers::SHIFT, Delete), delete(Motion::Right));
     }
 
@@ -395,6 +447,19 @@ mod tests {
                 };
                 assert_eq!(command(system, &event, None), None, "{system:?} {key:?}");
             }
+        }
+        for (modifiers, key) in [
+            (Modifiers::META, Key::Named(NamedKey::ArrowUp)),
+            (Modifiers::META, Key::Named(NamedKey::ArrowDown)),
+            (Modifiers::CONTROL, Key::Character("p".into())),
+            (Modifiers::CONTROL, Key::Character("n".into())),
+        ] {
+            let event = KeyboardEvent {
+                key,
+                modifiers,
+                ..Default::default()
+            };
+            assert_eq!(command(Mac, &event, None), None, "{:?}", event.key);
         }
     }
 }
