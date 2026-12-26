@@ -449,6 +449,10 @@ impl<'a> GlobalEventCx<'a> {
                         rcx.gcx.window_state.last_pointer = at;
                         rcx.gcx.window_state.pointer_is_inside = true;
                     }
+                    if let Event::Pointer(PointerEvent::Down(press)) = &event {
+                        rcx.gcx.window_state.last_press =
+                            press.pointer.pointer_id.zip(press.button);
+                    }
 
                     if let Some(capture_target) = capture_target {
                         rcx.dispatch(RouteKind::Directed {
@@ -1387,17 +1391,28 @@ impl RouteCx<'_, '_> {
             }
         }
 
-        // Pointer up — end drag and release capture. Another button that goes up while the first
-        // is still down ends neither.
+        // Pointer up — end drag and release capture, but for another button than the one the
+        // capture was taken with. Which are down is not asked: when the system takes the pointer
+        // over, to move the window, a button has no release.
         let pe = match &self.event {
-            Event::Pointer(PointerEvent::Up(pe))
-                if !pe.state.buttons.contains(PointerButton::Primary) =>
-            {
-                Some(pe.clone())
-            }
+            Event::Pointer(PointerEvent::Up(pe)) => Some(pe.clone()),
             _ => None,
         };
-        if let Some(pe) = pe {
+        if let Some(pe) = &pe {
+            let released = pe.pointer.pointer_id.zip(pe.button);
+            self.gcx
+                .window_state
+                .last_press
+                .take_if(|press| Some(*press) == released);
+        }
+        let captured_by_another = pe.as_ref().is_some_and(|pe| {
+            pe.pointer
+                .pointer_id
+                .is_some_and(|id| self.gcx.window_state.is_captured_by_another(id, pe.button))
+        });
+        if let Some(pe) = pe
+            && !captured_by_another
+        {
             let now = self.gcx.window_state.root_view_id.now();
             let drag_events = self.gcx.window_state.drag_tracker.on_pointer_up(&pe, now);
             let mut taken_by = None;
@@ -3552,6 +3567,58 @@ mod tests {
         }
         harness.tap(20., 20.);
         assert_eq!(*log.borrow(), ["click"], "a finger");
+    }
+
+    /// A view that takes the capture at any press, above one that logs what it hears.
+    fn a_taker_above_a_listener() -> (HeadlessHarness, Log) {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let taker = Empty::new()
+            .style(|s| s.size(100., 50.))
+            .on_event_stop(listener::PointerDown, |cx, press| {
+                cx.request_pointer_capture(press.pointer.pointer_id.unwrap());
+            })
+            .on_event_stop(listener::LostPointerCapture, {
+                let log = log.clone();
+                move |_, _| log.borrow_mut().push("lost".into())
+            });
+        let below =
+            Empty::new()
+                .style(|s| s.size(100., 50.))
+                .on_event_stop(listener::PointerMove, {
+                    let log = log.clone();
+                    move |_, _| log.borrow_mut().push("move below".into())
+                });
+        let view = Stack::vertical().children((taker, below));
+        (HeadlessHarness::new_with_size(root, view, 100., 200.), log)
+    }
+
+    #[test]
+    fn a_capture_is_given_up_by_the_button_that_took_it() {
+        use winit::event::{ElementState::*, MouseButton::*};
+        for (first, other) in [(Left, Middle), (Left, Right), (Right, Left)] {
+            let (mut harness, log) = a_taker_above_a_listener();
+            harness.mouse_button(20., 20., Pressed, first);
+            harness.mouse_button(20., 20., Pressed, other);
+            harness.mouse_button(20., 20., Released, other);
+            harness.pointer_move(20., 70.);
+            assert_eq!(*log.borrow(), [""; 0], "{other:?} with {first:?} down");
+            harness.mouse_button(20., 70., Released, first);
+            harness.pointer_move(20., 71.);
+            assert_eq!(*log.borrow(), ["lost", "move below"], "{first:?}");
+        }
+    }
+
+    /// As when the window manager takes the pointer over to move the window.
+    #[test]
+    fn a_press_with_no_release_holds_no_later_capture() {
+        use winit::event::{ElementState::*, MouseButton::*};
+        let (mut harness, log) = a_taker_above_a_listener();
+        harness.mouse_button(20., 150., Pressed, Left);
+        harness.mouse_button(20., 20., Pressed, Right);
+        harness.mouse_button(20., 20., Released, Right);
+        harness.pointer_move(20., 70.);
+        assert_eq!(*log.borrow(), ["lost", "move below"]);
     }
 
     #[test]

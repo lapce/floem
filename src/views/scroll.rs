@@ -284,7 +284,7 @@ impl ScrollHandle {
         match &cx.event {
             Event::Pointer(PointerEvent::Down(e)) => {
                 if let Some(pointer_id) = e.pointer.pointer_id
-                    && e.state.buttons.contains(PointerButton::Primary)
+                    && e.button == Some(PointerButton::Primary)
                 {
                     cx.window_state
                         .set_pointer_capture(pointer_id, self.element_id);
@@ -485,7 +485,7 @@ impl ScrollTrack {
     fn event(&mut self, cx: &mut EventCx, parent_id: ViewId, end: Vec2) -> ScrollEventResult {
         match &cx.event {
             Event::Pointer(PointerEvent::Down(e)) => {
-                if e.state.buttons.contains(PointerButton::Primary) {
+                if e.button == Some(PointerButton::Primary) {
                     cx.window_state
                         .set_pointer_capture(PointerId::PRIMARY, self.handle_element_id);
                 }
@@ -2866,6 +2866,20 @@ mod tests {
         assert_eq!(view.offsets(Duration::from_secs(1)), []);
         view.harness.pointer_move(95.0, handle.center().y + 1.0);
         assert!((view.offset() - at - 100.0).abs() < 1e-6);
+    }
+
+    /// As after a press that moved the window, whose release the system keeps.
+    #[test]
+    fn a_right_press_takes_no_handle_after_a_first_press_with_no_release() {
+        use winit::event::{ElementState::Pressed, MouseButton};
+        let mut view = Wheeled::new();
+        let handle = view.bars.rect(view.bars.v_handle).center();
+        view.harness
+            .mouse_button(20.0, 50.0, Pressed, MouseButton::Left);
+        view.harness
+            .mouse_button(handle.x, handle.y, Pressed, MouseButton::Right);
+        view.harness.pointer_move(handle.x, handle.y + 10.0);
+        assert_eq!(view.offset(), 0.0);
     }
 
     #[test]

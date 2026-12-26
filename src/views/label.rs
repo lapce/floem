@@ -469,11 +469,12 @@ impl View for Label {
                 cx.window_state.request_paint(self.id);
                 return EventPropagation::Continue;
             }
-            Event::Pointer(PointerEvent::Down(PointerButtonEvent { state, pointer, .. }))
-                if self.label_props.text_selectable()
-                    && state
-                        .buttons
-                        .contains(ui_events::pointer::PointerButton::Primary) =>
+            Event::Pointer(PointerEvent::Down(PointerButtonEvent {
+                state,
+                pointer,
+                button,
+            })) if self.label_props.text_selectable()
+                && *button == Some(ui_events::pointer::PointerButton::Primary) =>
             {
                 self.selection_state = self
                     .get_hit_point(state.logical_point())
@@ -747,6 +748,14 @@ mod tests {
             harness.pointer_move(90.0, 5.0);
             assert_eq!(selected(&mut harness), before, "disabled: {off}");
         }
+
+        // As after a press that moved the window, whose release the system keeps.
+        use winit::event::{ElementState::Pressed, MouseButton};
+        harness.mouse_button(290.0, 90.0, Pressed, MouseButton::Left);
+        harness.mouse_button(5.0, 5.0, Pressed, MouseButton::Right);
+        harness.pointer_move(40.0, 5.0);
+        harness.pointer_move(60.0, 5.0);
+        assert_eq!(selected(&mut harness), [""; 0], "with the right button");
     }
 
     #[test]
