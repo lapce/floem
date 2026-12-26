@@ -816,10 +816,13 @@ mod tests {
 
     use crate::{
         headless::TestRoot,
+        platform::Instant,
+        style::Style,
         text::Affinity,
         views::editor::{
+            WrapProp,
             movement::{correct_crlf, end_of_line, move_down, move_up, start_of_line},
-            text::{Preedit, SimpleStyling},
+            text::{Preedit, SimpleStyling, WrapMethod},
             text_document::TextDocument,
             visual_line::RVLine,
         },
@@ -960,7 +963,29 @@ mod tests {
         ),
     ];
 
-    /// An editor `width` wide on `line` and a line below it.
+    /// Lines with a word that is longer than a row at some widths, each with its phantom text and
+    /// where that is.
+    fn long_words() -> Vec<(String, Option<(usize, &'static str)>)> {
+        vec![
+            ("x".repeat(60), None),
+            ("ilWm".repeat(15), None),
+            (format!("a {} b", "x".repeat(60)), None),
+            (format!("    {}  ", "x".repeat(60)), None),
+            (format!("{}\t{}", "x".repeat(7), "y".repeat(50)), None),
+            ("\u{6f22}\u{5b57}".repeat(20), None),
+            ("\u{1f600}".repeat(20), None),
+            (
+                "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}".repeat(8),
+                None,
+            ),
+            ("e\u{301}".repeat(40), None),
+            ("x".repeat(60), Some((30, "value: "))),
+            ("x".repeat(60), Some((30, "valuevaluevaluevaluevalue"))),
+            ("x".repeat(60), Some((60, " after"))),
+        ]
+    }
+
+    /// An editor of `line` and a line below it, wrapped at `width`.
     fn make_wrapped(line: &str, phantom: Option<(usize, &str)>, width: f64) -> Editor {
         let ed = make_ed(&format!("{line}\nnext"));
         if let Some((offset, text)) = phantom {
@@ -970,7 +995,14 @@ mod tests {
                 offset,
             }));
         }
-        ed.viewport.set(Rect::new(0.0, 0.0, width, 1000.0));
+        if width < f64::MAX {
+            let width = width as f32;
+            let style = Style::new().set(WrapProp, WrapMethod::WrapWidth { width });
+            ed.es.update(|es| {
+                es.read_explicit(&style, &Instant::now(), &mut false);
+            });
+        }
+        ed.viewport.set(Rect::new(0.0, 0.0, 500.0, 1000.0));
         ed.text_layout(0);
         ed.text_layout(1);
         ed
@@ -1026,6 +1058,23 @@ mod tests {
                 "{line:?}: the indent is a row of its own at {alone} widths"
             );
         }
+        for (line, phantom) in long_words() {
+            let mut broken = 0;
+            let letter = measure("x", None).1;
+            for n in 2..30 {
+                let width = letter * (1.3 * f64::from(n) + 0.5);
+                let ed = make_wrapped(&line, phantom, width);
+                let rows = drawn_rows(&ed, 0);
+                let text = ed.text_layout(0).text.text().to_string();
+                broken += rows
+                    .iter()
+                    .filter(|row| !text[..row.end].ends_with([' ', '\t']) && row.end < text.len())
+                    .count();
+                let what = format!("{text:?} at {width}, rows {rows:?}");
+                check(&ed, &what, 4.0 * letter, rows.len());
+            }
+            assert!(broken > 10, "{line:?}: {broken} rows end inside a word");
+        }
     }
 
     #[test]
@@ -1045,7 +1094,12 @@ mod tests {
                 .with_untracked(|lines| lines.info(RVLine::new(1, 0)))
                 .expect("the next line is on screen");
             assert_eq!(next.vline_y, rows as f64 * line_height, "{what}: next line");
-            assert_eq!(ed.last_vline().get(), rows, "{what}: last row");
+            let next_rows = ed.text_layout(1).line_count();
+            assert_eq!(
+                ed.last_vline().get() + 1,
+                rows + next_rows,
+                "{what}: all rows"
+            );
         });
     }
 

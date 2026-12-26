@@ -417,9 +417,8 @@ pub struct TextLayout {
     tab_info: Option<TabInfo>,
     text_box_edge: TextBoxEdge,
     text_center_edge: TextBoxEdge,
-    /// The default styles of the last `set_text`, and its root span's ascent, which give the root
-    /// font.
-    root_attrs: Option<AttrsList>,
+    /// The styles of the last `set_text`, and its root span's ascent.
+    attrs_list: Option<AttrsList>,
     root_ascent: f32,
     /// The root font's cap height and x-height, with CSS's fallbacks, found on first use.
     root_heights: OnceLock<(f32, f32)>,
@@ -641,7 +640,7 @@ impl TextLayout {
             tab_info: None,
             text_box_edge: TextBoxEdge::LineBox,
             text_center_edge: TextBoxEdge::LineBox,
-            root_attrs: None,
+            attrs_list: None,
             root_ascent: 0.0,
             root_heights: OnceLock::new(),
         }
@@ -661,6 +660,16 @@ impl TextLayout {
     pub fn set_text(&mut self, text: &str, attrs_list: AttrsList, align: Option<Alignment>) {
         self.text = text.to_string();
         self.alignment = align;
+        self.attrs_list = Some(attrs_list);
+        self.shape();
+    }
+
+    /// Shapes the text that is set and breaks it into lines, with the settings as they are.
+    fn shape(&mut self) {
+        let Some(attrs_list) = &self.attrs_list else {
+            return;
+        };
+        let text = self.text.as_str();
         self.tab_info = self
             .tab_width
             .and_then(|w| expand_tabs(text, w.get() as usize));
@@ -700,22 +709,29 @@ impl TextLayout {
                 .root_span_metrics()
                 .map_or(0.0, |metrics| metrics.ascent);
         }
-        let mut attrs_list = attrs_list;
-        attrs_list.clear_spans();
-        self.root_attrs = Some(attrs_list);
         self.root_heights = OnceLock::new();
 
         self.reflow(self.width_opt);
     }
 
-    /// Sets the primary wrap mode used when reflowing the layout.
+    /// Sets the primary wrap mode.
+    ///
+    /// Text that is set already is shaped again, so set it before the text where you can.
     pub fn set_text_wrap_mode(&mut self, text_wrap_mode: TextWrapMode) {
-        self.text_wrap_mode = text_wrap_mode;
+        if self.text_wrap_mode != text_wrap_mode {
+            self.text_wrap_mode = text_wrap_mode;
+            self.shape();
+        }
     }
 
     /// Sets the emergency wrap behavior used when wrapping is enabled.
+    ///
+    /// Text that is set already is shaped again, so set it before the text where you can.
     pub fn set_overflow_wrap(&mut self, overflow_wrap: OverflowWrap) {
-        self.overflow_wrap = overflow_wrap;
+        if self.overflow_wrap != overflow_wrap {
+            self.overflow_wrap = overflow_wrap;
+            self.shape();
+        }
     }
 
     /// Sets the visual width of tab characters in spaces.
@@ -723,8 +739,14 @@ impl TextLayout {
     /// When set, Floem expands tabs before shaping and keeps a mapping between
     /// original and display byte indices so hit-testing still refers back to
     /// the source text.
+    ///
+    /// Text that is set already is shaped again, so set it before the text where you can.
     pub fn set_tab_width(&mut self, tab_width: usize) {
-        self.tab_width = NonZeroU8::new(tab_width as u8);
+        let tab_width = NonZeroU8::new(tab_width as u8);
+        if self.tab_width != tab_width {
+            self.tab_width = tab_width;
+            self.shape();
+        }
     }
 
     /// Sets the layout bounds used for reflow.
@@ -864,7 +886,7 @@ impl TextLayout {
 
     /// The root font's cap height and x-height.
     fn root_cap_and_x_height(&self) -> (f32, f32) {
-        *self.root_heights.get_or_init(|| match &self.root_attrs {
+        *self.root_heights.get_or_init(|| match &self.attrs_list {
             Some(attrs) => root_cap_and_x_height(
                 &mut FONT_CONTEXT.lock_for_layout(),
                 &attrs.defaults(),
@@ -2751,6 +2773,51 @@ mod tests {
                 (stem - outline).abs() < 0.05,
                 "{what}: a stem {stem} wide of an outline {outline} wide"
             );
+        }
+    }
+
+    #[test]
+    fn a_setting_takes_effect_on_text_that_is_set_already() {
+        type Set = fn(&mut TextLayout);
+        let settings: [(&str, Set); 3] = [
+            ("overflow wrap", |layout| {
+                layout.set_overflow_wrap(parley::style::OverflowWrap::BreakWord)
+            }),
+            ("wrap mode", |layout| {
+                layout.set_text_wrap_mode(TextWrapMode::NoWrap)
+            }),
+            ("tab width", |layout| layout.set_tab_width(8)),
+        ];
+        let text = format!("some\twords {}", "x".repeat(60));
+        let attrs = || {
+            let mut attrs = AttrsList::new(Attrs::new().font_size(12.0));
+            attrs.add_span(2..30, Attrs::new().font_size(20.0));
+            attrs
+        };
+        let shown = |layout: &TextLayout| {
+            let rows: Vec<_> = (0..layout.visual_line_count())
+                .map(|row| layout.visual_line_text_range(row))
+                .collect();
+            let after_the_tab = layout.cursor_point(5, Affinity::Upstream);
+            (rows, layout.size(), after_the_tab)
+        };
+        for (what, set) in settings {
+            let mut without = TextLayout::new_with_text(&text, attrs(), None);
+            without.set_size(100.0, f32::MAX);
+
+            let mut before = TextLayout::new();
+            set(&mut before);
+            before.set_text(&text, attrs(), None);
+            before.set_size(100.0, f32::MAX);
+            assert_ne!(shown(&before), shown(&without), "{what} does something");
+
+            let mut between = TextLayout::new_with_text(&text, attrs(), None);
+            set(&mut between);
+            between.set_size(100.0, f32::MAX);
+            assert_eq!(shown(&between), shown(&before), "{what}, then the size");
+
+            set(&mut without);
+            assert_eq!(shown(&without), shown(&before), "{what}, last");
         }
     }
 }

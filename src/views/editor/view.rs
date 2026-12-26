@@ -1747,6 +1747,78 @@ mod tests {
     }
 
     #[test]
+    fn a_selection_over_the_rows_of_a_long_word_paints_the_letters_it_holds() {
+        const SELECTED: Color = Color::from_rgb8(1, 2, 3);
+        let root = TestRoot::new();
+        let view = TextEditor::new("x".repeat(200))
+            .editor_style(|s| s.selection_color(SELECTED))
+            .style(|s| s.size_full());
+        let ed = view.editor().clone();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
+        let row = ed
+            .text_layout(0)
+            .text
+            .visual_line_text_range(0)
+            .unwrap()
+            .end;
+        assert!((10..100).contains(&row), "{row} letters in a row");
+        let letter = ed.line_point_of_offset(1, CursorAffinity::Backward).x;
+        let line_height = f64::from(ed.line_height(0));
+        // Where the text starts beside the gutter, from the first selection, of all of a row.
+        let mut left = None;
+        for (start, end) in [
+            (0, row),
+            (3, row - 2),
+            (3, row),
+            (row, row + 4),
+            (row - 1, row + 1),
+            (0, 2 * row),
+            (row, 2 * row),
+            (3, 2 * row + 4),
+        ] {
+            for affinity in [CursorAffinity::Backward, CursorAffinity::Forward] {
+                ed.cursor
+                    .update(|cursor| cursor.set_insert(Selection::region(start, end, affinity)));
+                harness.settle().unwrap();
+                let painted: Vec<_> = harness
+                    .paint_record()
+                    .entries()
+                    .iter()
+                    .filter_map(|entry| match entry {
+                        PaintEntry::Fill { path, brush, .. } if *brush == SELECTED.into() => {
+                            Some(path.bounding_box())
+                        }
+                        _ => None,
+                    })
+                    .filter(|rect| rect.width() > 0.0)
+                    .map(|rect| {
+                        let left = *left.get_or_insert(rect.x0);
+                        let first = ((rect.x0 - left) / letter).round() as usize;
+                        let last = ((rect.x1 - left) / letter).round() as usize;
+                        ((rect.y0 / line_height).round() as usize, first, last)
+                    })
+                    .collect();
+                let expected: Vec<_> = (0..3)
+                    .map(|n| {
+                        let first = start.max(n * row);
+                        let last = end.min((n + 1) * row);
+                        (
+                            n,
+                            first.saturating_sub(n * row),
+                            last.saturating_sub(n * row),
+                        )
+                    })
+                    .filter(|(_, first, last)| first < last)
+                    .collect();
+                assert_eq!(
+                    painted, expected,
+                    "{start}..{end} {affinity:?}, {row} in a row"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_blockwise_selection_paints_to_the_end_of_the_character_at_its_last_column() {
         const SELECTED: Color = Color::from_rgb8(1, 2, 3);
         let words = "some words ".repeat(12);

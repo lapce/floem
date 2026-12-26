@@ -1214,6 +1214,18 @@ impl Editor {
             affinity = CursorAffinity::Forward;
         }
 
+        // Where one row ends and the next starts is one offset, or, with phantom text over the
+        // seam, one for all of that text. Its side has to be that of the row under the point.
+        let offset = self.offset_of_line_col(line, col);
+        let on_the_row = |affinity| self.rvline_of_offset(offset, affinity) == rvline;
+        let other = match affinity {
+            CursorAffinity::Backward => CursorAffinity::Forward,
+            CursorAffinity::Forward => CursorAffinity::Backward,
+        };
+        if !on_the_row(affinity) && on_the_row(other) {
+            affinity = other;
+        }
+
         ((line, col), is_inside, affinity)
     }
 
@@ -1469,23 +1481,20 @@ impl TextLayoutProvider for Editor {
         let mut text_layout = TextLayout::new();
         // TODO: we could move tab width setting to be done by the document
         text_layout.set_tab_width(style.tab_width(edid, line));
-        text_layout.set_text(&line_content, attrs_list, None);
-
-        match self.es.with_untracked(|s| s.wrap_method()) {
-            WrapMethod::None => {}
-            WrapMethod::EditorWidth => {
-                let width = self.viewport.get_untracked().width();
-                text_layout.set_text_wrap_mode(TextWrapMode::Wrap);
-                text_layout.set_overflow_wrap(OverflowWrap::BreakWord);
-                text_layout.set_size(width as f32, f32::MAX);
-            }
-            WrapMethod::WrapWidth { width } => {
-                text_layout.set_text_wrap_mode(TextWrapMode::Wrap);
-                text_layout.set_overflow_wrap(OverflowWrap::BreakWord);
-                text_layout.set_size(width, f32::MAX);
-            }
+        let wrap_width = match self.es.with_untracked(|s| s.wrap_method()) {
+            WrapMethod::None => None,
+            WrapMethod::EditorWidth => Some(editor_wrap_width(self.viewport.get_untracked())),
+            WrapMethod::WrapWidth { width } => Some(width),
             // TODO:
-            WrapMethod::WrapColumn { .. } => {}
+            WrapMethod::WrapColumn { .. } => None,
+        };
+        if wrap_width.is_some() {
+            text_layout.set_text_wrap_mode(TextWrapMode::Wrap);
+            text_layout.set_overflow_wrap(OverflowWrap::BreakWord);
+        }
+        text_layout.set_text(&line_content, attrs_list, None);
+        if let Some(width) = wrap_width {
+            text_layout.set_size(width, f32::MAX);
         }
 
         let whitespaces = Self::new_whitespace_layout(
@@ -1567,6 +1576,11 @@ impl LineFontSizeProvider for EditorFontSizes {
 /// Minimum width that we'll allow the view to be wrapped at.
 const MIN_WRAPPED_WIDTH: f32 = 100.0;
 
+/// The width that [`WrapMethod::EditorWidth`] wraps at.
+fn editor_wrap_width(viewport: Rect) -> f32 {
+    (viewport.width() as f32).max(MIN_WRAPPED_WIDTH)
+}
+
 /// Create various reactive effects to update the screen lines whenever relevant parts of the view,
 /// doc, text layouts, viewport, etc. change.
 /// This tries to be smart to a degree.
@@ -1626,9 +1640,7 @@ fn create_view_effects(cx: Scope, ed: &Editor, site: CallSite) {
 
         let wrap = match ed.es.with(|s| s.wrap_method()) {
             WrapMethod::None => ResolvedWrap::None,
-            WrapMethod::EditorWidth => {
-                ResolvedWrap::Width((viewport.width() as f32).max(MIN_WRAPPED_WIDTH))
-            }
+            WrapMethod::EditorWidth => ResolvedWrap::Width(editor_wrap_width(viewport)),
             WrapMethod::WrapColumn { .. } => todo!(),
             WrapMethod::WrapWidth { width } => ResolvedWrap::Width(width),
         };
@@ -1908,6 +1920,33 @@ mod tests {
         check(&ed, "new document");
         ed.viewport.set(Rect::new(0.0, 600.0, 180.0, 800.0));
         check(&ed, "scrolled in the new document");
+    }
+
+    #[test]
+    fn wrapped_lines_are_no_wider_than_the_width_they_wrap_at() {
+        let _root = TestRoot::new();
+        let word = "x".repeat(400);
+        // The spaces that a row ends with stand beyond its width.
+        for line in [word.clone(), format!("a {word}"), "word ".repeat(80)] {
+            for wrap in [
+                WrapMethod::EditorWidth,
+                WrapMethod::WrapWidth { width: 300.0 },
+            ] {
+                let cx = Scope::new();
+                let ed = Editor::new(
+                    cx,
+                    Rc::new(TextDocument::new(cx, line.clone())),
+                    Rc::new(SimpleStyling::new()),
+                    false,
+                );
+                set_wrap(&ed, wrap);
+                ed.viewport.set(Rect::new(0.0, 0.0, 300.0, 200.0));
+                let layout = ed.text_layout(0);
+                assert!(layout.line_count() > 3, "{wrap}: {}", layout.line_count());
+                let width = ed.max_line_width();
+                assert!((200.0..=300.0).contains(&width), "{wrap}: {width}");
+            }
+        }
     }
 
     #[test]
