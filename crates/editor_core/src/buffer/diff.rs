@@ -967,6 +967,11 @@ mod tests {
             let with_last = lasts.map(|at| least(&edits[..at], most - 1).max(of_one(&edits[at..])));
             with_last.min().unwrap()
         }
+        // The new text counts as the old one does.
+        let edits = vec![(0..1, 0..90), (2..3, 91..92), (9..10, 98..99)];
+        let joined = join_edits(edits, 2);
+        assert_eq!([(0..1, 0..90), (2..10, 91..99)], *joined);
+
         let mut random = Random(192837465);
         for _ in 0..2000 {
             let (mut old, mut new) = (0, 0);
