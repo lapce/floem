@@ -1310,7 +1310,7 @@ pub enum Event {
     /// - [`PointerEvent::Leave`]: Clears all hover state, firing synthetic `PointerLeave` events
     ///   for all currently-hovered elements.
     /// - [`PointerEvent::Cancel`]: Aborts any active drag (`DragSourceEvent::Cancel` fires).
-    ///   Releases pointer capture unconditionally.
+    ///   Releases pointer capture unconditionally. Clears all hover state, as a leave does.
     /// - [`PointerEvent::Enter`], [`PointerEvent::Gesture`]: No preventable default action.
     ///
     /// # Example

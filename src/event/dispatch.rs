@@ -563,7 +563,7 @@ impl<'a> GlobalEventCx<'a> {
                 }
             }
 
-            if let Event::Pointer(PointerEvent::Leave(_)) = &event {
+            if let Event::Pointer(PointerEvent::Leave(_) | PointerEvent::Cancel(_)) = &event {
                 rcx.gcx.window_state.pointer_is_inside = false;
                 rcx.update_hover_from_path(&[]);
             }
@@ -3528,6 +3528,51 @@ mod tests {
             harness.pointer_up(20., 20.);
             assert_eq!(clicks.get(), 0, "moved out: {moves_out}");
         }
+    }
+
+    /// Finger 1, the one that the harness touches with.
+    fn the_finger_leaves(harness: &mut HeadlessHarness) {
+        harness.send(winit::event::WindowEvent::PointerLeft {
+            device_id: None,
+            primary: true,
+            position: Some((20., 20.).into()),
+            kind: winit::event::PointerKind::Touch(winit::event::FingerId::from_raw(1)),
+        });
+    }
+
+    #[test]
+    fn a_touch_that_the_system_ends_is_over() {
+        let (mut harness, id, clicks) = red_while_active();
+        harness.touch_down(20., 20.);
+        assert!(is_red(&mut harness, id), "pressed");
+        the_finger_leaves(&mut harness);
+        assert!(!is_red(&mut harness, id), "ended");
+        assert_eq!(clicks.get(), 0);
+        harness.tap(20., 20.);
+        the_finger_leaves(&mut harness);
+        assert!(!is_red(&mut harness, id), "after a tap");
+        assert_eq!(clicks.get(), 1, "a tap");
+    }
+
+    #[test]
+    fn a_cancelled_pointer_is_over_nothing() {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let note = |what: &'static str| {
+            let log = log.clone();
+            move || log.borrow_mut().push(what.to_string())
+        };
+        let (enters, leaves, cancels) = (note("enters"), note("leaves"), note("cancelled"));
+        let view = Empty::new()
+            .style(|s| s.size(100, 50))
+            .on_event_stop(listener::PointerEnter, move |_, _| enters())
+            .on_event_stop(listener::PointerLeave, move |_, _| leaves())
+            .on_event_stop(listener::PointerCancel, move |_, _| cancels());
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 100.);
+        harness.touch_down(20., 20.);
+        harness.touch_move(30., 20.);
+        the_finger_leaves(&mut harness);
+        assert_eq!(*log.borrow(), ["enters", "cancelled", "leaves"]);
     }
 
     #[test]
