@@ -767,3 +767,23 @@ fn a_flush_in_a_batch_without_flush_does_nothing() {
     Runtime::batch_without_flush(|| s.set(2));
     assert_eq!(runs.get(), 2, "at its end");
 }
+
+#[test]
+fn after_a_panic_in_a_batch_without_flush_a_flush_runs_what_was_queued() {
+    let s = RwSignal::new(0);
+    let runs = counted(s);
+    Effect::batch(|| {
+        let caught = catch_unwind(AssertUnwindSafe(|| {
+            Runtime::batch_without_flush(|| {
+                s.set(1);
+                panic!("in the layout");
+            })
+        }));
+        assert!(caught.is_err());
+        assert_eq!(runs.get(), 0, "a panic runs nothing");
+        Effect::flush();
+        assert_eq!(runs.get(), 1);
+    });
+    s.set(2);
+    assert_eq!(runs.get(), 2, "a write outside of any batch runs at once");
+}
