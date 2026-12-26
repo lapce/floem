@@ -1219,6 +1219,23 @@ mod tests {
     }
 
     #[test]
+    fn a_caret_that_moves_within_what_is_shown_scrolls_nothing() {
+        let mut a = area(&lines(60), |area| area.style(|s| s.max_height(150.0)));
+        a.focus();
+        a.harness.scroll_down(50.0, 50.0, 300.0);
+        let at = a.view().origin() + (100.0, 0.5 * a.row() + 5.0);
+        a.harness.click(at.x, at.y);
+        let place = a.scrolled();
+        let shown = (a.view().height() / a.row()) as usize - 2;
+        for key in [NamedKey::ArrowDown, NamedKey::ArrowUp] {
+            for _ in 0..shown {
+                a.key(key);
+                assert_eq!(a.scrolled(), place, "{key:?}");
+            }
+        }
+    }
+
+    #[test]
     fn a_copy_scrolls_nothing() {
         let mut a = area(&lines(60), |area| area.style(|s| s.max_height(150.0)));
         a.focus().go_to_end();
