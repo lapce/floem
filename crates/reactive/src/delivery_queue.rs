@@ -301,15 +301,19 @@ mod tests {
     }
 
     #[test]
-    fn a_sender_leaves_its_threads_list_once_its_value_has_come() {
+    fn a_sender_leaves_its_threads_list_once_its_value_has_come_or_it_is_dropped() {
         let listed = || HANDLERS.with_borrow(HashSet::len);
         let scope = Scope::new();
-        let [first, _second] = [(); 2].map(|()| create_sender(scope, |()| {}));
-        assert_eq!(listed(), 2);
+        let [first, second, unsent] = [(); 3].map(|()| create_sender(scope, |()| {}));
+        assert_eq!(listed(), 3);
         first(());
+        run();
+        assert_eq!(listed(), 2);
+        drop(unsent);
         run();
         assert_eq!(listed(), 1);
         scope.dispose();
         assert_eq!(listed(), 0);
+        drop(second);
     }
 }
