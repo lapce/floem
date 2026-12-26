@@ -19,7 +19,7 @@ use crate::{
     easing::Linear,
     event::{
         DragConfig, DragEvent, DragSourceEvent, Event, EventPropagation, InteractionEvent, Phase,
-        PointerCaptureEvent, listener::UpdatePhaseLayout,
+        PointerCaptureEvent, is_first_button, listener::UpdatePhaseLayout,
     },
     prop, prop_extractor,
     style::{FontSize, Foreground, LineHeight, Style},
@@ -118,7 +118,7 @@ impl Handle {
         inset: f64,
     ) {
         match &cx.event {
-            Event::Pointer(PointerEvent::Down(e)) => {
+            Event::Pointer(PointerEvent::Down(e)) if is_first_button(e.button) => {
                 if let Some(pointer_id) = e.pointer.pointer_id {
                     cx.window_state
                         .set_pointer_capture(pointer_id, self.element_id);
@@ -398,7 +398,9 @@ impl View for ToggleButton {
             }
         } else {
             // Click on the track — move handle to click position then capture
-            if let Event::Pointer(PointerEvent::Down(pbe)) = &cx.event {
+            if let Event::Pointer(PointerEvent::Down(pbe)) = &cx.event
+                && is_first_button(pbe.button)
+            {
                 let old_state = self.state;
                 self.handle.position = pbe.state.logical_point().x;
                 self.handle.restrict(toggle_size.width, radius, inset);
@@ -500,6 +502,7 @@ impl ToggleButtonCustomStyle {
 mod tests {
     use crate::view::ParentView;
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+    use winit::event::{ElementState, MouseButton};
 
     use super::ToggleButton;
     use crate::headless::{HeadlessHarness, TestRoot};
@@ -614,6 +617,25 @@ mod tests {
         frame(&mut harness);
         assert!(state.get_untracked(), "the drag turned it on");
         assert_eq!(handle_x(id), on_x(40.0, 2.0));
+    }
+
+    #[test]
+    fn another_button_of_the_mouse_turns_nothing() {
+        let state = RwSignal::new(false);
+        let (mut harness, id) = toggle(state, RwSignal::new(100.0), RwSignal::new(2.0));
+        for (x, what) in [(off_x(2.0), "the handle"), (80.0, "the track")] {
+            harness.mouse_button(x, HEIGHT / 2.0, ElementState::Pressed, MouseButton::Right);
+            harness.pointer_move(90.0, HEIGHT / 2.0);
+            harness.mouse_button(
+                90.0,
+                HEIGHT / 2.0,
+                ElementState::Released,
+                MouseButton::Right,
+            );
+            frame(&mut harness);
+            assert!(!state.get_untracked(), "{what}");
+            assert_eq!(handle_x(id), off_x(2.0), "{what}");
+        }
     }
 
     #[test]

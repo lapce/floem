@@ -191,7 +191,7 @@ impl Handle {
                 before.update_state(PaneMessage::ClearBasis);
                 after.update_state(PaneMessage::ClearBasis);
             }
-            Event::Pointer(PointerEvent::Down(e)) => {
+            Event::Pointer(PointerEvent::Down(e)) if crate::event::is_first_button(e.button) => {
                 if let Some(pointer_id) = e.pointer.pointer_id {
                     cx.window_state
                         .set_pointer_capture(pointer_id, self.element_id);
@@ -787,6 +787,19 @@ mod tests {
         assert_eq!(handles(&mut harness, id), [80.0]);
         drag(&mut harness, 80.0, 120.0);
         assert_eq!(handles(&mut harness, id), [120.0]);
+    }
+
+    #[test]
+    fn another_button_of_the_mouse_moves_no_handle() {
+        use winit::event::{ElementState, MouseButton};
+        let (mut harness, id) = open(|| Resizable::new().children((pane(80.0), pane(120.0))));
+        for button in [MouseButton::Right, MouseButton::Middle] {
+            harness.mouse_button(80.0, 50.0, ElementState::Pressed, button);
+            harness.pointer_move(100.0, 50.0);
+            harness.pointer_move(120.0, 50.0);
+            harness.mouse_button(120.0, 50.0, ElementState::Released, button);
+            assert_eq!(handles(&mut harness, id), [80.0], "{button:?}");
+        }
     }
 
     #[test]

@@ -15,7 +15,7 @@ use crate::event::CustomEvent;
 use crate::unit::FontSizeCx;
 use crate::{
     Renderer,
-    event::{Event, EventPropagation, FocusEvent, LayoutChanged, listener},
+    event::{Event, EventPropagation, FocusEvent, LayoutChanged, is_first_button, listener},
     prelude::*,
     prop, prop_extractor,
     style::{
@@ -328,8 +328,10 @@ impl View for Slider {
         } else {
             match &cx.event {
                 Event::Pointer(PointerEvent::Down(PointerButtonEvent {
-                    state, pointer, ..
-                })) => {
+                    button,
+                    state,
+                    pointer,
+                })) if is_first_button(*button) => {
                     if let Some(pointer_id) = pointer.pointer_id {
                         cx.window_state.set_pointer_capture(pointer_id, self.id);
                     }
@@ -1043,5 +1045,33 @@ impl SliderCustomExprStyle {
             ExprStyle::from(s).height(height.clone()).into()
         }));
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use super::Slider;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::unit::UnitExt;
+    use crate::views::Decorators;
+
+    #[test]
+    fn a_right_click_leaves_the_value() {
+        let root = TestRoot::new();
+        let changed = Rc::new(Cell::new(0));
+        let slider = Slider::new(|| 10.pct())
+            .on_change({
+                let changed = changed.clone();
+                move |_| changed.set(changed.get() + 1)
+            })
+            .style(|s| s.size(100, 20));
+        let mut harness = HeadlessHarness::new_with_size(root, slider, 200., 100.);
+        harness.secondary_click(80., 10.);
+        assert_eq!(changed.get(), 0);
+        harness.click(80., 10.);
+        assert!(changed.get() > 0, "a click");
     }
 }
