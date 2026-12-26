@@ -16,7 +16,7 @@ use floem_style::TextBoxEdge;
 use parking_lot::{Mutex, MutexGuard};
 use parley::{
     Affinity, Alignment, Cursor, FontContext, LayoutContext, Selection,
-    layout::{AlignmentOptions, Layout},
+    layout::{AlignmentOptions, Cluster, Layout},
     style::{OverflowWrap, StyleProperty, TextWrapMode},
 };
 use peniko::{
@@ -926,44 +926,38 @@ impl TextLayout {
         ))
     }
 
-    fn line_index_for_cursor_y(&self, cursor_y: f32) -> usize {
-        // Mirrors Parley's internal `Layout::line_for_offset` behavior so our
-        // cursor-line lookup stays consistent until Parley exposes that API.
-        let line_count = self.layout.len();
-        if line_count <= 1 {
-            return 0;
-        }
-
-        if cursor_y < 0.0 {
-            return 0;
-        }
-
-        let mut lo = 0usize;
-        let mut hi = line_count;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let ordering = self
-                .layout
-                .get(mid)
-                .map_or(std::cmp::Ordering::Greater, |line| {
-                    let metrics = line.metrics();
-                    if cursor_y < metrics.block_min_coord {
-                        std::cmp::Ordering::Greater
-                    } else if cursor_y >= metrics.block_max_coord {
-                        std::cmp::Ordering::Less
-                    } else {
-                        std::cmp::Ordering::Equal
-                    }
-                });
-
-            match ordering {
-                std::cmp::Ordering::Greater => hi = mid,
-                std::cmp::Ordering::Less => lo = mid + 1,
-                std::cmp::Ordering::Equal => return mid,
+    /// The visual line the caret at a source-text byte index is in, and its x.
+    fn caret(&self, idx: usize, affinity: Affinity) -> (usize, f64) {
+        let idx = self.display_byte_index(idx);
+        let after = Cluster::from_byte_index(&self.layout, idx);
+        // Inside of a letter is its start.
+        let idx = after.as_ref().map_or(idx, |after| after.text_range().start);
+        let before = idx
+            .checked_sub(1)
+            .and_then(|before| Cluster::from_byte_index(&self.layout, before))
+            .filter(|before| !before.is_hard_line_break());
+        let (before, after) = (before.map(|c| (c, true)), after.map(|c| (c, false)));
+        let letter = match affinity {
+            Affinity::Upstream => before.or(after),
+            Affinity::Downstream => after.or(before),
+        };
+        match letter {
+            Some((letter, behind)) => {
+                let left = letter.visual_offset().unwrap_or_default();
+                let right = left + letter.advance();
+                let x = if behind != letter.is_rtl() {
+                    right
+                } else {
+                    left
+                };
+                (letter.path().line_index(), x.into())
+            }
+            None => {
+                let last = self.layout.len().saturating_sub(1);
+                let x = self.layout.get(last).map_or(0.0, |l| l.metrics().offset);
+                (last, x.into())
             }
         }
-
-        lo.saturating_sub(1).min(line_count - 1)
     }
 
     /// Returns the cursor's visual point for a source-text byte index.
@@ -975,20 +969,13 @@ impl TextLayout {
             return Point::ZERO;
         }
 
-        let display_idx = if let Some(tab_info) = self.tab_info.as_ref() {
-            tab_info.orig_to_display(idx)
-        } else {
-            idx
-        };
-        let pcursor = Cursor::from_byte_index(&self.layout, display_idx, affinity);
-        let bbox = pcursor.geometry(&self.layout, 0.0);
-        let visual_line = self.line_index_for_cursor_y(bbox.y0 as f32);
+        let (visual_line, x) = self.caret(idx, affinity);
         let baseline = self
             .layout
             .get(visual_line)
             .map(|line| self.placed_baseline(line.metrics()) as f64)
             .unwrap_or(0.0);
-        Point::new(bbox.x0, baseline - self.box_top())
+        Point::new(x, baseline - self.box_top())
     }
 
     /// Returns the visual line metrics for the line containing the given byte index.
@@ -997,15 +984,7 @@ impl TextLayout {
             return None;
         }
 
-        let display_idx = if let Some(tab_info) = self.tab_info.as_ref() {
-            tab_info.orig_to_display(idx)
-        } else {
-            idx
-        };
-        let pcursor = Cursor::from_byte_index(&self.layout, display_idx, affinity);
-        let bbox = pcursor.geometry(&self.layout, 0.0);
-        let visual_line = self.line_index_for_cursor_y(bbox.y0 as f32);
-        self.visual_line_metrics(visual_line)
+        self.visual_line_metrics(self.caret(idx, affinity).0)
     }
 
     /// The metrics of the `nth` visual line, or `None` past the last line.
@@ -1225,7 +1204,7 @@ mod tests {
 
     use floem_renderer::Renderer as _;
     use floem_renderer::text::{Attrs, AttrsList, FamilyOwned, LineHeightValue};
-    use parley::{Affinity, TextWrapMode};
+    use parley::{Affinity, Cursor, TextWrapMode};
     use peniko::kurbo::{Point, Size};
 
     use super::{FONT_CONTEXT, TextBrush, TextLayout};
@@ -1712,6 +1691,72 @@ mod tests {
                 (f64::from(plain_min) - top, f64::from(plain_max) - top),
                 "{edge:?}: visual bounds"
             );
+        }
+    }
+
+    /// Asks for the caret at both ends of each row of `text`, wrapped to 60.
+    fn assert_carets_are_in_their_rows(text: &str, line_height: f32) {
+        register_fonts();
+        let family = families("Fira Sans");
+        let attrs = Attrs::new()
+            .family(&family)
+            .font_size(16.0)
+            .line_height(LineHeightValue::Normal(line_height));
+        let mut layout = TextLayout::new_with_text(text, AttrsList::new(attrs), None);
+        layout.set_size(60.0, 0.0);
+        assert!(layout.visual_line_count() > 1, "wrapped");
+        for nth in 0..layout.visual_line_count() {
+            let row = layout.visual_line_text_range(nth).unwrap();
+            let metrics = layout.visual_line_metrics(nth).unwrap();
+            for (idx, affinity) in [
+                (row.start, Affinity::Downstream),
+                (row.end, Affinity::Upstream),
+            ] {
+                let at = layout.line_metrics_at(idx, affinity);
+                assert_eq!(at, Some(metrics), "{idx} {affinity:?}");
+                let y = layout.cursor_point(idx, affinity).y;
+                assert_eq!(y, f64::from(metrics.baseline), "{idx} {affinity:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_caret_is_in_its_row_when_the_font_reaches_out_of_the_line() {
+        assert_carets_are_in_their_rows("some words that take a few rows", 1.0);
+    }
+
+    #[test]
+    fn a_caret_is_in_its_row_when_the_row_before_ends_in_the_other_direction() {
+        let hebrew = "\u{5d0}\u{5d1}\u{5d2}\u{5d3}";
+        assert_carets_are_in_their_rows(&format!("{hebrew} word {hebrew} word"), 1.5);
+    }
+
+    #[test]
+    fn a_caret_in_a_row_stands_where_parleys_cursor_does() {
+        register_fonts();
+        let family = families("Fira Sans");
+        let attrs = Attrs::new().family(&family).font_size(16.0);
+        let text = "one \u{5d0}\u{5d1}\u{5d2} two\u{2028}\u{5d3}\u{5d4} ffi 12 e\u{301}\u{5d5}\n";
+        let align = Some(parley::Alignment::Center);
+        let mut layout = TextLayout::new_with_text(text, AttrsList::new(attrs), align);
+        layout.set_size(400.0, 0.0);
+        assert_eq!(layout.visual_line_count(), 3);
+        let end = layout.cursor_point(text.len(), Affinity::Downstream);
+        assert_eq!(end.x, 200.0, "the empty row after the last break");
+        for idx in (0..=text.len()).filter(|&idx| text.is_char_boundary(idx)) {
+            for affinity in [Affinity::Upstream, Affinity::Downstream] {
+                if affinity == Affinity::Upstream && text[..idx].ends_with('\u{2028}') {
+                    continue;
+                }
+                let bounds = Cursor::from_byte_index(layout.parley_layout(), idx, affinity)
+                    .geometry(layout.parley_layout(), 0.0);
+                let caret = layout.cursor_point(idx, affinity);
+                assert!((caret.x - bounds.x0).abs() < 0.01, "{idx} {affinity:?}");
+                assert!(
+                    bounds.y0 < caret.y && caret.y < bounds.y1,
+                    "{idx} {affinity:?}: {caret:?} in {bounds:?}"
+                );
+            }
         }
     }
 
