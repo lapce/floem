@@ -1,11 +1,5 @@
 # Changelog
 
-## [Unreleased]
-
-### Fixes
-- An editor's `viewport` stays at what is scrolled when a wrapped line above it is laid out. It was moved by that line's rows, and the editor painted other lines than it was scrolled to
-- The commands to the next unmatched bracket go to the bracket, and from one on to the next. They went behind it
-
 ## [0.3.0] - 2026-12-25
 
 [What changed](https://github.com/lapce/floem/compare/v0.2.0...v0.3.0)
@@ -112,11 +106,13 @@
 - Editor: `\r\n` for a new line on Windows [#721](https://github.com/lapce/floem/pull/721).
 - Editor: a click at the end of a wrapped line puts the cursor on that line [#897](https://github.com/lapce/floem/pull/897).
 - Editor: a selection shows on empty lines [#708](https://github.com/lapce/floem/pull/708) [#892](https://github.com/lapce/floem/pull/892).
+- Editor: a wrapped line above the view that gets its layout no longer has other lines painted than the editor is scrolled to [#1397](https://github.com/lapce/floem/pull/1397).
 - Editor: an editor without the focus neither blinks nor takes text from an input method [#738](https://github.com/lapce/floem/pull/738) [#807](https://github.com/lapce/floem/pull/807) [#896](https://github.com/lapce/floem/pull/896).
 - Editor: the current line's color stays out of the gutter [#891](https://github.com/lapce/floem/pull/891).
 - Editor: a backtick is closed as a quote is [#723](https://github.com/lapce/floem/pull/723).
 - Editor: it fills the room it is given when that grows [#893](https://github.com/lapce/floem/pull/893).
 - Editor: taking a selection away no longer panics [#890](https://github.com/lapce/floem/pull/890).
+- Editor: the commands to the next unmatched bracket go to the bracket, and not behind it [#1397](https://github.com/lapce/floem/pull/1397).
 - A press on a label's padding finds the right place in its text [#768](https://github.com/lapce/floem/pull/768).
 - Text input: selecting with the keys and the pointer [#823](https://github.com/lapce/floem/pull/823) [#915](https://github.com/lapce/floem/pull/915), a paste of several lines [#924](https://github.com/lapce/floem/pull/924), a caret that stays where it was put [#922](https://github.com/lapce/floem/pull/922) [#930](https://github.com/lapce/floem/pull/930) [#931](https://github.com/lapce/floem/pull/931), shortcuts with caps lock on [#923](https://github.com/lapce/floem/pull/923), and a placeholder in its own style [#902](https://github.com/lapce/floem/pull/902).
 - A view does not get an event meant for the view over it, or for the scroll bar over it [#885](https://github.com/lapce/floem/pull/885) [#997](https://github.com/lapce/floem/pull/997).
