@@ -44,14 +44,7 @@ enum Contents {
         /// revision that were deleted by this revision.
         deletes: Subset,
     },
-    Undo {
-        /// The set of groups toggled between undone and done.
-        /// Just the `symmetric_difference` (XOR) of the two sets.
-        toggled_groups: BTreeSet<usize>, // set of undo_group id's
-        /// Used to store a reversible difference between the old
-        /// and new `deletes_from_union`
-        deletes_bitxor: Subset,
-    },
+    Undo,
 }
 
 #[derive(Clone)]
@@ -74,7 +67,8 @@ pub struct InvalLines {
 #[derive(Clone)]
 pub struct Buffer {
     rev_counter: u64,
-    pristine_rev_id: u64,
+    /// What of the union string the saved text does not have.
+    pristine_deletes: Subset,
     atomic_rev: Arc<AtomicU64>,
 
     text: Rope,
@@ -117,16 +111,13 @@ impl Buffer {
             text,
 
             rev_counter: 1,
-            pristine_rev_id: 0,
+            pristine_deletes: Subset::new(len),
             atomic_rev: Arc::new(AtomicU64::new(0)),
 
             revs: vec![Revision {
                 num: 0,
                 max_undo_so_far: 0,
-                edit: Contents::Undo {
-                    toggled_groups: BTreeSet::new(),
-                    deletes_bitxor: Subset::new(0),
-                },
+                edit: Contents::Undo,
                 cursor_before: None,
                 cursor_after: None,
             }],
@@ -153,11 +144,11 @@ impl Buffer {
 
     /// Mark the buffer as pristine (aka 'saved')
     pub fn set_pristine(&mut self) {
-        self.pristine_rev_id = self.rev();
+        self.pristine_deletes = self.deletes_from_union.clone();
     }
 
     pub fn is_pristine(&self) -> bool {
-        self.is_equivalent_revision(self.pristine_rev_id, self.rev())
+        self.pristine_deletes == self.deletes_from_union
     }
 
     pub fn set_cursor_before(&mut self, cursor: CursorMode) {
@@ -170,26 +161,6 @@ impl Buffer {
         if let Some(rev) = self.revs.last_mut() {
             rev.cursor_after = Some(cursor);
         }
-    }
-
-    fn is_equivalent_revision(&self, base_rev: u64, other_rev: u64) -> bool {
-        let base_subset = self
-            .find_rev(base_rev)
-            .map(|rev_index| self.deletes_from_cur_union_for_index(rev_index));
-        let other_subset = self
-            .find_rev(other_rev)
-            .map(|rev_index| self.deletes_from_cur_union_for_index(rev_index));
-
-        base_subset.is_some() && base_subset == other_subset
-    }
-
-    fn find_rev(&self, rev_id: u64) -> Option<usize> {
-        self.revs
-            .iter()
-            .enumerate()
-            .rev()
-            .find(|&(_, rev)| rev.num == rev_id)
-            .map(|(i, _)| i)
     }
 
     pub fn atomic_rev(&self) -> Arc<AtomicU64> {
@@ -349,6 +320,11 @@ impl Buffer {
         let old_logical_end_line = self.text.line_of_offset(iv.end) + 1;
         let old_text = self.text.clone();
 
+        if let Contents::Edit { inserts, .. } = &new_rev.edit
+            && !inserts.is_empty()
+        {
+            self.pristine_deletes = self.pristine_deletes.transform_union(inserts);
+        }
         self.revs.push(new_rev);
         self.text = new_text;
         self.tombstones = new_tombstones;
@@ -435,62 +411,25 @@ impl Buffer {
         )
     }
 
-    fn deletes_from_union_for_index(&self, rev_index: usize) -> Cow<'_, Subset> {
-        self.deletes_from_union_before_index(rev_index + 1, true)
-    }
-
-    fn deletes_from_cur_union_for_index(&self, rev_index: usize) -> Cow<'_, Subset> {
-        let mut deletes_from_union = self.deletes_from_union_for_index(rev_index);
-        for rev in &self.revs[rev_index + 1..] {
-            if let Contents::Edit { ref inserts, .. } = rev.edit
-                && !inserts.is_empty()
-            {
-                deletes_from_union = Cow::Owned(deletes_from_union.transform_union(inserts));
-            }
-        }
-        deletes_from_union
-    }
-
-    fn deletes_from_union_before_index(
-        &self,
-        rev_index: usize,
-        invert_undos: bool,
-    ) -> Cow<'_, Subset> {
+    /// Leaves the undos since then as they are.
+    fn deletes_from_union_before_index(&self, rev_index: usize) -> Cow<'_, Subset> {
         let mut deletes_from_union = Cow::Borrowed(&self.deletes_from_union);
-        let mut undone_groups = Cow::Borrowed(&self.undone_groups);
 
         // invert the changes to deletes_from_union starting in the present and working backwards
         for rev in self.revs[rev_index..].iter().rev() {
-            deletes_from_union = match rev.edit {
-                Contents::Edit {
-                    ref inserts,
-                    ref deletes,
-                    ref undo_group,
-                    ..
-                } => {
-                    if undone_groups.contains(undo_group) {
-                        // no need to un-delete undone inserts since we'll just shrink them out
-                        Cow::Owned(deletes_from_union.transform_shrink(inserts))
-                    } else {
-                        let un_deleted = deletes_from_union.subtract(deletes);
-                        Cow::Owned(un_deleted.transform_shrink(inserts))
-                    }
-                }
-                Contents::Undo {
-                    ref toggled_groups,
-                    ref deletes_bitxor,
-                } => {
-                    if invert_undos {
-                        let new_undone = undone_groups
-                            .symmetric_difference(toggled_groups)
-                            .cloned()
-                            .collect();
-                        undone_groups = Cow::Owned(new_undone);
-                        Cow::Owned(deletes_from_union.bitxor(deletes_bitxor))
-                    } else {
-                        deletes_from_union
-                    }
-                }
+            if let Contents::Edit {
+                ref inserts,
+                ref deletes,
+                ref undo_group,
+            } = rev.edit
+            {
+                deletes_from_union = if self.undone_groups.contains(undo_group) {
+                    // no need to un-delete undone inserts since we'll just shrink them out
+                    Cow::Owned(deletes_from_union.transform_shrink(inserts))
+                } else {
+                    let un_deleted = deletes_from_union.subtract(deletes);
+                    Cow::Owned(un_deleted.transform_shrink(inserts))
+                };
             }
         }
         deletes_from_union
@@ -518,9 +457,8 @@ impl Buffer {
             .cloned()
             .collect();
         let first_candidate = self.find_first_undo_candidate_index(&toggled_groups);
-        // the `false` below: don't invert undos since our first_candidate is based on the current undo set, not past
         let mut deletes_from_union = self
-            .deletes_from_union_before_index(first_candidate, false)
+            .deletes_from_union_before_index(first_candidate)
             .into_owned();
 
         for rev in &self.revs[first_candidate..] {
@@ -556,7 +494,7 @@ impl Buffer {
             .get(first_candidate)
             .and_then(|rev| match &rev.edit {
                 Contents::Edit { undo_group, .. } => Some(undo_group),
-                Contents::Undo { .. } => None,
+                Contents::Undo => None,
             })
             .and_then(|group| {
                 let mut cursor = None;
@@ -572,7 +510,6 @@ impl Buffer {
                 cursor.cloned()
             });
 
-        let deletes_bitxor = self.deletes_from_union.bitxor(&deletes_from_union);
         let max_undo_so_far = self.revs.last().unwrap().max_undo_so_far;
         self.atomic_rev
             .store(self.rev_counter, atomic::Ordering::Release);
@@ -580,10 +517,7 @@ impl Buffer {
             Revision {
                 num: self.rev_counter,
                 max_undo_so_far,
-                edit: Contents::Undo {
-                    toggled_groups,
-                    deletes_bitxor,
-                },
+                edit: Contents::Undo,
                 cursor_before,
                 cursor_after,
             },
