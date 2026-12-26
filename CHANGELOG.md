@@ -103,7 +103,7 @@
 
 ### Bug Fixes
 - Editor: moving, copying and pasting whole lines keeps every line a line, and edits on empty lines, at line ends and beside wide characters no longer panic [#1314](https://github.com/lapce/floem/pull/1314).
-- Editor: a right click keeps the selection under it, and only the first button of the mouse selects. Only that one starts a drag and moves a slider, a toggle or a `Resizable` [#1406](https://github.com/lapce/floem/pull/1406).
+- Editor: a right click keeps the selection under it, and only the first button of the mouse selects. Only that one starts a drag, moves a slider or a `Resizable`, and sends `Click` and `DoubleClick` [#1406](https://github.com/lapce/floem/pull/1406).
 - Editor: every editor on a document moves its cursors with the text [#1308](https://github.com/lapce/floem/pull/1308).
 - Editor: a cursor does not get stuck at the end of a wrapped line [#894](https://github.com/lapce/floem/pull/894) [#901](https://github.com/lapce/floem/pull/901) [#911](https://github.com/lapce/floem/pull/911) [#912](https://github.com/lapce/floem/pull/912).
 - Editor: cursors do not overlap [#913](https://github.com/lapce/floem/pull/913).
