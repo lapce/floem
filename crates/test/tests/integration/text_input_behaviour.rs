@@ -857,3 +857,133 @@ fn an_empty_preedit_where_there_is_none_goes_on_to_the_parent() {
         assert_eq!(heard.get_untracked(), expected, "{text:?}");
     }
 }
+
+#[test]
+fn the_caret_stays_in_an_input_that_the_app_changes() {
+    #[track_caller]
+    fn is_inside(harness: &mut HeadlessHarness, id: ViewId, width: f64, what: &str) {
+        // Behind the last letter it begins at the edge.
+        let at = caret(harness, id);
+        assert!((0.0..=width + 1.0).contains(&at), "{what}: {at} of {width}");
+    }
+    type Answer = fn(String) -> String;
+    let answers: [(&str, Answer); 3] = [
+        ("capitals", |text| text.to_uppercase()),
+        ("groups of three", |text| {
+            let letters: Vec<char> = text.chars().filter(|c| *c != '-').collect();
+            let groups: Vec<String> = letters.chunks(3).map(|c| c.iter().collect()).collect();
+            groups.join("-")
+        }),
+        ("wide letters", |text| text.replace('i', "W")),
+    ];
+    for (what, answer) in answers {
+        let held = RwSignal::new(String::new());
+        let make =
+            || TextInput::new(move || held.get()).on_change(move |text| held.set(answer(text)));
+        let mut input = Shown::new(make);
+        for _ in 0..30 {
+            input.type_text("i");
+            is_inside(&mut input.harness, input.id, 200.0, what);
+        }
+    }
+
+    let look = RwSignal::new((200.0, 20.0));
+    let text = "some letters";
+    let (mut harness, id, held) = input(text, move |s| {
+        let (width, size) = look.get();
+        s.width(width).font_size(size)
+    });
+    harness.click(199.0, 20.0);
+    held.set(format!("{} {text}", "W".repeat(35)));
+    harness.rebuild();
+    is_inside(&mut harness, id, 200.0, "a text set");
+    look.set((200.0, 32.0));
+    harness.rebuild();
+    is_inside(&mut harness, id, 200.0, "a larger font");
+    look.set((90.0, 32.0));
+    harness.rebuild();
+    is_inside(&mut harness, id, 90.0, "a narrower input");
+
+    // Without the focus there is no caret to show.
+    let (mut harness, id, held) = input("a", |s| s);
+    harness.click(199.0, 20.0);
+    id.clear_focus();
+    harness.rebuild();
+    held.set(format!("{}a", "W".repeat(35)));
+    harness.rebuild();
+    assert_eq!(glyphs(&mut harness, id)[0], 0.0);
+}
+
+#[test]
+fn the_line_under_a_preedit_is_below_the_feet_of_its_letters() {
+    for size in [10.0, 14.0, 20.0, 32.0] {
+        let (mut harness, id, _) = input("", move |s| s.font_size(size).color(Color::BLACK));
+        harness.click(10.0, 20.0);
+        harness.dispatch_event(Event::Ime(ImeEvent::Preedit {
+            text: "ni".into(),
+            cursor: None,
+        }));
+        let record = harness.paint_record();
+        let (mut feet, mut line) = (None, None);
+        for entry in record.draws_of(id) {
+            match entry {
+                PaintEntry::Glyphs { glyphs, .. } => feet = glyphs.first().map(|g| g.baseline.y),
+                PaintEntry::Fill { path, brush, .. } if *brush == Brush::Solid(Color::BLACK) => {
+                    line = Some(path.bounding_box())
+                }
+                _ => {}
+            }
+        }
+        let (feet, line) = (feet.expect("letters"), line.expect("a line"));
+        let below = (line.y0 - feet) / size;
+        assert!((0.1..0.25).contains(&below), "{size}: {feet} and {line:?}");
+    }
+}
+
+#[test]
+fn a_finger_lifted_is_no_tap_of_another() {
+    use ui_events::pointer::{
+        PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerState, PointerType,
+    };
+    let info = |id| PointerInfo {
+        pointer_id: PointerId::new(id),
+        persistent_device_id: None,
+        pointer_type: PointerType::Touch,
+    };
+    let finger = |id, x: f64, down| {
+        let mut state = PointerState {
+            count: 1,
+            ..Default::default()
+        };
+        (state.position.x, state.position.y) = (x, 20.0);
+        let event = PointerButtonEvent {
+            button: None,
+            pointer: info(id),
+            state,
+        };
+        Event::Pointer(match down {
+            true => PointerEvent::Down(event),
+            false => PointerEvent::Up(event),
+        })
+    };
+    let (mut harness, id, held) = input("one two", |s| s);
+    let at = letters(&mut harness, id);
+    click(&mut harness, at[0]);
+    harness.advance_clock(std::time::Duration::from_secs(1));
+    harness.dispatch_event(finger(5, at[2], true));
+    harness.dispatch_event(finger(6, at[5], true));
+    harness.dispatch_event(finger(5, at[2], false));
+    type_x(&mut harness);
+    assert_eq!(held.get_untracked(), "xone two");
+    harness.dispatch_event(finger(6, at[5], false));
+    type_x(&mut harness);
+    assert_eq!(held.get_untracked(), "xone xtwo");
+
+    // Nor is one that the system takes away the end of another.
+    harness.dispatch_event(finger(8, 90.0, true));
+    harness.dispatch_event(finger(7, 1.0, true));
+    harness.dispatch_event(Event::Pointer(PointerEvent::Cancel(info(8))));
+    harness.dispatch_event(finger(7, 1.0, false));
+    type_x(&mut harness);
+    assert_eq!(held.get_untracked(), "xxone xtwo");
+}
