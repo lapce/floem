@@ -430,7 +430,8 @@ impl Rope {
         if self.is_codepoint_boundary(offset) {
             Some(offset)
         } else {
-            self.next_codepoint_offset(offset)
+            // A step forward goes by the letter's first byte.
+            self.next_codepoint_offset(self.prev_codepoint_offset(offset)?)
         }
     }
 
@@ -968,6 +969,21 @@ mod tests {
         assert_eq!(Some(2), b.prev_codepoint_offset(5));
         assert_eq!(Some(0), b.prev_codepoint_offset(2));
         assert_eq!(None, b.prev_codepoint_offset(0));
+    }
+
+    #[test]
+    fn the_boundary_after_a_place_inside_a_letter_is_that_letters_end() {
+        for text in ["aébéc", "a😀b😀c", "中文", "é"] {
+            let rope = Rope::from(text);
+            for offset in 0..=text.len() {
+                let next = (offset..=text.len()).find(|&at| text.is_char_boundary(at));
+                assert_eq!(
+                    rope.at_or_next_codepoint_boundary(offset),
+                    next,
+                    "{text:?} at {offset}"
+                );
+            }
+        }
     }
 
     #[test]

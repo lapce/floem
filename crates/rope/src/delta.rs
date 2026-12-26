@@ -700,7 +700,6 @@ impl<'a, N: NodeInfo> Iterator for InsertsIter<'a, N> {
                 DeltaElement::Insert(ref n) => {
                     result = Some(DeltaRegion::new(self.last_end, self.pos, n.len()));
                     self.pos += n.len();
-                    self.last_end += n.len();
                     break;
                 }
             }
@@ -735,7 +734,6 @@ impl<'a, N: NodeInfo> Iterator for DeletionsIter<'a, N> {
                 }
                 DeltaElement::Insert(ref n) => {
                     self.pos += n.len();
-                    self.last_end += n.len();
                 }
             }
         }
@@ -847,6 +845,33 @@ mod tests {
     }
 
     #[test]
+    fn two_inserts_at_one_place_have_the_same_old_offset() {
+        let insert = |text: &str| DeltaElement::Insert(Rope::from(text));
+        let delta: Delta<RopeInfo> = Delta {
+            els: vec![
+                insert("a"),
+                DeltaElement::Copy(0, 2),
+                insert("bcd"),
+                insert("ef"),
+                DeltaElement::Copy(2, 5),
+                insert("g"),
+            ],
+            base_len: 5,
+        };
+        let inserts: Vec<_> = delta.iter_inserts().collect();
+        let region = DeltaRegion::new;
+        assert_eq!(
+            inserts,
+            [
+                region(0, 0, 1),
+                region(2, 3, 3),
+                region(2, 6, 2),
+                region(5, 11, 1)
+            ]
+        );
+    }
+
+    #[test]
     fn iter_inserts() {
         let mut builder = Builder::new(10);
         builder.replace(Interval::new(2, 2), Rope::from("a"));
@@ -860,6 +885,27 @@ mod tests {
         assert_eq!(Some(DeltaRegion::new(2, 2, 1)), iter.next());
         assert_eq!(Some(DeltaRegion::new(6, 5, 1)), iter.next());
         assert_eq!(None, iter.next());
+    }
+
+    #[test]
+    fn a_replacement_is_told_as_a_deletion_of_what_it_replaced() {
+        for text in ["", "x", "xyz"] {
+            let delta = Delta::simple_edit(Interval::new(3, 5), Rope::from(text), 10);
+            let deletions: Vec<_> = delta.iter_deletions().collect();
+            // The new text stands before the place of the deletion.
+            let region = DeltaRegion::new(3, 3 + text.len(), 2);
+            assert_eq!(deletions, [region], "{text:?}");
+        }
+        let mut builder = Builder::new(10);
+        builder.replace(Interval::new(0, 1), Rope::from("abc"));
+        builder.replace(Interval::new(4, 6), Rope::from("d"));
+        builder.replace(Interval::new(8, 10), Rope::from("ef"));
+        let deletions: Vec<_> = builder.build().iter_deletions().collect();
+        let region = DeltaRegion::new;
+        assert_eq!(
+            deletions,
+            [region(0, 3, 1), region(4, 7, 2), region(8, 11, 2)]
+        );
     }
 
     #[test]
