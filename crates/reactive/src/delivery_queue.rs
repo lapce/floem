@@ -252,30 +252,34 @@ pub(crate) fn create_sender<T: Send + 'static>(
     scope: Scope,
     handler: impl FnOnce(T) + 'static,
 ) -> impl FnOnce(T) + Send + 'static {
+    /// Queues the delivery when it goes, with the value sent or without one.
+    struct Sent<T>(Arc<Mutex<Option<T>>>, ExtSendTrigger);
+
+    impl<T> Drop for Sent<T> {
+        fn drop(&mut self) {
+            register_ext_trigger(self.1);
+        }
+    }
+
     let place = place::place();
     let scope = scope.create_child();
     let trigger = {
         let _current = CurrentScope::set(scope.0);
         ExtSendTrigger::new()
     };
-    let sent = Arc::new(Mutex::new(None));
+    let sent = Sent(Arc::default(), trigger);
     let handler = Cell::new(Some(handler));
-    let taken = sent.clone();
+    let taken = sent.0.clone();
     scope.enter(|| {
         trigger.on_delivery(move || {
-            let Some(value) = taken.lock().take() else {
-                return;
-            };
-            if let Some(handler) = handler.take() {
+            let value = taken.lock().take();
+            if let (Some(value), Some(handler)) = (value, handler.take()) {
                 place::run_at(place, || handler(value));
             }
             scope.dispose();
         });
     });
-    move |value| {
-        *sent.lock() = Some(value);
-        register_ext_trigger(trigger);
-    }
+    move |value| *sent.0.lock() = Some(value)
 }
 
 #[cfg(test)]

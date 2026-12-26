@@ -2,6 +2,7 @@
 
 use std::{
     cell::{Cell, RefCell},
+    panic,
     rc::Rc,
     sync::{
         Arc,
@@ -119,6 +120,58 @@ fn a_value_sent_after_the_scope_or_the_thread_has_gone_is_dropped() {
     send(value.clone());
     run_all();
     assert_eq!(Arc::strong_count(&value), 1);
+}
+
+#[test]
+fn a_sender_that_goes_unsent_takes_its_handler_with_it() {
+    let _host = deliveries::host(|| {});
+    let handler_holds = Rc::new(());
+    let scope = Scope::new();
+    let sender = || {
+        let held = handler_holds.clone();
+        scope.create_sender(move |_: Arc<()>| panic!("it ran, with {held:?}"))
+    };
+    let (here, there, in_a_panic) = (sender(), sender(), sender());
+    drop(here);
+    on_another_thread(move || drop(there));
+    assert_eq!(
+        Rc::strong_count(&handler_holds),
+        4,
+        "nothing goes before the queue is run"
+    );
+    run_all();
+    assert_eq!(Rc::strong_count(&handler_holds), 2);
+    let panicked = thread::spawn(move || {
+        let _held = in_a_panic;
+        panic::resume_unwind(Box::new(()))
+    });
+    assert!(panicked.join().is_err());
+    run_all();
+    assert_eq!(Rc::strong_count(&handler_holds), 1);
+
+    let late = sender();
+    scope.dispose();
+    drop(late);
+    run_all();
+    assert_eq!(Rc::strong_count(&handler_holds), 1, "after its scope");
+}
+
+/// The first sender's handler holds the second's, whose handler holds the third's.
+#[test]
+fn senders_held_by_an_unsent_ones_handler_go_too() {
+    let handler_holds = Rc::new(());
+    let mut send: Box<dyn FnOnce(()) + Send> = Box::new({
+        let held = handler_holds.clone();
+        Scope::new().create_sender(move |()| panic!("it ran, with {held:?}"))
+    });
+    for _ in 0..2 {
+        let next = send;
+        send = Box::new(Scope::new().create_sender(move |()| next(())));
+    }
+    drop(send);
+    run_all();
+    assert_eq!(Rc::strong_count(&handler_holds), 1);
+    assert_eq!(deliveries::waiting(), 0);
 }
 
 #[test]

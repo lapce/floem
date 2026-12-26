@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixes
+- What `Scope::create_sender` gives takes its handler with it when it is dropped without a call. The handler, and what it holds, stayed until the scope went
+
 ## [0.3.0] - 2026-12-25
 
 [What changed](https://github.com/lapce/floem/compare/v0.2.0...v0.3.0)
