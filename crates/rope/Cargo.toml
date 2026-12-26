@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 license = "Apache-2.0"
+readme = "README.md"
 description = "The rope that Floem's text editor keeps its text in"
 
 [dependencies]
@@ -23,3 +24,6 @@ default = []
 # Searches a rope for a string or a regular expression.
 find = ["dep:regex"]
 serde = ["dep:serde"]
+
+[package.metadata.docs.rs]
+all-features = true
