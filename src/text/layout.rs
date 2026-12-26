@@ -1736,19 +1736,25 @@ mod tests {
         register_fonts();
         let family = families("Fira Sans");
         let attrs = Attrs::new().family(&family).font_size(16.0);
-        let text = "one \u{5d0}\u{5d1}\u{5d2} two\u{2028}\u{5d3}\u{5d4} ffi 12 \u{5d5}\n";
-        let layout = TextLayout::new_with_text(text, AttrsList::new(attrs), None);
-        for (idx, _) in text.char_indices().chain([(text.len(), ' ')]) {
+        let text = "one \u{5d0}\u{5d1}\u{5d2} two\u{2028}\u{5d3}\u{5d4} ffi 12 e\u{301}\u{5d5}\n";
+        let align = Some(parley::Alignment::Center);
+        let mut layout = TextLayout::new_with_text(text, AttrsList::new(attrs), align);
+        layout.set_size(400.0, 0.0);
+        assert_eq!(layout.visual_line_count(), 3);
+        let end = layout.cursor_point(text.len(), Affinity::Downstream);
+        assert_eq!(end.x, 200.0, "the empty row after the last break");
+        for idx in (0..=text.len()).filter(|&idx| text.is_char_boundary(idx)) {
             for affinity in [Affinity::Upstream, Affinity::Downstream] {
                 if affinity == Affinity::Upstream && text[..idx].ends_with('\u{2028}') {
                     continue;
                 }
-                let cursor = Cursor::from_byte_index(layout.parley_layout(), idx, affinity);
-                let x = cursor.geometry(layout.parley_layout(), 0.0).x0;
-                assert_eq!(
-                    layout.cursor_point(idx, affinity).x,
-                    x,
-                    "{idx} {affinity:?}"
+                let bounds = Cursor::from_byte_index(layout.parley_layout(), idx, affinity)
+                    .geometry(layout.parley_layout(), 0.0);
+                let caret = layout.cursor_point(idx, affinity);
+                assert!((caret.x - bounds.x0).abs() < 0.01, "{idx} {affinity:?}");
+                assert!(
+                    bounds.y0 < caret.y && caret.y < bounds.y1,
+                    "{idx} {affinity:?}: {caret:?} in {bounds:?}"
                 );
             }
         }
