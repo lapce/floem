@@ -3,12 +3,12 @@
 
 use std::ops::Range;
 
-use floem_editor_core::buffer::Buffer;
 use floem_editor_core::buffer::rope_text::RopeText;
+use floem_editor_core::buffer::{Buffer, InvalLines};
 use floem_editor_core::cursor::{CursorAffinity, CursorMode};
 use floem_editor_core::editor::EditType;
 use floem_editor_core::selection::{SelRegion, Selection};
-use floem_rope::{DeltaBuilder, Rope};
+use floem_rope::{DeltaBuilder, Rope, RopeDelta};
 use peniko::kurbo::{Point, Rect};
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
@@ -68,6 +68,9 @@ pub(crate) struct Preedit {
     pub cursor: Option<(usize, usize)>,
 }
 
+/// What the buffer gives for a step that is undone or redone.
+type Step = (Rope, RopeDelta, InvalLines, Option<CursorMode>);
+
 /// A text that is edited.
 ///
 /// Offsets are bytes of the text, without the preedit. The caret is between two letters, or behind
@@ -83,6 +86,9 @@ pub(crate) struct TextField {
     preedit: Option<Preedit>,
     /// The x that `Up` and `Down` keep to.
     column: Option<f64>,
+    /// What was selected went for a preedit. What the input method commits is one step of undo
+    /// with that, and what is typed in its place is not.
+    made_room: bool,
 }
 
 impl TextField {
@@ -96,6 +102,7 @@ impl TextField {
             affinity: Affinity::Upstream,
             preedit: None,
             column: None,
+            made_room: false,
         }
     }
 
@@ -125,6 +132,7 @@ impl TextField {
 
     pub fn set_style(&mut self, style: LineStyle) {
         self.lines.set_style(style);
+        self.column = None;
     }
 
     pub fn set_width(&mut self, width: Option<f32>) {
@@ -185,11 +193,14 @@ impl TextField {
 
     /// Puts in what is typed.
     pub fn type_text(&mut self, text: &str) -> bool {
-        self.replace_selected(text, EditType::InsertChars)
+        if std::mem::take(&mut self.made_room) {
+            self.end_undo_step();
+        }
+        self.put_in(text, EditType::InsertChars)
     }
 
     pub fn paste(&mut self, text: &str) -> bool {
-        self.replace_selected(text, EditType::Paste)
+        self.put_in(text, EditType::Paste)
     }
 
     pub fn insert_break(&mut self) -> bool {
@@ -223,22 +234,30 @@ impl TextField {
     }
 
     pub fn undo(&mut self) -> bool {
-        self.commit_preedit();
-        let undone = self.buffer.do_undo();
-        self.take_undo(undone.map(|(_, delta, _, cursor)| (delta, cursor)))
+        self.go_in_history(Buffer::do_undo)
     }
 
     pub fn redo(&mut self) -> bool {
-        self.commit_preedit();
-        let redone = self.buffer.do_redo();
-        self.take_undo(redone.map(|(_, delta, _, cursor)| (delta, cursor)))
+        self.go_in_history(Buffer::do_redo)
     }
 
-    fn take_undo(&mut self, done: Option<(floem_rope::RopeDelta, Option<CursorMode>)>) -> bool {
-        let Some((delta, cursor)) = done else {
-            return false;
-        };
-        self.lines.edit(&delta, self.buffer.text());
+    /// Goes past the steps that leave the text as it is: an app took back what they did.
+    fn go_in_history(&mut self, step: fn(&mut Buffer) -> Option<Step>) -> bool {
+        self.commit_preedit();
+        let text = self.text();
+        let selected = self.selected;
+        while let Some((_, delta, _, cursor)) = step(&mut self.buffer) {
+            self.take_step(&delta, cursor);
+            if self.text() != text {
+                return true;
+            }
+        }
+        self.selected = selected;
+        false
+    }
+
+    fn take_step(&mut self, delta: &RopeDelta, cursor: Option<CursorMode>) {
+        self.lines.edit(delta, self.buffer.text());
         self.selected = match cursor {
             Some(CursorMode::Insert(selection)) => {
                 let region = selection.regions()[0];
@@ -250,7 +269,6 @@ impl TextField {
             _ => Selected::caret(self.selected.head.min(self.buffer.len())),
         };
         self.place_caret();
-        true
     }
 
     /// Ends the step of undo that typing goes on with.
@@ -264,9 +282,12 @@ impl TextField {
     /// the text without it changed.
     pub fn set_preedit(&mut self, preedit: Option<Preedit>) -> bool {
         let preedit = preedit.filter(|preedit| !preedit.text.is_empty());
-        let changed = preedit.is_some()
-            && !self.selected.is_caret()
-            && self.delete_selected(EditType::DeleteSelection);
+        let changed = preedit.is_some() && !self.selected.is_caret();
+        if changed {
+            self.end_undo_step();
+            self.delete_selected(EditType::InsertChars);
+            self.made_room = true;
+        }
         self.replace_shown_preedit(preedit.as_ref().map_or("", |preedit| &preedit.text));
         self.preedit = preedit;
         changed
@@ -275,7 +296,10 @@ impl TextField {
     /// Makes the text that an input method shows part of the text.
     pub fn commit_preedit(&mut self) -> bool {
         match self.take_preedit() {
-            Some(preedit) => self.edit(self.selected.range(), &preedit.text, EditType::InsertChars),
+            Some(preedit) => {
+                self.made_room = false;
+                self.edit(self.selected.range(), &preedit.text, EditType::InsertChars)
+            }
             None => false,
         }
     }
@@ -283,7 +307,8 @@ impl TextField {
     /// Puts in what an input method commits, in place of what it showed.
     pub fn commit(&mut self, text: &str) -> bool {
         self.take_preedit();
-        self.type_text(text)
+        self.made_room = false;
+        self.put_in(text, EditType::InsertChars)
     }
 
     /// Deletes what is selected, and around the caret what an input method asks for, in bytes. A
@@ -361,7 +386,7 @@ impl TextField {
         self.commit_preedit();
         let (offset, affinity) = self.lines.hit(point);
         let range = match count {
-            2 => self.word_at(offset),
+            2 => self.word_at(self.lines.letter_at(point)),
             3 => {
                 let line = self.lines.line_of_offset(offset);
                 let end = self.lines.line_text(line).end;
@@ -523,12 +548,11 @@ impl TextField {
         self.buffer.len()
     }
 
-    /// The word at a place, or what is between two words, within its line.
-    fn word_at(&self, offset: usize) -> Range<usize> {
-        let line = self.lines.line_text(self.lines.line_of_offset(offset));
+    /// The word that a letter is in, or what is between two words, within its line.
+    fn word_at(&self, letter: usize) -> Range<usize> {
+        let line = self.lines.line_text(self.lines.line_of_offset(letter));
         let text = self.buffer.slice_to_cow(line.clone());
-        // The place behind the last letter is that letter's.
-        let at = (offset - line.start).min(text.len().saturating_sub(1));
+        let at = letter - line.start;
         let mut between = 0;
         for (start, word) in text.unicode_word_indices() {
             let end = start + word.len();
@@ -544,6 +568,11 @@ impl TextField {
     }
 
     // -- The buffer --
+
+    /// Puts text in place of what is selected. Nothing for it is no edit.
+    fn put_in(&mut self, text: &str, edit_type: EditType) -> bool {
+        !cleaned(text, self.one_line).is_empty() && self.replace_selected(text, edit_type)
+    }
 
     fn replace_selected(&mut self, text: &str, edit_type: EditType) -> bool {
         self.commit_preedit();
@@ -590,12 +619,13 @@ impl TextField {
     }
 }
 
-/// The text with `"\n"` as its only break. In one line the breaks at its ends go, and each one
-/// between is a space.
+/// The text with `"\n"` for each `"\r\n"` and `"\r"`. In one line the breaks at its ends go, with
+/// those of Unicode, which start a row too, and each one between is a space.
 pub(crate) fn cleaned(text: &str, one_line: bool) -> String {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    if one_line && text.contains('\n') {
-        text.trim_matches('\n').replace('\n', " ")
+    if one_line {
+        let is_break = |c| matches!(c, '\n' | '\u{2028}' | '\u{2029}');
+        text.trim_matches(is_break).replace(is_break, " ")
     } else {
         text
     }
@@ -682,6 +712,9 @@ mod tests {
         assert_eq!(cleaned(text, false), "\none\ntwo\nthree\n\nfour\n");
         assert_eq!(cleaned(text, true), "one two three  four");
         assert_eq!(cleaned(" one ", true), " one ");
+        let text = "\u{2028}one\u{2028}two\u{2029}\u{2028}";
+        assert_eq!(cleaned(text, true), "one two");
+        assert_eq!(cleaned(text, false), text);
 
         for (one_line, expected) in [(false, "a\nb\n|"), (true, "a b|")] {
             let mut field = field_of("", one_line, None);
@@ -830,11 +863,16 @@ mod tests {
         down.go(Motion::Down, false);
         assert_eq!(shown(&down), "wwwwww\ni\nwwwwww|ww");
 
-        let mut down = field(text);
-        down.go(Motion::Down, false);
-        down.set_width(Some(500.0));
-        down.go(Motion::Down, false);
-        assert_eq!(shown(&down), "wwwwww\ni\n|wwwwwwww");
+        for changes in [
+            (|field| field.set_width(Some(500.0))) as fn(&mut TextField),
+            |field| field.set_style(style(None)),
+        ] {
+            let mut down = field(text);
+            down.go(Motion::Down, false);
+            changes(&mut down);
+            down.go(Motion::Down, false);
+            assert_eq!(shown(&down), "wwwwww\ni\n|wwwwwwww");
+        }
     }
 
     #[test]
@@ -931,6 +969,52 @@ mod tests {
             let found = pressed(x, line, count).1;
             assert_eq!(found, selected, "{x} in line {line}, {count} presses");
         }
+    }
+
+    #[test]
+    fn two_presses_select_a_word_with_the_letter_pressed_on() {
+        for (text, width) in [
+            ("one two, three", None),
+            ("\u{4f60}\u{597d} ab\tc", None),
+            ("one two three four five six", Some(80.0)),
+            ("\u{5e9}\u{5dc}\u{5d5}\u{5dd} abc", None),
+            ("e\u{301}a, \u{1f468}\u{200d}\u{1f469}b", None),
+        ] {
+            for (start, letter) in text.grapheme_indices(true) {
+                let of_letter = start..start + letter.len();
+                let field = || field_of(text, false, width);
+                let mut boxes = Vec::new();
+                let shown = 0.0..f64::INFINITY;
+                field()
+                    .lines()
+                    .selection_boxes(of_letter.clone(), shown, |rect| boxes.push(rect));
+                // A space at a row's end has no box in the row.
+                for rect in boxes.iter().filter(|rect| rect.width() > 1.0) {
+                    for share in [0.1, 0.45, 0.55, 0.9] {
+                        let mut field = field();
+                        let x = rect.x0 + rect.width() * share;
+                        field.press(Point::new(x, rect.center().y), 2, false);
+                        let selected = field.selected().range();
+                        assert!(
+                            selected.start <= of_letter.start && of_letter.end <= selected.end,
+                            "{text:?}: {selected:?} at {share} of {of_letter:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn two_presses_behind_a_row_select_in_that_row() {
+        let mut field = field_of("one two three four five six", false, Some(80.0));
+        let row = field.lines().row(0);
+        field.press(Point::new(500.0, (row.top + row.bottom) / 2.0), 2, false);
+        let selected = field.selected().range();
+        assert!(
+            selected.start < row.text.end && selected.end >= row.text.end,
+            "{selected:?} for {row:?}"
+        );
     }
 
     #[test]
@@ -1056,6 +1140,69 @@ mod tests {
     }
 
     #[test]
+    fn what_is_composed_over_a_selection_is_one_step_with_it() {
+        let before = "one <two| three";
+        for composes in [
+            (|field| {
+                // As winit has it.
+                field.set_preedit(None);
+                field.commit("\u{4f60}");
+            }) as fn(&mut TextField),
+            |field| {
+                field.commit("\u{4f60}");
+                field.commit("\u{597d}");
+            },
+            |field| field.go(Motion::Left, false),
+        ] {
+            let mut field = field(before);
+            field.set_preedit(preedit("ni"));
+            composes(&mut field);
+            assert!(field.undo());
+            assert_eq!(shown(&field), before);
+        }
+
+        let mut given_up = field(before);
+        given_up.set_preedit(preedit("ni"));
+        given_up.set_preedit(None);
+        given_up.type_text("x");
+        given_up.undo();
+        assert_eq!(shown(&given_up), "one | three");
+        given_up.undo();
+        assert_eq!(shown(&given_up), before);
+    }
+
+    #[test]
+    fn nothing_put_in_leaves_the_selection() {
+        for puts_in in [
+            (|field| field.paste("")) as fn(&mut TextField) -> bool,
+            |field| field.paste("\n"),
+            |field| field.type_text(""),
+            |field| field.commit(""),
+        ] {
+            let mut field = field_of("one", true, None);
+            field.select_all();
+            assert!(!puts_in(&mut field));
+            assert_eq!(shown(&field), "<one|");
+        }
+    }
+
+    #[test]
+    fn an_undo_goes_past_what_the_app_took_back() {
+        let mut field = field("1|");
+        field.type_text("2");
+        field.go(Motion::Left, false);
+        field.type_text("a");
+        assert!(field.set_value("12", true));
+        assert!(field.undo());
+        assert_eq!(field.text(), "1");
+        assert!(field.redo());
+        assert_eq!(field.text(), "12");
+        let selected = field.selected();
+        assert!(!field.redo());
+        assert_eq!((field.text(), field.selected()), ("12".into(), selected));
+    }
+
+    #[test]
     fn a_preedit_is_committed_by_what_the_person_does_elsewhere() {
         for (does, after) in [
             (
@@ -1123,6 +1270,8 @@ mod tests {
         steps: Vec<String>,
         at: usize,
         last: Last,
+        /// A selection went for a preedit, and nothing is committed or typed since.
+        made_room: bool,
     }
 
     #[derive(Clone, Copy, PartialEq)]
@@ -1164,13 +1313,16 @@ mod tests {
         }
 
         fn go_to_step(&mut self, by: isize) -> bool {
-            let to = self.at.checked_add_signed(by);
-            let Some(to) = to.filter(|&to| to < self.steps.len()) else {
-                return false;
-            };
-            self.at = to;
-            self.text = self.steps[to].clone();
-            self.last = Last::Undone;
+            let before = self.text.clone();
+            while self.text == before {
+                let to = self.at.checked_add_signed(by);
+                let Some(to) = to.filter(|&to| to < self.steps.len()) else {
+                    return false;
+                };
+                self.at = to;
+                self.text = self.steps[to].clone();
+                self.last = Last::Undone;
+            }
             true
         }
     }
@@ -1233,6 +1385,7 @@ mod tests {
             steps: vec![first],
             at: 0,
             last: Last::Other,
+            made_room: false,
         };
         for step in 0..250 {
             let what = random.below(20);
@@ -1241,6 +1394,7 @@ mod tests {
             let commits_first = matches!(what, 0..=11 | 16..=18);
             if commits_first && let Some(text) = &held {
                 let head = field.selected().head;
+                plain.made_room = false;
                 plain.edit(head..head, text, Last::Typed);
                 assert!(field.commit_preedit(), "{context}");
             }
@@ -1250,12 +1404,18 @@ mod tests {
             match what {
                 0..=3 => {
                     let typed = TYPED[random.below(TYPED.len())];
+                    if std::mem::take(&mut plain.made_room) {
+                        plain.last = Last::Other;
+                    }
                     plain.edit(range, typed, Last::Typed);
                     field.type_text(typed);
                 }
                 4 => {
                     let pasted = random.text(3);
-                    plain.edit(range, &cleaned(&pasted, one_line), Last::Other);
+                    let new = cleaned(&pasted, one_line);
+                    if !new.is_empty() {
+                        plain.edit(range, &new, Last::Other);
+                    }
                     field.paste(&pasted);
                 }
                 5 if !one_line => {
@@ -1304,13 +1464,16 @@ mod tests {
                 }
                 12 | 13 => {
                     let text = ["", "n", "ni", "\u{4f60}h"][random.below(4)];
-                    if !text.is_empty() {
-                        plain.edit(range, "", Last::Other);
+                    if !text.is_empty() && !range.is_empty() {
+                        plain.last = Last::Other;
+                        plain.edit(range, "", Last::Typed);
+                        plain.made_room = true;
                     }
                     field.set_preedit(preedit(text));
                 }
                 14 => {
                     let text = TYPED[random.below(TYPED.len())];
+                    plain.made_room = false;
                     plain.edit(range, text, Last::Typed);
                     field.commit(text);
                 }
