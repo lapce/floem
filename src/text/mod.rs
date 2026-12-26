@@ -13,6 +13,8 @@ use std::ops::Range;
 
 mod layout;
 mod layout_state;
+#[expect(dead_code, reason = "the text views come next")]
+mod lines;
 mod placement;
 
 pub use floem_renderer::text::{

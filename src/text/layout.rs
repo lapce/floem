@@ -1,5 +1,6 @@
 use std::{
     cell::RefCell,
+    cmp::Ordering,
     collections::HashMap,
     hash::BuildHasher,
     num::NonZeroU8,
@@ -20,7 +21,7 @@ use parley::{
     style::{OverflowWrap, StyleProperty, TextWrapMode},
 };
 use peniko::{
-    Fill, FontData,
+    Color, Fill, FontData,
     kurbo::{Affine, Point, Size},
 };
 use swash::{FontRef, scale::ScaleContext, zeno};
@@ -362,6 +363,20 @@ impl TabInfo {
             shift += tab_len - 1;
         }
         pos - shift
+    }
+
+    /// The spaces that a place in the shown text is between, for a tab.
+    fn tab_around(&self, pos: usize) -> Option<Range<usize>> {
+        let mut shift = 0;
+        self.tabs
+            .iter()
+            .map(|&(tab_orig, tab_len)| {
+                let start = tab_orig + shift;
+                shift += tab_len - 1;
+                start..start + tab_len
+            })
+            .take_while(|tab| tab.start < pos)
+            .find(|tab| pos < tab.end)
     }
 }
 
@@ -919,15 +934,34 @@ impl TextLayout {
                 Affinity::default(),
             ));
         }
-        Some(Cursor::from_point(
+        let cursor = Cursor::from_point(
             &self.layout,
             point.x as f32,
             (point.y + self.box_top()) as f32,
-        ))
+        );
+        let tab = (self.tab_info.as_ref()).and_then(|tabs| tabs.tab_around(cursor.index()));
+        Some(match tab {
+            // As with any letter, the nearer side of it. A place that is as far from both was hit
+            // from the space before it or behind it.
+            Some(tab) => {
+                let (before, behind) = (cursor.index() - tab.start, tab.end - cursor.index());
+                let is_behind = match before.cmp(&behind) {
+                    Ordering::Less => false,
+                    Ordering::Equal => cursor.affinity() == Affinity::Downstream,
+                    Ordering::Greater => true,
+                };
+                if is_behind {
+                    Cursor::from_byte_index(&self.layout, tab.end, Affinity::Upstream)
+                } else {
+                    Cursor::from_byte_index(&self.layout, tab.start, Affinity::Downstream)
+                }
+            }
+            None => cursor,
+        })
     }
 
     /// The visual line the caret at a source-text byte index is in, and its x.
-    fn caret(&self, idx: usize, affinity: Affinity) -> (usize, f64) {
+    pub(crate) fn caret(&self, idx: usize, affinity: Affinity) -> (usize, f64) {
         let idx = self.display_byte_index(idx);
         let after = Cluster::from_byte_index(&self.layout, idx);
         // Inside of a letter is its start.
@@ -1087,8 +1121,12 @@ impl TextLayout {
                         for cluster in run.visual_clusters() {
                             let cluster_range = cluster.text_range();
                             let cluster_advance = cluster.advance() as f64;
+                            // In text of two directions a row has a box for each stretch of
+                            // selected letters.
+                            let middle = cluster_offset + cluster_advance / 2.0;
                             if cluster_range.end > selection_range.start
                                 && cluster_range.start < selection_range.end
+                                && (bbox.x0..=bbox.x1).contains(&middle)
                             {
                                 for glyph in cluster.glyphs() {
                                     if let Some(bounds) = Self::glyph_outline_bounds(
@@ -1168,6 +1206,16 @@ impl TextLayout {
     /// Draws the layout at `origin` into the [`PaintCx`](crate::paint::PaintCx) a view's
     /// [`paint`](crate::View::paint) is given.
     pub fn draw(&self, renderer: &mut Renderer, origin: impl Into<Point>) {
+        self.draw_in_color(renderer, origin, None);
+    }
+
+    /// Draws the layout, all of it in `color` if there is one.
+    pub(crate) fn draw_in_color(
+        &self,
+        renderer: &mut Renderer,
+        origin: impl Into<Point>,
+        color: Option<Color>,
+    ) {
         let origin = origin.into() - peniko::kurbo::Vec2::new(0.0, self.box_top());
         for line in self.layout.lines() {
             let origin =
@@ -1188,7 +1236,7 @@ impl TextLayout {
                     .hint(false)
                     .normalized_coords(bytemuck::cast_slice(run.normalized_coords()))
                     .style(Fill::NonZero)
-                    .brush(glyph_run.style().brush.0)
+                    .brush(color.unwrap_or(glyph_run.style().brush.0))
                     .glyph_transform(glyph_transform)
                     .synthetic_bold(synthesis.embolden());
 
@@ -1757,6 +1805,87 @@ mod tests {
                     "{idx} {affinity:?}: {caret:?} in {bounds:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_selection_over_two_directions_covers_no_other_letters() {
+        register_fonts();
+        let family = families("Fira Sans");
+        let attrs = Attrs::new().family(&family).font_size(16.0);
+        let text = "abc \u{5e9}\u{5dc}\u{5d5}\u{5dd} def";
+        let layout = TextLayout::new_with_text(text, AttrsList::new(attrs), None);
+        // Of the Hebrew letters, which stand behind each other from the right, the first two and
+        // the "c" and the space before them all.
+        let selection = layout.selection_from_byte_range(2, 8);
+        let mut advances = Vec::new();
+        layout.selection_geometry_with(&selection, |x0, _, x1, _| advances.push((x0, x1)));
+        let mut drawn = Vec::new();
+        layout.selection_geometry_with_line_metrics(&selection, |x0, _, x1, _| {
+            drawn.push((x0, x1));
+        });
+        assert_eq!(
+            (advances.len(), drawn.len()),
+            (2, 2),
+            "{advances:?} {drawn:?}"
+        );
+        for (drawn, advance) in drawn.iter().zip(&advances) {
+            let (left, right) = (advance.0 - drawn.0, drawn.1 - advance.1);
+            assert!(
+                (0.0..2.0).contains(&left) && (0.0..2.0).contains(&right),
+                "{drawn:?} for letters from {} to {}",
+                advance.0,
+                advance.1
+            );
+        }
+    }
+
+    #[test]
+    fn a_hit_on_a_tab_goes_to_its_nearer_side() {
+        register_fonts();
+        let family = families("Fira Sans");
+        let attrs = Attrs::new().family(&family).font_size(16.0);
+        let mut layout = TextLayout::new();
+        layout.set_tab_width(8);
+        // They are 7, 1, 7, 8 and 2 spaces wide.
+        let text = "a\tb123456\t\u{e9}\tc\n\tdefghi\tj";
+        layout.set_text(text, AttrsList::new(attrs), None);
+        let mut tabs = 0;
+        for (row, line) in [(0, 0..text.len() - 10), (1, text.len() - 9..text.len())] {
+            for at in line.filter(|&at| text.as_bytes()[at] == b'\t') {
+                tabs += 1;
+                let left = layout.cursor_point(at, Affinity::Downstream).x;
+                let right = layout.cursor_point(at + 1, Affinity::Upstream).x;
+                for (share, expected) in [(0.1, at), (0.45, at), (0.55, at + 1), (0.9, at + 1)] {
+                    let y = layout.visual_line_metrics(row).unwrap().baseline - 1.0;
+                    let point = Point::new(left + (right - left) * share, y.into());
+                    let hit = layout.hit_test(point).expect("a cursor");
+                    let hit = layout.cursor_to_byte_index(&hit);
+                    assert_eq!(hit, expected, "{share} of the tab at {at}");
+                }
+            }
+        }
+        assert_eq!(tabs, 5);
+    }
+
+    #[test]
+    fn a_hit_on_a_tab_at_a_wrapped_rows_end_stays_in_the_row() {
+        register_fonts();
+        let family = families("Fira Sans");
+        let attrs = Attrs::new().family(&family).font_size(16.0);
+        let mut layout = TextLayout::new();
+        layout.set_tab_width(8);
+        layout.set_text("words\twords", AttrsList::new(attrs), None);
+        layout.set_size(80.0, 100.0);
+        assert_eq!(layout.visual_line_count(), 2);
+        let left = layout.cursor_point(5, Affinity::Downstream).x;
+        let right = layout.cursor_point(6, Affinity::Upstream).x;
+        // The tab is three spaces wide, and the second place is in the left half of the third.
+        for x in [left + 1.0, left + (right - left) * 0.7, right + 40.0] {
+            let hit = layout.hit_test(Point::new(x, 5.0)).expect("a cursor");
+            let (place, side) = (layout.cursor_to_byte_index(&hit), hit.affinity());
+            assert_eq!(place, if x > left + 1.0 { 6 } else { 5 }, "at {x}");
+            assert_eq!(layout.caret(place, side).0, 0, "at {x}: {hit:?}");
         }
     }
 

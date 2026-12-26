@@ -140,7 +140,7 @@ swash = { workspace = true }
 bytemuck = { workspace = true }
 read-fonts = { workspace = true }
 serde = { workspace = true, optional = true }
-floem_rope = { workspace = true, optional = true }
+floem_rope = { workspace = true }
 strum = { workspace = true, optional = true }
 strum_macros = { workspace = true, optional = true }
 floem_renderer.workspace = true
@@ -227,13 +227,12 @@ serde = [
   "dep:serde",
   "winit/serde",
   "peniko/serde",
-  "floem_rope?/serde",
+  "floem_rope/serde",
   "smallvec/serde",
   "floem-editor-core?/serde",
 ]
 editor = [
   "floem-editor-core",
-  "dep:floem_rope",
   "dep:strum",
   "dep:strum_macros",
 ]
