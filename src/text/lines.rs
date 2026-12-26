@@ -67,7 +67,8 @@ struct LineLeaf(Vec<Line>);
 /// What a run of lines comes to.
 ///
 /// A line's height is an `f32` that parley gives, and sums of those are exact in an `f64`: a
-/// line's top is the same number whichever way it is summed.
+/// line's top is the same number whichever way it is summed. A line stands at the whole pixel
+/// nearest to it, as in one layout of many lines.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Sums {
     lines: usize,
@@ -227,6 +228,24 @@ struct Found<'a> {
     line: &'a Line,
 }
 
+impl Found<'_> {
+    /// Where the line stands.
+    fn top(&self) -> f64 {
+        self.before.height.round()
+    }
+
+    /// The top and the bottom of one of its rows. Parley rounds both, and a bottom can come out
+    /// below the next row's top. Here it is that top.
+    fn row(&self, layout: &TextLayout, nth: usize) -> (f64, f64) {
+        let bottom = if nth + 1 < self.line.rows {
+            self.top() + row_top(layout, nth + 1)
+        } else {
+            (self.before.height + self.line.height).round()
+        };
+        (self.top() + row_top(layout, nth), bottom)
+    }
+}
+
 /// Where a caret stands.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Caret {
@@ -350,20 +369,19 @@ impl TextLines {
     pub fn row_at_height(&self, y: f64) -> usize {
         // `max` first: it makes a NaN 0.
         let y = y.max(0.0);
-        let found = self.found(self.index::<_, ByHeight>(y));
-        let inside = (y - found.before.height) as f32;
-        found.before.rows + row_at(&found.line.layout.borrow(), inside)
+        let (_, found) = self.line_at_height(y);
+        found.before.rows + row_at(&found.line.layout.borrow(), y - found.top())
     }
 
     pub fn row(&self, row: usize) -> Row {
         let (found, nth) = self.found_row(row);
         let layout = found.line.layout.borrow();
-        let metrics = metrics_of(&layout, nth);
         let text = row_text(&layout, nth);
+        let (top, bottom) = found.row(&layout, nth);
         Row {
             text: found.before.bytes + text.start..found.before.bytes + text.end,
-            top: found.before.height + f64::from(metrics.top),
-            bottom: found.before.height + f64::from(metrics.bottom),
+            top,
+            bottom,
         }
     }
 
@@ -375,13 +393,13 @@ impl TextLines {
         let inside = (offset - found.before.bytes).min(layout.text().len());
         let (row, x) = layout.caret(inside, affinity);
         let metrics = metrics_of(&layout, row);
-        let top = found.before.height;
+        let (top, bottom) = found.row(&layout, row);
         Caret {
             row: found.before.rows + row,
             x,
-            top: top + f64::from(metrics.top),
-            bottom: top + f64::from(metrics.bottom),
-            baseline: top + f64::from(metrics.baseline),
+            top,
+            bottom,
+            baseline: found.top() + f64::from(metrics.baseline),
             ascent: metrics.ascent.into(),
             descent: metrics.descent.into(),
         }
@@ -417,7 +435,7 @@ impl TextLines {
     }
 
     /// The boxes of a selection, for the lines within `shown`. A break that is selected is a
-    /// narrow box behind its line.
+    /// narrow box to the right of its line, also where the text runs to the left, as parley has it.
     pub fn selection_boxes(
         &self,
         selected: Range<usize>,
@@ -429,9 +447,10 @@ impl TextLines {
         }
         let first = self
             .line_of_offset(selected.start)
-            .max(self.index::<_, ByHeight>(shown.start.max(0.0)));
-        for Found { before, line } in self.lines_from(first) {
-            if before.bytes >= selected.end || before.height >= shown.end {
+            .max(self.line_at_height(shown.start.max(0.0)).0);
+        for found in self.lines_from(first) {
+            let Found { before, line } = found;
+            if before.bytes >= selected.end || found.top() >= shown.end {
                 break;
             }
             let layout = line.layout.borrow();
@@ -442,37 +461,32 @@ impl TextLines {
                 layout.selection_geometry_with_line_metrics(
                     &layout.selection_from_byte_range(start, end),
                     |x0, y0, x1, y1| {
-                        each(Rect::new(x0, before.height + y0, x1, before.height + y1));
+                        let (top, bottom) = found.row(&layout, row_at(&layout, (y0 + y1) / 2.0));
+                        each(Rect::new(x0, top, x1, bottom));
                     },
                 );
             }
             if selected.end > before.bytes + len && line.bytes > len {
-                let (row, x) = layout.caret(len, Affinity::Upstream);
+                let row = line.rows - 1;
                 let metrics = metrics_of(&layout, row);
                 let width = f64::from(metrics.ascent + metrics.descent) * BREAK_WIDTH;
-                let row_start = layout.visual_line_text_range(row).unwrap_or_default().start;
-                let rightwards = layout.caret(row_start, Affinity::Downstream).1 <= x;
-                let left = if rightwards { x } else { x - width };
-                each(Rect::new(
-                    left,
-                    before.height + f64::from(metrics.top),
-                    left + width,
-                    before.height + f64::from(metrics.bottom),
-                ));
+                let left = row_right(&layout, row);
+                let (top, bottom) = found.row(&layout, row);
+                each(Rect::new(left, top, left + width, bottom));
             }
         }
     }
 
     /// Draws the lines within `shown`, with the first line's top left at `origin`.
     pub fn draw(&self, renderer: &mut Renderer, origin: Point, shown: Range<f64>, color: Color) {
-        for Found { before, line } in
-            self.lines_from(self.index::<_, ByHeight>(shown.start.max(0.0)))
-        {
-            if before.height >= shown.end {
+        for found in self.lines_from(self.line_at_height(shown.start.max(0.0)).0) {
+            if found.top() >= shown.end {
                 break;
             }
-            let origin = Point::new(origin.x, origin.y + before.height);
-            line.layout
+            let origin = Point::new(origin.x, origin.y + found.top());
+            found
+                .line
+                .layout
                 .borrow()
                 .draw_in_color(renderer, origin, Some(color));
         }
@@ -487,6 +501,19 @@ impl TextLines {
         self.tree
             .count_unit::<U, C>(amount)
             .min(self.line_count() - 1)
+    }
+
+    /// The line that a height is in, by where the lines stand.
+    fn line_at_height(&self, y: f64) -> (usize, Found<'_>) {
+        // A line stands at a whole pixel up to `y` if its top is less than a half past it.
+        let past = y.floor() + 0.5;
+        let index = self.index::<_, ByHeight>(past);
+        let found = self.found(index);
+        if found.before.height == past {
+            (index - 1, self.found(index - 1))
+        } else {
+            (index, found)
+        }
     }
 
     fn found(&self, index: usize) -> Found<'_> {
@@ -541,7 +568,7 @@ impl TextLines {
             };
             match changed.last_mut() {
                 Some(before) if first < before.lines.end => {
-                    before.lines.end = end_line.max(before.lines.end);
+                    before.lines.end = end_line;
                     before.text.end = end;
                 }
                 _ => {
@@ -594,10 +621,7 @@ const BREAK_WIDTH: f64 = 0.25;
 
 /// What ends a row, "\n" aside, which is in no line's layout.
 fn is_break(c: char) -> bool {
-    matches!(
-        c,
-        '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
-    )
+    matches!(c, '\r' | '\u{2028}' | '\u{2029}')
 }
 
 /// The letter that `offset` is inside of. Parley can take a letter apart where the direction or
@@ -623,17 +647,28 @@ fn row_text(layout: &TextLayout, row: usize) -> Range<usize> {
 }
 
 /// The row of a line that a height in it is in.
-fn row_at(layout: &TextLayout, y: f32) -> usize {
+fn row_at(layout: &TextLayout, y: f64) -> usize {
     let (mut first, mut last) = (0, layout.visual_line_count() - 1);
     while first < last {
         let middle = (first + last) / 2;
-        if y < metrics_of(layout, middle).bottom {
+        if y < row_top(layout, middle + 1) {
             last = middle;
         } else {
             first = middle + 1;
         }
     }
     first
+}
+
+fn row_top(layout: &TextLayout, row: usize) -> f64 {
+    metrics_of(layout, row).top.into()
+}
+
+/// The right edge of a row's letters and spaces.
+fn row_right(layout: &TextLayout, row: usize) -> f64 {
+    let line = layout.parley_layout().get(row).expect("a row of the line");
+    let metrics = line.metrics();
+    f64::from(metrics.offset + metrics.inline_min_coord + metrics.advance)
 }
 
 fn metrics_of(layout: &TextLayout, row: usize) -> LineMetrics {
@@ -682,19 +717,26 @@ fn pieces(delta: &RopeDelta) -> Vec<(Range<usize>, Range<usize>)> {
 
 #[cfg(test)]
 mod tests {
-    use floem_renderer::text::{Attrs, FamilyOwned};
+    use floem_renderer::text::{Attrs, FamilyOwned, LineHeightValue};
     use floem_rope::DeltaBuilder;
 
     use super::*;
+    use crate::paint::{PaintEntry, PaintRecord};
+    use crate::prelude::css;
     use crate::text::FONT_CONTEXT;
+    use peniko::Brush;
 
     const FIRA_SANS: &[u8] = include_bytes!("../../examples/webgpu/fonts/FiraSans-Medium.ttf");
 
     fn style(align: Option<Alignment>) -> LineStyle {
-        FONT_CONTEXT
-            .lock()
-            .collection
-            .register_fonts(FIRA_SANS.to_vec().into(), None);
+        // Each time it is registered it is one font more.
+        static REGISTERED: std::sync::Once = std::sync::Once::new();
+        REGISTERED.call_once(|| {
+            let mut fonts = FONT_CONTEXT.lock();
+            fonts
+                .collection
+                .register_fonts(FIRA_SANS.to_vec().into(), None);
+        });
         let family = [
             FamilyOwned::Name("Fira Sans".into()),
             FamilyOwned::Name("sans-serif".into()),
@@ -705,6 +747,16 @@ mod tests {
             tab_width: 8,
             center_edge: TextBoxEdge::LineBox,
         }
+    }
+
+    fn sized(font_size: f32, line_height: f32) -> LineStyle {
+        let mut style = style(None);
+        let defaults = style.attrs.defaults();
+        let attrs = defaults
+            .font_size(font_size)
+            .line_height(LineHeightValue::Normal(line_height));
+        style.attrs = AttrsList::new(attrs);
+        style
     }
 
     fn lines(text: &str, width: Option<f32>) -> TextLines {
@@ -724,6 +776,12 @@ mod tests {
         layout: TextLayout,
     }
 
+    impl PlainLine {
+        fn stands(&self) -> f64 {
+            self.top.round()
+        }
+    }
+
     impl Plain {
         fn new(text: &str, style: &LineStyle, width: Option<f32>) -> Self {
             let mut raws: Vec<&str> = text.split_inclusive('\n').collect();
@@ -740,6 +798,7 @@ mod tests {
                 let mut layout = TextLayout::new();
                 layout.set_text(shown, style.attrs.clone(), style.align);
                 layout.set_tab_width(style.tab_width);
+                layout.set_text_center_edge(style.center_edge);
                 layout.set_overflow_wrap(OverflowWrap::BreakWord);
                 if let Some(width) = width {
                     layout.set_size(width, 0.0);
@@ -827,15 +886,22 @@ mod tests {
             );
         }
 
-        for (row, line, nth) in plain.rows() {
-            let metrics = line.layout.visual_line_metrics(nth).unwrap();
+        let mut tops: Vec<f64> = plain
+            .rows()
+            .map(|(_, line, nth)| {
+                let metrics = line.layout.visual_line_metrics(nth).unwrap();
+                line.stands() + f64::from(metrics.top)
+            })
+            .collect();
+        tops.push(plain.height().round());
+        for (row, _, _) in plain.rows() {
             let answer = lines.row(row);
-            assert_eq!(answer.top, line.top + f64::from(metrics.top), "{what}: top");
             assert_eq!(
-                answer.bottom,
-                line.top + f64::from(metrics.bottom),
-                "{what}: bottom"
+                (answer.top, answer.bottom),
+                (tops[row], tops[row + 1]),
+                "{what}: row {row}"
             );
+            assert_eq!(answer.top, answer.top.round(), "{what}: a whole pixel");
             assert_eq!(lines.row_at_height(answer.top), row, "{what}: a row's top");
             let above = answer.bottom - 0.01;
             assert_eq!(
@@ -871,23 +937,23 @@ mod tests {
             let inside = (offset - line.start).min(line.layout.text().len());
             for affinity in [Affinity::Upstream, Affinity::Downstream] {
                 let caret = lines.caret(offset, affinity);
-                if let Some(metrics) = line.layout.line_metrics_at(inside, affinity) {
+                if !line.layout.text().is_empty() {
                     let point = line.layout.cursor_point(inside, affinity);
                     assert_eq!(
-                        (caret.x, caret.baseline, caret.top, caret.bottom),
-                        (
-                            point.x,
-                            line.top + point.y,
-                            line.top + f64::from(metrics.top),
-                            line.top + f64::from(metrics.bottom)
-                        ),
+                        (caret.x, caret.baseline),
+                        (point.x, line.stands() + point.y),
                         "{what}: caret at {offset}"
                     );
                 }
                 let row = lines.row(caret.row);
                 assert_eq!((row.top, row.bottom), (caret.top, caret.bottom), "{what}");
                 // A tab is laid out as spaces, and what joins a letter goes onto the last one.
+                // Where the paragraph runs to the left, parley takes a hit behind the rightmost letter
+                // of a row that a separator ends for one before it.
+                let ends_with_a_separator =
+                    text[row.text.end..].starts_with(['\u{2028}', '\u{2029}']);
                 if is_letter_boundary(&rope, offset)
+                    && !ends_with_a_separator
                     && !["\t\u{301}", "\t\u{200d}"]
                         .iter()
                         .any(|pair| text.contains(pair))
@@ -907,16 +973,20 @@ mod tests {
                 random.below(plain.height() as usize + 60) as f64 - 30.0,
             );
             let (hit, affinity) = lines.hit(point);
-            let y = point.y.clamp(0.0, plain.height() - 0.01);
-            let line = plain.lines.iter().rfind(|line| line.top <= y).unwrap();
-            let cursor = line
-                .layout
-                .hit_test(Point::new(point.x, y - line.top))
-                .unwrap();
+            // Parley's rows can overlap by a pixel, so it is asked at the row's middle.
+            let row = tops[..tops.len() - 1]
+                .iter()
+                .rposition(|top| *top <= point.y);
+            let row = row.unwrap_or(0);
+            let (_, line, nth) = plain.rows().nth(row).unwrap();
+            let metrics = line.layout.visual_line_metrics(nth).unwrap();
+            let middle = f64::from((metrics.top + metrics.bottom) / 2.0);
+            let cursor = line.layout.hit_test(Point::new(point.x, middle)).unwrap();
             let inside = line.layout.cursor_to_byte_index(&cursor);
-            let behind_a_break = cursor.affinity() == Affinity::Upstream
-                && line.layout.text()[..inside].ends_with('\r');
-            let expected = line.start + inside - usize::from(behind_a_break);
+            // Behind a break is the next row.
+            let ahead = &line.layout.text()[..inside];
+            let shown = ahead.strip_suffix(is_break).unwrap_or(ahead);
+            let expected = (line.start + shown.len()).max(lines.row(row).text.start);
             if is_letter_boundary(&rope, expected) {
                 assert_eq!(hit, expected, "{what}: hit at {point:?}");
             }
@@ -947,20 +1017,24 @@ mod tests {
                     .layout
                     .selection_from_byte_range(start - line.start, end - line.start);
                 line.layout
-                    .selection_geometry_with_line_metrics(&selection, |x0, y0, x1, y1| {
-                        expected.push(Rect::new(x0, line.top + y0, x1, line.top + y1));
+                    .selection_geometry_with_line_metrics(&selection, |x0, y0, x1, _| {
+                        let top = line.stands() + y0;
+                        let row = tops.iter().rposition(|at| *at <= top).unwrap();
+                        expected.push(Rect::new(x0, tops[row], x1, tops[row + 1]));
                     });
             }
             let break_at = line.start + len;
             let has_break = line.bytes > len;
             if has_break && selected.start < line.start + line.bytes && selected.end > break_at {
-                let bottom = line.top + line.layout.size().height;
-                let drawn = boxes.get(expected.len()).copied().unwrap_or_default();
-                assert_eq!(
-                    drawn.y1, bottom,
-                    "{what}: the box of a break in {selected:?}"
-                );
-                expected.push(drawn);
+                // Behind all of the last row's letters, and a quarter of their height wide.
+                let nth = line.layout.visual_line_count() - 1;
+                let row = line.first_row + nth;
+                let metrics = line.layout.visual_line_metrics(nth).unwrap();
+                let parleys = line.layout.parley_layout().get(nth).unwrap();
+                let run = parleys.metrics();
+                let left = f64::from(run.offset + run.advance);
+                let width = f64::from(metrics.ascent + metrics.descent) / 4.0;
+                expected.push(Rect::new(left, tops[row], left + width, tops[row + 1]));
             }
         }
         assert_eq!(boxes, expected, "{what}: the boxes of {selected:?}");
@@ -995,6 +1069,9 @@ mod tests {
                 "\n",
                 "\n\n",
                 "\r\n",
+                "\u{2028}",
+                "\u{2029}",
+                "\u{b}",
                 "\t",
                 "\u{6f22}\u{5b57}",
                 "\u{5e9}\u{5dc}\u{5d5}\u{5dd} ",
@@ -1014,6 +1091,17 @@ mod tests {
             text
         }
 
+        fn style(&mut self) -> LineStyle {
+            let sizes = [(14.0, 1.0), (13.5, 1.0), (13.0, 1.5), (14.0, 1.4)];
+            let (font_size, line_height) = sizes[self.below(sizes.len())];
+            let edges = [TextBoxEdge::LineBox, TextBoxEdge::Cap, TextBoxEdge::XHeight];
+            LineStyle {
+                align: [None, Some(Alignment::Center), Some(Alignment::End)][self.below(3)],
+                center_edge: edges[self.below(edges.len())],
+                ..sized(font_size, line_height)
+            }
+        }
+
         fn width(&mut self) -> Option<f32> {
             [None, Some(60.0), Some(133.3), Some(320.0)][self.below(4)]
         }
@@ -1028,8 +1116,8 @@ mod tests {
         ] {
             let mut random = Random(seed);
             let mut text = random.text(60);
-            let align = [None, Some(Alignment::Center), Some(Alignment::End)][random.below(3)];
-            let mut lines = TextLines::new(&Rope::from(&text), style(align), random.width());
+            let style = random.style();
+            let mut lines = TextLines::new(&Rope::from(&text), style, random.width());
             for step in 0..40 {
                 let what = match random.below(10) {
                     0 => {
@@ -1042,8 +1130,7 @@ mod tests {
                         "text"
                     }
                     2 => {
-                        let align = [None, Some(Alignment::Center)][random.below(2)];
-                        lines.set_style(style(align));
+                        lines.set_style(random.style());
                         "style"
                     }
                     _ => {
@@ -1072,7 +1159,11 @@ mod tests {
                     }
                 };
                 let what = format!("seed {seed:x}, step {step}, {what}");
-                assert_answers(&lines, &text, &mut random, &what);
+                // Parley takes a mark onto a separator before it and then finds no break there.
+                let is_mark = |rest: &str| rest.starts_with(['\u{301}', '\u{200d}']);
+                if !text.split(['\u{2028}', '\u{2029}']).skip(1).any(is_mark) {
+                    assert_answers(&lines, &text, &mut random, &what);
+                }
             }
         }
     }
@@ -1142,6 +1233,104 @@ mod tests {
         let lines = lines(&"m".repeat(40), Some(80.0));
         assert!(lines.row_count() > 4);
         assert!(lines.size().width <= 80.0);
+    }
+
+    #[test]
+    fn lines_stand_where_one_layout_has_them() {
+        let text = "a\nb\nc\nd\ne\nf\ng";
+        for (font_size, line_height) in [(13.0, 1.5), (14.0, 1.4), (13.5, 1.0), (14.0, 1.0)] {
+            let style = sized(font_size, line_height);
+            let lines = TextLines::new(&Rope::from(text), style.clone(), None);
+            let mut layout = TextLayout::new();
+            layout.set_text(text, style.attrs, None);
+            for row in 0..7 {
+                let metrics = layout.visual_line_metrics(row).unwrap();
+                let caret = lines.caret(row * 2, Affinity::Downstream);
+                assert_eq!(
+                    (caret.top, caret.baseline),
+                    (metrics.top.into(), metrics.baseline.into()),
+                    "row {row} of {font_size} px at {line_height}"
+                );
+                if row < 6 {
+                    assert_eq!(caret.bottom, lines.row(row + 1).top);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn another_style_lays_the_lines_out_anew() {
+        let mut lines = lines("one\ntwo", None);
+        let before = lines.size();
+        lines.set_style(sized(28.0, 1.0));
+        assert_eq!(lines.size().height, before.height * 2.0);
+        let len = lines.len();
+        let mut delta = DeltaBuilder::new(len);
+        delta.replace(len..len, Rope::from("\nthree"));
+        lines.edit(&delta.build(), &Rope::from("one\ntwo\nthree"));
+        assert_eq!(lines.size().height, before.height * 3.0);
+    }
+
+    /// The baselines and the colours that are drawn, for the lines within `shown`.
+    fn drawn(lines: &TextLines, origin: Point, shown: Range<f64>) -> (Vec<f64>, Vec<Brush>) {
+        let record = PaintRecord::new(Size::new(400.0, 400.0), 1.0);
+        let mut renderer = Renderer::Recording(record);
+        lines.draw(&mut renderer, origin, shown, css::RED);
+        let Renderer::Recording(record) = renderer else {
+            unreachable!()
+        };
+        let (mut baselines, mut brushes) = (Vec::new(), Vec::new());
+        for entry in record.entries() {
+            if let PaintEntry::Glyphs { glyphs, brush, .. } = entry {
+                baselines.extend(glyphs.iter().map(|glyph| glyph.baseline.y));
+                brushes.push(brush.clone());
+            }
+        }
+        baselines.dedup();
+        brushes.dedup();
+        (baselines, brushes)
+    }
+
+    #[test]
+    fn the_lines_in_view_are_drawn_where_they_stand() {
+        let text = "a\nb\nc\nd\ne\nf\ng";
+        let lines = TextLines::new(&Rope::from(text), sized(13.0, 1.5), None);
+        let origin = Point::new(5.0, -30.0);
+        let baseline = |row: usize| -30.0 + lines.caret(row * 2, Affinity::Upstream).baseline;
+        for (shown, rows) in [
+            (0.0..f64::MAX, 0..7),
+            (0.0..1.0, 0..1),
+            (0.0..20.0, 0..1),
+            (0.0..20.5, 0..2),
+            // The second line stands at 20, half a pixel below the sum of the heights.
+            (19.7..20.0, 0..1),
+            (20.0..60.0, 1..4),
+        ] {
+            let (baselines, brushes) = drawn(&lines, origin, shown.clone());
+            let expected: Vec<f64> = rows.map(baseline).collect();
+            assert_eq!(baselines, expected, "{shown:?}");
+            assert_eq!(brushes, [Brush::Solid(css::RED)]);
+        }
+    }
+
+    #[test]
+    fn a_selected_break_has_a_box_behind_all_of_its_line() {
+        for text in [
+            "abc \u{5e9}\u{5dc}\n",
+            "\u{5e9}\u{5dc} abc\n",
+            "\u{5e9}\u{5dc}\n",
+        ] {
+            let lines = lines(text, None);
+            let mut boxes = Vec::new();
+            lines.selection_boxes(0..text.len(), 0.0..f64::MAX, |rect| boxes.push(rect));
+            let line_break = boxes.pop().expect("a box");
+            for letters in boxes {
+                assert!(
+                    letters.x1 < line_break.x0 + 2.0,
+                    "{letters:?} {line_break:?}"
+                );
+            }
+        }
     }
 
     #[test]
