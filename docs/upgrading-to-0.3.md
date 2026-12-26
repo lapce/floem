@@ -146,6 +146,21 @@ What the handler of each is given:
 
 A position is from the view's own top left corner, as before.
 
+`e.button` is `None` for a finger. A handler for the first button and for a finger asks for both:
+
+```rust
+use floem::prelude::*;
+use floem::ui_events::pointer::PointerButton;
+
+fn pressed(view: Stack, press: fn()) -> impl IntoView {
+    view.on_event_stop(listener::PointerDown, move |_, e| {
+        if e.button.is_none_or(|button| button == PointerButton::Primary) {
+            press();
+        }
+    })
+}
+```
+
 The space bar is `Key::Character(" ".into())`. `NamedKey::Space` is gone, and so are `floem::keyboard` and `floem::pointer`: `Key`, `NamedKey`, `Modifiers` and `Code` are in the prelude.
 
 `Modifiers` has other questions to ask:
@@ -765,6 +780,8 @@ impl IntoView for Note {
 - When the focused view is hidden or removed, the focus goes to the nearest view around it that can have it. It used to stay on a hidden view, and to go with a removed one.
 - The Tab key passes over the views inside a disabled view.
 - A `popout_menu` opens when the button is let go. It used to open on the press.
+- A finger on the window sends `PointerDown`, `PointerMove`, `PointerUp` and `Click` to the views under it. 0.2 did nothing with a finger.
+- Only the first button of the mouse moves a `Slider`. Any button used to.
 - A notch of the wheel goes another distance: 120 pixels on Linux and 100 on Windows, where the user's setting counts, and a line on macOS 40. It was 60 pixels everywhere. A listener that zooms or steps by the wheel wants another factor.
 - A `Scroll` glides to where the wheel or a press beside the bar's handle takes it, and `on_scroll` hears each frame of that. It rests there within a fifth of a second. `ScrollCustomStyle::smooth_wheel(false)` makes it jump, for a whole app in a rule for `ScrollClass`.
 - A `Scroll` shows its content on whole pixels of the screen, and `on_scroll` tells the place that shows.
@@ -781,6 +798,7 @@ impl IntoView for Note {
 - Shift with a click selects up to the click. It used to put the caret there.
 - Ctrl+Right with no word left goes to the end of the text, and Ctrl+Delete deletes up to there. They used to do nothing.
 - A finger puts the caret where it taps, and one that moves leaves it.
+- An input that the Tab key comes to selects its text. It used to put the caret where it was before.
 - What a key does goes by the keys held with it. Alt with an arrow does nothing in an input on Linux and Windows and goes on to the views around it. It used to act as the arrow alone.
 
 ### The editor
@@ -810,6 +828,7 @@ impl IntoView for Note {
 | `Dropdown::custom`, `Dropdown::list_item_view` | a function of `&T` |
 | `Checkbox::new`, `RadioButton::new` | give a `Checkbox` and a `RadioButton<T>` |
 | `Button::new`, `Menu::new` | nothing |
+| `TextInput::placeholder` | a text, such as a `String` or a `&str`, or a closure that gives it, not every `Into<String>` |
 | `RichSpan::weight`, `text_style`, `stretch` | `FontWeight`, `FontStyle`, `FontWidth` |
 | `text::TextLayout::set_text` | a third argument, the alignment or `None` |
 | `PaintCx::is_drag_paint` | a `ViewId` or an `ElementId` |
