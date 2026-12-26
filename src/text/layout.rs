@@ -349,7 +349,6 @@ impl TabInfo {
         pos + shift
     }
 
-    /// Inside a tab it is the nearer of its sides.
     fn display_to_orig(&self, pos: usize) -> usize {
         let mut shift = 0usize;
         for &(tab_orig, tab_len) in &self.tabs {
@@ -358,12 +357,22 @@ impl TabInfo {
                 break;
             }
             if pos < tab_display + tab_len {
-                let is_behind = (pos - tab_display) * 2 >= tab_len;
-                return tab_orig + usize::from(is_behind);
+                return tab_orig;
             }
             shift += tab_len - 1;
         }
         pos - shift
+    }
+
+    /// The spaces that a place in the shown text is between, for a tab.
+    fn tab_around(&self, pos: usize) -> Option<Range<usize>> {
+        self.tabs
+            .iter()
+            .map(|&(tab_orig, tab_len)| {
+                let start = self.orig_to_display(tab_orig);
+                start..start + tab_len
+            })
+            .find(|tab| tab.start < pos && pos < tab.end)
     }
 }
 
@@ -921,11 +930,20 @@ impl TextLayout {
                 Affinity::default(),
             ));
         }
-        Some(Cursor::from_point(
+        let cursor = Cursor::from_point(
             &self.layout,
             point.x as f32,
             (point.y + self.box_top()) as f32,
-        ))
+        );
+        let tab = (self.tab_info.as_ref()).and_then(|tabs| tabs.tab_around(cursor.index()));
+        Some(match tab {
+            // As with any letter, the nearer side of it.
+            Some(tab) if (cursor.index() - tab.start) * 2 < tab.len() => {
+                Cursor::from_byte_index(&self.layout, tab.start, Affinity::Downstream)
+            }
+            Some(tab) => Cursor::from_byte_index(&self.layout, tab.end, Affinity::Upstream),
+            None => cursor,
+        })
     }
 
     /// The visual line the caret at a source-text byte index is in, and its x.
@@ -1834,6 +1852,27 @@ mod tests {
             }
         }
         assert_eq!(tabs, 4);
+    }
+
+    #[test]
+    fn a_hit_on_a_tab_at_a_wrapped_rows_end_stays_in_the_row() {
+        register_fonts();
+        let family = families("Fira Sans");
+        let attrs = Attrs::new().family(&family).font_size(16.0);
+        let mut layout = TextLayout::new();
+        layout.set_tab_width(8);
+        layout.set_text("words\twords", AttrsList::new(attrs), None);
+        layout.set_size(80.0, 100.0);
+        assert_eq!(layout.visual_line_count(), 2);
+        let left = layout.cursor_point(5, Affinity::Downstream).x;
+        let right = layout.cursor_point(6, Affinity::Upstream).x;
+        // The tab is three spaces wide, and the second place is in the left half of the third.
+        for x in [left + 1.0, left + (right - left) * 0.7, right + 40.0] {
+            let hit = layout.hit_test(Point::new(x, 5.0)).expect("a cursor");
+            let (place, side) = (layout.cursor_to_byte_index(&hit), hit.affinity());
+            assert_eq!(place, if x > left + 1.0 { 6 } else { 5 }, "at {x}");
+            assert_eq!(layout.caret(place, side).0, 0, "at {x}: {hit:?}");
+        }
     }
 
     #[test]
