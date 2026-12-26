@@ -3644,6 +3644,46 @@ mod tests {
     }
 
     #[test]
+    fn a_pen_clicks_where_its_tip_is_at_scale_2() {
+        use winit::event::{
+            ButtonSource, PointerSource, TabletToolButton, TabletToolData, TabletToolKind,
+        };
+        let (mut harness, log) = places_heard_at_scale_2();
+        let press = |state| winit::event::WindowEvent::PointerButton {
+            device_id: None,
+            state,
+            position: (
+                if state == ElementState::Pressed {
+                    120.
+                } else {
+                    124.
+                },
+                100.,
+            )
+                .into(),
+            primary: true,
+            button: ButtonSource::TabletTool {
+                kind: TabletToolKind::Pen,
+                button: TabletToolButton::Contact,
+                data: TabletToolData::default(),
+            },
+            is_macos_activation_click: false,
+        };
+        harness.send(press(ElementState::Pressed));
+        harness.send(winit::event::WindowEvent::PointerMoved {
+            device_id: None,
+            position: (124., 100.).into(),
+            primary: true,
+            source: PointerSource::TabletTool {
+                kind: TabletToolKind::Pen,
+                data: TabletToolData::default(),
+            },
+        });
+        harness.send(press(ElementState::Released));
+        assert_eq!(*log.borrow(), PRESS_MOVE_RELEASE);
+    }
+
+    #[test]
     fn two_fingers_on_two_buttons_are_two_presses() {
         let root = TestRoot::new();
         let log = Log::default();
