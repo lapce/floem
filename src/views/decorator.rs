@@ -241,6 +241,8 @@ pub trait Decorators: IntoView {
 
     /// Mark the current view as draggable with default configuration.
     ///
+    /// The mouse's first button drags it, or a finger.
+    ///
     /// Uses default threshold of 3.0 pixels, 300ms animation, and linear easing.
     fn draggable(self) -> Self::Intermediate {
         self.draggable_with_config(crate::event::DragConfig::default)
@@ -266,7 +268,7 @@ pub trait Decorators: IntoView {
     ) -> Self::Intermediate {
         self.on_event_stop(listener::PointerDown, |cx, pbe| {
             if let Some(pointer_id) = pbe.pointer.pointer_id
-                && pointer_id.is_primary_pointer()
+                && crate::event::is_first_button(pbe.button)
             {
                 cx.request_pointer_capture(pointer_id);
             }

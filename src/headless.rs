@@ -582,7 +582,7 @@ impl HeadlessHarness {
         }
     }
 
-    fn mouse_button(
+    pub(crate) fn mouse_button(
         &self,
         x: f64,
         y: f64,

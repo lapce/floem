@@ -7,7 +7,7 @@ use crate::{
     Renderer,
     context::{PaintCx, UpdateCx},
     event::{
-        Event, EventPropagation, ImeEvent, LayoutChanged, VisualChanged, listener,
+        Event, EventPropagation, ImeEvent, LayoutChanged, VisualChanged, is_first_button, listener,
         listener::UpdatePhaseBoxTreeCommit,
     },
     kurbo::{BezPath, Line, Point, Rect, Size, Vec2},
@@ -1404,9 +1404,9 @@ fn editor_content(
                     }
                     id.request_focus();
                     id.request_paint();
-                    if pointer.is_primary_pointer() {
+                    if is_first_button(*button) {
                         editor.get_untracked().pointer_down_primary(state);
-                    } else if button.is_some_and(|b| b == PointerButton::Secondary) {
+                    } else if *button == Some(PointerButton::Secondary) {
                         editor.get_untracked().right_click(state);
                     }
                 },
@@ -1420,8 +1420,10 @@ fn editor_content(
             })
             .on_event_cont(
                 listener::PointerUp,
-                move |_cx, PointerButtonEvent { state, .. }| {
-                    editor.get_untracked().pointer_up(state);
+                move |_cx, PointerButtonEvent { button, state, .. }| {
+                    if is_first_button(*button) {
+                        editor.get_untracked().pointer_up(state);
+                    }
                 },
             )
             .on_event(

@@ -41,6 +41,11 @@ pub use dispatch::*;
 
 use crate::ElementId;
 
+/// Whether a press does what the mouse's first button does. A finger has no button.
+pub(crate) fn is_first_button(button: Option<PointerButton>) -> bool {
+    matches!(button, None | Some(PointerButton::Primary))
+}
+
 use std::any::Any;
 
 // Trait for custom events
