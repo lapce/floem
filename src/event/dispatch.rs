@@ -2776,6 +2776,11 @@ impl RouteCx<'_, '_> {
 
         match res {
             ClickResult::Click(click_hit) => {
+                for target in click_hit.iter() {
+                    self.gcx
+                        .window_state
+                        .mark_style_dirty_selector(*target, StyleSelector::Active);
+                }
                 self.push_interaction_events(
                     click_hit.last().copied(),
                     count,
@@ -3490,6 +3495,17 @@ mod tests {
         assert!(views.iter().all(|&id| is_red(&mut harness, id)), "pressed");
         harness.pointer_up(-1., 20.);
         assert_eq!(clicks.get(), 0);
+        for id in views {
+            assert!(!is_red(&mut harness, id), "{id:?}");
+        }
+    }
+
+    #[test]
+    fn a_quick_release_on_the_neighbour_ends_the_look_of_every_pressed_view() {
+        let (mut harness, views, _) = a_card_with_a_button();
+        harness.pointer_down(99., 20.);
+        assert!(views.iter().all(|&id| is_red(&mut harness, id)), "pressed");
+        harness.pointer_up(101., 20.);
         for id in views {
             assert!(!is_red(&mut harness, id), "{id:?}");
         }
