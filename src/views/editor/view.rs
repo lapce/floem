@@ -1741,7 +1741,9 @@ mod tests {
                     let at = (left, n as f64 * line_height);
                     assert_eq!((*x, *y), at, "row {n} at {width}");
                     if n + 1 < rows {
-                        assert_eq!(*painted_width, x_of(&ed, row(n).end), "row {n} at {width}");
+                        // With some fonts the space that the row ends with is past the edge.
+                        let end = x_of(&ed, row(n).end).min(ed.wrap_edge());
+                        assert_eq!(*painted_width, end, "row {n} at {width}");
                     }
                 }
                 assert!(painted[0].2 > 0.0, "the indent is painted: {painted:?}");
@@ -1795,14 +1797,17 @@ mod tests {
         let LineRegion { x, width, .. } = cursor_caret(ed, offset, false, affinity);
         let view = ed.viewport.get_untracked();
         // At the end of the widest line half of it is beyond the text, wrapped or not.
-        let beyond = if x + width < edge { 1.0 } else { 0.01 };
+        let widest = ed.max_line_width();
+        let beyond = if widest < edge { 1.0 } else { 0.01 };
         assert!(
             x + 1.0 >= view.x0 && x + width <= view.x1 + beyond,
             "{when}: the caret at {x}, {width} wide, the view {view:?}"
         );
-        let widest = ed.max_line_width();
         assert!(widest <= edge, "{when}: {widest} wide, wrapped at {edge}");
-        assert!(view.x1 <= edge.max(view.width()) + 0.01, "{when}: {view:?}");
+        let end = edge.max(view.width());
+        assert!(view.x1 <= end + 0.01, "{when}: {view:?}");
+        let block = cursor_caret(ed, offset, true, affinity);
+        assert!(block.x + block.width <= edge + 0.01, "{when}: {block:?}");
         let (above, _) = ed.points_of_offset(offset, affinity);
         assert!(above.x <= edge, "{when}: a window opens at {above:?}");
         (x + width, edge)
@@ -1830,7 +1835,7 @@ mod tests {
                 ed.cursor.update(|cursor| cursor.set_insert(caret));
                 harness.settle().unwrap();
                 let mut at_edge = 0;
-                for n in 1..=100 {
+                for n in 1.. {
                     ed.receive_char(typed);
                     harness.settle().unwrap();
                     let when = format!("{wrap}, {n} of {typed:?} before {after:?}");
@@ -1838,11 +1843,11 @@ mod tests {
                     let offset = ed.cursor.with_untracked(|c| c.offset());
                     assert_eq!(offset, before.len() + n, "{when}");
                     at_edge += usize::from(right == edge);
+                    if at_edge > 10 {
+                        break;
+                    }
+                    assert!(n < 1000, "{when}: the caret at {right}");
                 }
-                assert!(
-                    at_edge > 10,
-                    "{wrap}, {typed:?}: {at_edge} times at the edge"
-                );
                 ed.receive_char("z");
                 harness.settle().unwrap();
                 let when = format!("{wrap}, z after {typed:?} before {after:?}");
