@@ -99,6 +99,7 @@
 - Editor: a letter in a long file with wrapped lines costs no more than in a short one [#1394](https://github.com/lapce/floem/pull/1394).
 - A `Tab` computes the styles of the tab it shows, and not of the hidden ones [#895](https://github.com/lapce/floem/pull/895).
 - Editor: `rope_diff` takes at most 16 MB beside its texts. It took 1.6 GB for 20,000 changed lines on each side [#1392](https://github.com/lapce/floem/pull/1392).
+- Editor: `WordCursor::find_enclosing_pair` takes no longer with brackets inside brackets, and `find_enclosing_pair_within` looks no further than a limit [#1402](https://github.com/lapce/floem/pull/1402).
 - Vello draws faster [#921](https://github.com/lapce/floem/pull/921), and a cursor key in a very long wrapped line of the editor is fast [#1321](https://github.com/lapce/floem/pull/1321).
 
 ### Bug Fixes
@@ -122,6 +123,7 @@
 - Editor: it fills the room it is given when that grows [#893](https://github.com/lapce/floem/pull/893).
 - Editor: taking a selection away no longer panics [#890](https://github.com/lapce/floem/pull/890).
 - Editor: the commands to the next unmatched bracket go to the bracket, and not behind it [#1397](https://github.com/lapce/floem/pull/1397).
+- Editor: `WordCursor::find_enclosing_pair` finds a pair that holds a bracket with no partner before the cursor [#1402](https://github.com/lapce/floem/pull/1402).
 - A press on a label's padding finds the right place in its text [#768](https://github.com/lapce/floem/pull/768).
 - Text input: selecting with the keys and the pointer [#823](https://github.com/lapce/floem/pull/823) [#915](https://github.com/lapce/floem/pull/915), a paste of several lines [#924](https://github.com/lapce/floem/pull/924), a caret that stays where it was put [#922](https://github.com/lapce/floem/pull/922) [#930](https://github.com/lapce/floem/pull/930) [#931](https://github.com/lapce/floem/pull/931), shortcuts with caps lock on [#923](https://github.com/lapce/floem/pull/923), and a placeholder in its own style [#902](https://github.com/lapce/floem/pull/902).
 - A view does not get an event meant for the view over it, or for the scroll bar over it [#885](https://github.com/lapce/floem/pull/885) [#997](https://github.com/lapce/floem/pull/997).
