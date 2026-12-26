@@ -2076,9 +2076,13 @@ mod tests {
         let of = editor.clone();
         let at = move |offset: usize| {
             let (above, below) = of.points_of_offset(offset, CursorAffinity::Forward);
+            let (behind, _) = of.points_of_offset(offset + 1, CursorAffinity::Backward);
             let origin = of.editor_view_id.get_untracked().unwrap().visual_origin();
             let middle = (above.y + below.y) / 2.0;
-            (origin.x + above.x + 2.0, origin.y + middle)
+            // In the left half of the letter, however narrow the font has it.
+            let inside = (behind.x - above.x) / 4.0;
+            assert!(inside > 0.0, "no letter at {offset}");
+            (origin.x + above.x + inside, origin.y + middle)
         };
         (harness, editor, at)
     }
