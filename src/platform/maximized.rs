@@ -13,8 +13,8 @@ pub(crate) fn is_maximized(window: &dyn Window) -> bool {
 }
 
 /// Whether `window` fills what the menu bar and the Dock leave of its screen, or as much of it as
-/// its largest size lets it. `None` for one with
-/// a title bar that can be resized, whose style winit leaves alone.
+/// its largest size lets it. `None` for one with a title bar that can be resized, whose style winit
+/// leaves alone.
 #[cfg(target_os = "macos")]
 fn fills_its_screen(window: &dyn Window) -> Option<bool> {
     use objc2::MainThreadMarker;
@@ -39,20 +39,22 @@ fn fills_its_screen(window: &dyn Window) -> Option<bool> {
     // How far off AppKit still takes a window for maximized, by measurement on macOS 15.6. Without
     // a title bar it is that much more in height, for the one winit gives it.
     let off = 10.0;
-    let title_bar = if window.styleMask().contains(NSWindowStyleMask::Titled) {
+    let titled = window.styleMask().contains(NSWindowStyleMask::Titled);
+    let title_bar = if titled {
         0.0
     } else {
-        let titled = NSWindow::frameRectForContentRect_styleMask(
+        let with_one = NSWindow::frameRectForContentRect_styleMask(
             frame,
             NSWindowStyleMask::Titled,
             main_thread,
         );
-        titled.size.height - frame.size.height
+        with_one.size.height - frame.size.height
     };
     // A side that may not grow to the whole is maximized at its largest, wherever the window is.
+    // It can be larger, as nothing holds a request for a size back.
     let fills = |at: f64, length: f64, free_at: f64, free: f64, max: f64, slack: f64| {
         if max < free {
-            length >= max - off
+            length >= max - off && (!titled || length <= max + off)
         } else {
             (at - free_at).abs() <= slack && (length - free).abs() <= slack
         }
