@@ -459,6 +459,8 @@ impl<'a> GlobalEventCx<'a> {
                             point: Some(point),
                             phases: Phases::STANDARD,
                         });
+                    } else {
+                        rcx.handle_pointer_state_updates();
                     }
                 }
                 Event::Key(ke) => {
@@ -2660,8 +2662,26 @@ impl RouteCx<'_, '_> {
             return;
         };
 
-        let Some((point, path)) = pe.logical_point().zip(self.hit_path.clone()) else {
+        // A cancel has no place, and a release may be outside of the window, where nothing is
+        // hit. Either ends the press.
+        if let PointerEvent::Cancel(PointerInfo { pointer_id, .. }) = pe {
+            let pointer_id = pointer_id.map(|p| p.get_inner());
+            if let Some(canceled) = self.gcx.window_state.click_state.cancel(pointer_id) {
+                for target in canceled.target.iter() {
+                    self.gcx
+                        .window_state
+                        .mark_style_dirty_selector(*target, StyleSelector::Active);
+                }
+            }
             return;
+        }
+        let Some(point) = pe.logical_point() else {
+            return;
+        };
+        let path = match (self.hit_path.clone(), pe) {
+            (Some(path), _) => path,
+            (None, PointerEvent::Up(_)) => Rc::default(),
+            (None, _) => return,
         };
 
         match pe {
@@ -2706,20 +2726,6 @@ impl RouteCx<'_, '_> {
                     *button,
                     state.count,
                 );
-            }
-            PointerEvent::Cancel(PointerInfo { pointer_id, .. }) => {
-                if let Some(canceled) = self
-                    .gcx
-                    .window_state
-                    .click_state
-                    .cancel(pointer_id.map(|p| p.get_inner()))
-                {
-                    for target in canceled.target.iter() {
-                        self.gcx
-                            .window_state
-                            .mark_style_dirty_selector(*target, StyleSelector::Active);
-                    }
-                }
             }
             PointerEvent::Move(pu) => {
                 self.gcx.window_state.last_pointer = (pu.current.logical_point(), pu.pointer);
@@ -2937,17 +2943,23 @@ impl PointerButtonExt for PointerEvent {
 #[cfg(test)]
 mod tests {
     use crate::view::ParentView;
-    use std::{cell::RefCell, rc::Rc};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
 
     use super::hit_path_to_dispatch_path_from_chain;
     use crate::event::{Event, EventPropagation, listener};
     use crate::event::{EventCallbackConfig, Phases};
     use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::paint::PaintEntry;
     use crate::views::{Decorators, Empty, Overlay, Scroll, Stack, scroll::ScrollChanged};
     use crate::{HasViewId, IntoView};
     use crate::{ViewId, ViewRef};
+    use peniko::{Brush, color::palette::css};
     use smallvec::smallvec;
     use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers, NamedKey};
+    use ui_events::pointer::{PointerEvent, PointerId, PointerInfo, PointerType};
 
     type Log = Rc<RefCell<Vec<String>>>;
 
@@ -3401,6 +3413,98 @@ mod tests {
         let result = hit_path_to_dispatch_path_from_chain(&hit_path, ancestor_chain);
 
         assert_eq!(result.as_slice(), &[root, container, target]);
+    }
+
+    /// A view of 100 by 50 at the window's corner, red while it is active and blue else, and the
+    /// clicks it had.
+    fn red_while_active() -> (HeadlessHarness, ViewId, Rc<Cell<usize>>) {
+        let root = TestRoot::new();
+        let clicks = Rc::new(Cell::new(0));
+        let view = Empty::new()
+            .style(|s| s.size(100, 50).background(css::BLUE))
+            .style(|s| s.active(|s| s.background(css::RED)))
+            .on_click({
+                let clicks = clicks.clone();
+                move |_| clicks.set(clicks.get() + 1)
+            });
+        let id = view.view_id();
+        let harness = HeadlessHarness::new_with_size(root, view, 200., 100.);
+        (harness, id, clicks)
+    }
+
+    fn is_red(harness: &mut HeadlessHarness, id: ViewId) -> bool {
+        let record = harness.paint_record();
+        let fill = record.entries().iter().find_map(|entry| match entry {
+            PaintEntry::Fill { view, brush, .. } if *view == Some(id) => Some(brush.clone()),
+            _ => None,
+        });
+        fill.expect("the view has a background") == Brush::Solid(css::RED)
+    }
+
+    #[test]
+    fn a_press_released_outside_of_the_window_is_over() {
+        for (x, y) in [(300., 20.), (20., -30.), (-1., -1.), (20., 100.)] {
+            let (mut harness, id, clicks) = red_while_active();
+            harness.pointer_down(20., 20.);
+            assert!(is_red(&mut harness, id), "pressed");
+            harness.pointer_move(x, y);
+            harness.pointer_up(x, y);
+            assert!(!is_red(&mut harness, id), "released at {x}, {y}");
+            harness.pointer_move(20., 20.);
+            assert!(!is_red(&mut harness, id), "back from {x}, {y}");
+            assert_eq!(clicks.get(), 0, "released at {x}, {y}");
+            harness.click(20., 20.);
+            assert_eq!(clicks.get(), 1, "the next click");
+            assert!(!is_red(&mut harness, id), "after the next click");
+        }
+    }
+
+    #[test]
+    fn a_cancelled_press_is_over() {
+        for moves_out in [false, true] {
+            let (mut harness, id, clicks) = red_while_active();
+            harness.pointer_down(20., 20.);
+            if moves_out {
+                harness.pointer_move(300., 20.);
+            }
+            harness.dispatch_event(Event::Pointer(PointerEvent::Cancel(PointerInfo {
+                pointer_id: Some(PointerId::PRIMARY),
+                persistent_device_id: None,
+                pointer_type: PointerType::Mouse,
+            })));
+            assert!(!is_red(&mut harness, id), "moved out: {moves_out}");
+            harness.pointer_up(20., 20.);
+            assert_eq!(clicks.get(), 0, "moved out: {moves_out}");
+        }
+    }
+
+    #[test]
+    fn a_drag_released_outside_of_the_window_ends() {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let source = Empty::new()
+            .style(|s| s.size(100, 50))
+            .draggable()
+            .on_event_stop(listener::DragStart, {
+                let log = log.clone();
+                move |_, _| log.borrow_mut().push("start".to_string())
+            })
+            .on_event_stop(listener::DragEnd, {
+                let log = log.clone();
+                move |_, _| log.borrow_mut().push("end".to_string())
+            });
+        let id = source.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, source, 200., 100.);
+        harness.pointer_down(20., 20.);
+        for x in [40., 80., 300.] {
+            harness.pointer_move(x, 20.);
+        }
+        harness.pointer_up(300., 20.);
+        assert_eq!(*log.borrow(), ["start", "end"]);
+        assert!(!harness.is_active(id));
+        harness.pointer_move(50., 20.);
+        harness.pointer_move(90., 20.);
+        assert_eq!(*log.borrow(), ["start", "end"], "no button is down");
     }
 }
 
