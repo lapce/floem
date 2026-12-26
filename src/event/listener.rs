@@ -312,6 +312,8 @@ mod inner {
     event_listener!(
         /// Receives [`Event::Interaction`] `Click` variant — a synthetic click generated from a
         /// pointer Down+Up sequence or a keyboard trigger (`Space`/`Enter` on the focused element).
+        /// Only the mouse's first button clicks, or a finger: an app that wants another button
+        /// listens for [`PointerDown`] or [`PointerUp`] and asks their `button`.
         ///
         /// # Routing
         /// Dispatched via Capture → Target → Bubble to the common ancestor of the pointer down and

@@ -27,6 +27,7 @@ use crate::{
         EventPropagation, FileDragEvent, FocusEvent, InteractionEvent, Phase, Phases,
         PointerCaptureEvent, ScrollSource, WindowEvent,
         drag_state::DragEventDispatch,
+        is_first_button,
         listener::{self, EventListenerTrait},
         path::{hit_test, hit_test_unplaced},
     },
@@ -2723,14 +2724,9 @@ impl RouteCx<'_, '_> {
                         .set_pointer_capture(pointer_id, target);
                 }
             }
-            PointerEvent::Up(pbe @ PointerButtonEvent { button, state, .. }) => {
-                self.handle_click_events(
-                    &path,
-                    point,
-                    pbe.pointer.pointer_id,
-                    *button,
-                    state.count,
-                );
+            PointerEvent::Up(release) => {
+                let release = release.clone();
+                self.handle_click_events(&path, point, &release);
             }
             PointerEvent::Move(pu) => {
                 self.gcx.window_state.last_pointer = (pu.current.logical_point(), pu.pointer);
@@ -2756,9 +2752,7 @@ impl RouteCx<'_, '_> {
         &mut self,
         new_path: &[ElementId],
         point: Point,
-        pointer_id: Option<PointerId>,
-        button: Option<PointerButton>,
-        count: u8,
+        release: &PointerButtonEvent,
     ) {
         let new_path = {
             let box_tree = self.gcx.window_state.box_tree.borrow();
@@ -2766,8 +2760,8 @@ impl RouteCx<'_, '_> {
         };
         let hit_path_len = new_path.len();
         let res = self.gcx.window_state.click_state.on_up(
-            pointer_id.map(|p| p.get_inner()),
-            button.map(|b| b as u8),
+            release.pointer.pointer_id.map(|p| p.get_inner()),
+            release.button.map(|b| b as u8),
             &new_path,
             point,
             Instant::now().duration_since(*START_TIME).as_millis() as u64,
@@ -2786,11 +2780,7 @@ impl RouteCx<'_, '_> {
                         .window_state
                         .mark_style_dirty_selector(*target, StyleSelector::Active);
                 }
-                self.push_interaction_events(
-                    click_hit.last().copied(),
-                    count,
-                    button == Some(PointerButton::Secondary),
-                );
+                self.push_interaction_events(click_hit.last().copied(), release);
             }
             ClickResult::Suppressed(Some(og_target)) => {
                 let common_ancestor_idx = og_target
@@ -2800,11 +2790,7 @@ impl RouteCx<'_, '_> {
                     .unwrap_or(og_target.len().min(hit_path_len));
                 if common_ancestor_idx > 0 {
                     let common_path = &new_path[..common_ancestor_idx];
-                    self.push_interaction_events(
-                        common_path.last().copied(),
-                        count,
-                        button == Some(PointerButton::Secondary),
-                    );
+                    self.push_interaction_events(common_path.last().copied(), release);
                     for target in &og_target.iter().as_slice()[common_ancestor_idx..] {
                         self.gcx
                             .window_state
@@ -2822,7 +2808,7 @@ impl RouteCx<'_, '_> {
         }
     }
 
-    fn push_interaction_events(&mut self, target: Option<ElementId>, count: u8, secondary: bool) {
+    fn push_interaction_events(&mut self, target: Option<ElementId>, release: &PointerButtonEvent) {
         if let Some(id) = target {
             self.gcx
                 .window_state
@@ -2831,14 +2817,14 @@ impl RouteCx<'_, '_> {
                 target: id,
                 phases: Phases::STANDARD,
             };
-            if secondary {
+            if release.button == Some(PointerButton::Secondary) {
                 self.pending_events.push((
                     route_kind,
                     Event::Interaction(InteractionEvent::SecondaryClick),
                 ));
-            } else {
+            } else if is_first_button(release) {
                 // The last one pushed is sent first.
-                if count == 2 {
+                if release.state.count == 2 {
                     self.pending_events.push((
                         route_kind,
                         Event::Interaction(InteractionEvent::DoubleClick),
@@ -3533,6 +3519,39 @@ mod tests {
             harness.pointer_up(20., 20.);
             assert_eq!(clicks.get(), 0, "moved out: {moves_out}");
         }
+    }
+
+    #[test]
+    fn only_the_first_button_and_a_finger_click() {
+        use winit::event::{ElementState, MouseButton};
+        let root = TestRoot::new();
+        let log: Rc<RefCell<Vec<&str>>> = Rc::default();
+        let note = |what: &'static str| {
+            let log = log.clone();
+            move |_: &mut crate::event::EventCx, _: &()| log.borrow_mut().push(what)
+        };
+        let view = Empty::new()
+            .style(|s| s.size(100., 100.))
+            .on_event_stop(listener::Click, note("click"))
+            .on_event_stop(listener::DoubleClick, note("double"))
+            .on_event_stop(listener::SecondaryClick, note("secondary"));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+        for (button, heard) in [
+            (MouseButton::Left, &["click", "click", "double"][..]),
+            (MouseButton::Right, &["secondary", "secondary"]),
+            (MouseButton::Middle, &[]),
+            (MouseButton::Back, &[]),
+            // This one has no name of floem's.
+            (MouseButton::Button6, &[]),
+        ] {
+            for _ in 0..2 {
+                harness.mouse_button(20., 20., ElementState::Pressed, button);
+                harness.mouse_button(20., 20., ElementState::Released, button);
+            }
+            assert_eq!(std::mem::take(&mut *log.borrow_mut()), heard, "{button:?}");
+        }
+        harness.tap(20., 20.);
+        assert_eq!(*log.borrow(), ["click"], "a finger");
     }
 
     #[test]

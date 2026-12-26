@@ -623,15 +623,17 @@ mod tests {
     fn another_button_of_the_mouse_turns_nothing() {
         let state = RwSignal::new(false);
         let (mut harness, id) = toggle(state, RwSignal::new(100.0), RwSignal::new(2.0));
-        for (x, what) in [(off_x(2.0), "the handle"), (80.0, "the track")] {
-            harness.mouse_button(x, HEIGHT / 2.0, ElementState::Pressed, MouseButton::Right);
+        let places = [(off_x(2.0), "the handle"), (80.0, "the track")];
+        let buttons = [MouseButton::Right, MouseButton::Middle, MouseButton::Back];
+        for ((x, what), button) in places.iter().flat_map(|p| buttons.map(|b| (*p, b))) {
+            let what = format!("{what}, {button:?}");
+            harness.mouse_button(x, HEIGHT / 2.0, ElementState::Pressed, button);
+            harness.mouse_button(x, HEIGHT / 2.0, ElementState::Released, button);
+            frame(&mut harness);
+            assert!(!state.get_untracked(), "a click, {what}");
+            harness.mouse_button(x, HEIGHT / 2.0, ElementState::Pressed, button);
             harness.pointer_move(90.0, HEIGHT / 2.0);
-            harness.mouse_button(
-                90.0,
-                HEIGHT / 2.0,
-                ElementState::Released,
-                MouseButton::Right,
-            );
+            harness.mouse_button(90.0, HEIGHT / 2.0, ElementState::Released, button);
             frame(&mut harness);
             assert!(!state.get_untracked(), "{what}");
             assert_eq!(handle_x(id), off_x(2.0), "{what}");
