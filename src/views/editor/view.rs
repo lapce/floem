@@ -1783,6 +1783,51 @@ mod tests {
     }
 
     #[test]
+    fn the_view_follows_spaces_typed_inside_a_wrapped_line() {
+        let root = TestRoot::new();
+        let view = TextEditor::new("some words\nand another line")
+            .editor_style(|s| s.wrap_method(WrapMethod::EditorWidth))
+            .style(|s| s.size_full());
+        let ed = view.editor().clone();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+        let at = "some".len();
+        let caret = Selection::caret(at, CursorAffinity::Backward);
+        ed.cursor.update(|cursor| cursor.set_insert(caret));
+        harness.settle().unwrap();
+        for n in 1..=80 {
+            ed.receive_char(" ");
+            harness.settle().unwrap();
+            let (offset, affinity) = ed.cursor.with_untracked(|c| (c.offset(), c.affinity()));
+            assert_eq!(offset, at + n);
+            let x = ed.line_point_of_offset(offset, affinity).x;
+            let view = ed.viewport.get_untracked();
+            let shows = (view.x0..=view.x1).contains(&x);
+            assert!(shows, "{n} spaces: the caret at {x}, the view {view:?}");
+        }
+    }
+
+    #[test]
+    fn wrapped_words_leave_nothing_to_scroll_to() {
+        let root = TestRoot::new();
+        let width = RwSignal::new(300.0);
+        let view = TextEditor::new("some words of many a length, wrapped ".repeat(20) + "end")
+            .editor_style(|s| s.wrap_method(WrapMethod::EditorWidth))
+            .style(move |s| s.width(width.get()).height_full());
+        let ed = view.editor().clone();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 600.0, 300.0);
+        for wide in 200..=400 {
+            width.set(f64::from(wide));
+            harness.settle().unwrap();
+            let (line, wraps_at) = (ed.max_line_width(), ed.viewport.get_untracked().width());
+            assert!(
+                wraps_at > 100.0 && line > 0.5 * wraps_at,
+                "{wide}: {line} in {wraps_at}"
+            );
+            assert!(line <= wraps_at, "{wide}: a line of {line} in {wraps_at}");
+        }
+    }
+
+    #[test]
     fn a_letter_brings_one_layout() {
         for wrap in [WrapMethod::None, WrapMethod::EditorWidth] {
             let root = TestRoot::new();

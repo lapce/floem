@@ -47,15 +47,20 @@ impl TextLayoutLine {
         self.relevant_layout_count().max(1)
     }
 
-    /// How wide the line is. The spaces that a row ends with can stand beyond the width it wraps at,
-    /// and count in the last row alone, where a caret goes along with them.
+    /// How far right a caret can go in the line. The spaces that a row ends with can stand beyond
+    /// the width it wraps at. After the last of them the caret is at the start of the next row.
     pub(super) fn width(&self) -> f64 {
-        let layout = self.text.parley_layout();
-        let last = layout.lines().last().map_or(0.0, |line| {
-            let metrics = line.metrics();
-            metrics.offset + metrics.advance
+        let mut lines = self.text.parley_layout().lines().rev();
+        let end = |line: &parley::Line<'_, _>| line.metrics().offset + line.metrics().advance;
+        let last = lines.next().map_or(0.0, |line| end(&line));
+        let others = lines.map(|line| {
+            let last_run = line.runs().max_by_key(|run| run.text_range().end);
+            let last_space = last_run
+                .and_then(|run| run.clusters().last())
+                .filter(|cluster| cluster.is_space_or_nbsp());
+            end(&line) - last_space.map_or(0.0, |space| space.advance())
         });
-        f64::from(layout.width().max(last))
+        f64::from(others.fold(last, f32::max))
     }
 
     /// The number of rows up to the last with something other than whitespace on it.
