@@ -419,21 +419,61 @@ impl<'a> WordCursor<'a> {
     /// assert_eq!(end, 13)
     ///```
     pub fn find_enclosing_pair(&mut self) -> Option<(usize, usize)> {
-        let old_offset = self.inner.pos();
-        while let Some(c) = self.inner.prev_codepoint() {
-            if matching_pair_direction(c) == Some(true) {
-                let opening_bracket_offset = self.inner.pos();
-                if let Some(closing_bracket_offset) = self.match_pairs() {
-                    if (opening_bracket_offset..=closing_bracket_offset).contains(&old_offset) {
-                        return Some((opening_bracket_offset, closing_bracket_offset));
-                    } else {
-                        self.inner.set(opening_bracket_offset);
+        self.find_enclosing_pair_within(usize::MAX)
+    }
+
+    /// [`Self::find_enclosing_pair`] that looks at no more than `limit` bytes before the current
+    /// position and as many after it. `None` can then mean that the pair is too far away.
+    pub fn find_enclosing_pair_within(&self, limit: usize) -> Option<(usize, usize)> {
+        const PAIRS: [(u8, u8); 3] = [(b'{', b'}'), (b'(', b')'), (b'[', b']')];
+        let (text, offset) = (self.inner.root(), self.inner.pos());
+
+        let closing_after = |(open, close): (u8, u8)| {
+            let chunks = text.iter_chunks(offset..);
+            let mut opened = 0usize;
+            for (n, byte) in chunks.flat_map(str::bytes).enumerate().take(limit) {
+                if byte == open {
+                    opened += 1;
+                } else if byte == close {
+                    match opened.checked_sub(1) {
+                        Some(rest) => opened = rest,
+                        None => return Some(offset + n),
                     }
                 }
+            }
+            None
+        };
+
+        let mut closed = [0usize; 3];
+        let mut has_none_after = [false; 3];
+        for (start, byte) in bytes_before(text, offset).take(limit) {
+            let Some(kind) = PAIRS.iter().position(|&(a, b)| byte == a || byte == b) else {
+                continue;
+            };
+            if byte == PAIRS[kind].1 {
+                closed[kind] += 1;
+            } else if closed[kind] > 0 {
+                closed[kind] -= 1;
+            } else if !has_none_after[kind] {
+                if let Some(end) = closing_after(PAIRS[kind]) {
+                    return Some((start, end));
+                }
+                has_none_after[kind] = true;
             }
         }
         None
     }
+}
+
+/// The bytes of `text` before `offset` with their places, the last one first.
+fn bytes_before(text: &Rope, offset: usize) -> impl Iterator<Item = (usize, u8)> + '_ {
+    let mut cursor = Cursor::new(text, offset);
+    let last = cursor.get_leaf().map(|(leaf, len)| &leaf.as_bytes()[..len]);
+    let leaves = std::iter::successors(last, move |_| Some(cursor.prev_leaf()?.0.as_bytes()));
+    let bytes = leaves.flat_map(|leaf| leaf.iter().rev());
+    bytes
+        .enumerate()
+        .map(move |(n, byte)| (offset - 1 - n, *byte))
 }
 
 /// Return the [`CharClassification`] of the input character
@@ -697,5 +737,88 @@ mod test {
         let mut cursor = WordCursor::new(&rope, 1);
         let positions = cursor.find_enclosing_pair();
         assert_eq!(positions, None);
+    }
+
+    fn pair_around(text: &str, offset: usize) -> Option<(usize, usize)> {
+        WordCursor::new(&Rope::from(text), offset).find_enclosing_pair()
+    }
+
+    #[test]
+    fn find_pair_goes_past_a_bracket_with_no_partner() {
+        assert_eq!(pair_around("{ a ( b }", 7), Some((0, 8)));
+        assert_eq!(pair_around("{ a ) b }", 7), Some((0, 8)));
+        assert_eq!(pair_around("{ a ( b [ c }", 11), Some((0, 12)));
+        assert_eq!(pair_around("( [ ) ]", 4), Some((2, 6)));
+        assert_eq!(pair_around("a ( b", 4), None);
+    }
+
+    /// The nearest opening bracket before `offset` whose partner is not before it.
+    fn pair_by_trying_each(text: &str, offset: usize) -> Option<(usize, usize)> {
+        let bytes = text.as_bytes();
+        (0..offset).rev().find_map(|start| {
+            let close = match bytes[start] {
+                b'{' => b'}',
+                b'(' => b')',
+                b'[' => b']',
+                _ => return None,
+            };
+            let mut open = 0;
+            let end = (start..bytes.len()).find(|&at| {
+                open += i32::from(bytes[at] == bytes[start]) - i32::from(bytes[at] == close);
+                open == 0
+            })?;
+            (end >= offset).then_some((start, end))
+        })
+    }
+
+    #[test]
+    fn find_pair_is_that_of_trying_each_bracket() {
+        let mut random = 1u64;
+        let mut next = move |below: u64| {
+            random = random
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (random >> 33) % below
+        };
+        // The long ones are of several leaves.
+        for (len, texts, filling) in [(12, 3000, 0), (60, 300, 1), (20_000, 20, 400)] {
+            for _ in 0..texts {
+                let letters = ["{", "}", "(", ")", "[", "]", "é", "\n"];
+                let mut text = String::new();
+                while text.len() < len {
+                    text.push_str(letters[next(8) as usize]);
+                    text.push_str(&"語".repeat(next(filling + 1) as usize));
+                }
+                let mut offset = next(text.len() as u64 + 1) as usize;
+                while !text.is_char_boundary(offset) {
+                    offset -= 1;
+                }
+                let expected = pair_by_trying_each(&text, offset);
+                assert_eq!(pair_around(&text, offset), expected, "{text:?} at {offset}");
+            }
+        }
+    }
+
+    #[test]
+    fn find_pair_goes_past_many_brackets_that_hold_each_other() {
+        // Minutes if each one looks for its partner.
+        let many = 200_000;
+        let text = format!("[{}{} ]", "(".repeat(many), ")".repeat(many));
+        assert_eq!(
+            pair_around(&text, text.len() - 1),
+            Some((0, text.len() - 1))
+        );
+    }
+
+    #[test]
+    fn find_pair_within_a_limit_looks_no_further() {
+        // Ten bytes are between the start of each bracket and the caret.
+        let text = Rope::from("語語 (語語語 語語語) 語語");
+        let cursor = WordCursor::new(&text, 17);
+        assert_eq!(cursor.find_enclosing_pair_within(11), Some((7, 27)));
+        for limit in 0..11 {
+            assert_eq!(cursor.find_enclosing_pair_within(limit), None, "{limit}");
+        }
+        assert_eq!(cursor.find_enclosing_pair_within(usize::MAX), Some((7, 27)));
     }
 }
