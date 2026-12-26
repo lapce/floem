@@ -3600,6 +3600,49 @@ mod tests {
         );
     }
 
+    /// The places of the presses, moves and releases that a 100 by 100 view hears, and `click`.
+    fn places_heard_at_scale_2() -> (HeadlessHarness, Log) {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let tell = |what: &'static str| {
+            let log = log.clone();
+            move |point: peniko::kurbo::Point| log.borrow_mut().push(format!("{what} {point:?}"))
+        };
+        let (down, moved, up) = (tell("down"), tell("move"), tell("up"));
+        let clicks = log.clone();
+        let view = Empty::new()
+            .style(|s| s.size(100., 100.))
+            .on_event_cont(listener::PointerDown, move |_, e| {
+                down(e.state.logical_point());
+            })
+            .on_event_cont(listener::PointerMove, move |_, e| {
+                moved(e.current.logical_point());
+            })
+            .on_event_cont(listener::PointerUp, move |_, e| up(e.state.logical_point()))
+            .on_event_cont(listener::Click, move |_, _| {
+                clicks.borrow_mut().push("click".into());
+            });
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+        harness.set_scale(2.);
+        (harness, log)
+    }
+
+    const PRESS_MOVE_RELEASE: [&str; 4] = [
+        "down (60.0, 50.0)",
+        "move (62.0, 50.0)",
+        "up (62.0, 50.0)",
+        "click",
+    ];
+
+    #[test]
+    fn a_finger_is_where_it_touches_at_scale_2() {
+        let (mut harness, log) = places_heard_at_scale_2();
+        harness.touch_down(60., 50.);
+        harness.touch_move(62., 50.);
+        harness.touch_up(62., 50.);
+        assert_eq!(*log.borrow(), PRESS_MOVE_RELEASE);
+    }
+
     #[test]
     fn two_fingers_on_two_buttons_are_two_presses() {
         let root = TestRoot::new();
