@@ -11,6 +11,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Changed by the Floem contributors.
 
 //! Trees for text.
 
@@ -23,21 +25,17 @@
     clippy::should_implement_trait,
     clippy::wrong_self_convention
 )]
-
-extern crate bytecount;
-extern crate memchr;
-#[cfg(feature = "find")]
-extern crate regex;
-extern crate unicode_segmentation;
-
-#[cfg(feature = "serde")]
-#[macro_use]
-extern crate serde;
-
-#[cfg(test)]
-extern crate serde_json;
-#[cfg(test)]
-extern crate serde_test;
+// The tests are xi-editor's as they were.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::assign_op_pattern,
+        clippy::bool_assert_comparison,
+        clippy::redundant_static_lifetimes,
+        clippy::useless_borrows_in_formatting,
+        clippy::useless_conversion
+    )
+)]
 
 pub mod delta;
 #[cfg(feature = "find")]

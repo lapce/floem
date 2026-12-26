@@ -11,6 +11,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Changed by the Floem contributors.
 
 //! A data structure for representing editing operations on ropes.
 //! It's useful to explicitly represent these operations so they can be
@@ -73,7 +75,7 @@ impl<N: NodeInfo> Delta<N> {
             i = end;
             el = iter.next();
         }
-        if let Some(&DeltaElement::Insert(ref n)) = el {
+        if let Some(DeltaElement::Insert(n)) = el {
             el = iter.next();
             if el.is_none() {
                 if i == self.base_len {
@@ -134,7 +136,11 @@ impl<N: NodeInfo> Delta<N> {
     /// Apply the delta to the given rope. May not work well if the length of the rope
     /// is not compatible with the construction of the delta.
     pub fn apply(&self, base: &Node<N>) -> Node<N> {
-        debug_assert_eq!(base.len(), self.base_len, "must apply Delta to Node of correct length");
+        debug_assert_eq!(
+            base.len(),
+            self.base_len,
+            "must apply Delta to Node of correct length"
+        );
         let mut b = TreeBuilder::new();
         for elem in &self.els {
             match *elem {
@@ -183,7 +189,13 @@ impl<N: NodeInfo> Delta<N> {
         }
         sb.add_range(e1, self.base_len, 1);
         sb.pad_to_len(self.base_len);
-        (InsertDelta(Delta { els: ins, base_len: self.base_len }), sb.build())
+        (
+            InsertDelta(Delta {
+                els: ins,
+                base_len: self.base_len,
+            }),
+            sb.build(),
+        )
     }
 
     /// Synthesize a delta from a "union string" and two subsets: an old set
@@ -300,7 +312,10 @@ impl<N: NodeInfo> Delta<N> {
                 els = init;
             }
         }
-        (Interval::new(iv_start, iv_end), Delta::total_element_len(els))
+        (
+            Interval::new(iv_start, iv_end),
+            Delta::total_element_len(els),
+        )
     }
 
     /// Returns the length of the new document. In other words, the length of
@@ -331,13 +346,22 @@ impl<N: NodeInfo> Delta<N> {
     }
 
     /// Iterates over all the inserts of the delta.
-    pub fn iter_inserts(&self) -> InsertsIter<N> {
-        InsertsIter { pos: 0, last_end: 0, els_iter: self.els.iter() }
+    pub fn iter_inserts(&self) -> InsertsIter<'_, N> {
+        InsertsIter {
+            pos: 0,
+            last_end: 0,
+            els_iter: self.els.iter(),
+        }
     }
 
     /// Iterates over all the deletions of the delta.
-    pub fn iter_deletions(&self) -> DeletionsIter<N> {
-        DeletionsIter { pos: 0, last_end: 0, base_len: self.base_len, els_iter: self.els.iter() }
+    pub fn iter_deletions(&self) -> DeletionsIter<'_, N> {
+        DeletionsIter {
+            pos: 0,
+            last_end: 0,
+            base_len: self.base_len,
+            els_iter: self.els.iter(),
+        }
     }
 }
 
@@ -402,7 +426,11 @@ impl<N: NodeInfo> InsertDelta<N> {
         let mut last_xform = xform_ranges.next();
         let l = xform.count(CountMatcher::All);
         while y < l || i < cur_els.len() {
-            let next_iv_beg = if let Some((xb, _)) = last_xform { xb } else { l };
+            let next_iv_beg = if let Some((xb, _)) = last_xform {
+                xb
+            } else {
+                l
+            };
             if after && y < next_iv_beg {
                 y = next_iv_beg;
             }
@@ -465,7 +493,10 @@ impl<N: NodeInfo> InsertDelta<N> {
                 DeltaElement::Insert(ref n) => DeltaElement::Insert(n.clone()),
             })
             .collect();
-        InsertDelta(Delta { els, base_len: xform.len_after_delete() })
+        InsertDelta(Delta {
+            els,
+            base_len: xform.len_after_delete(),
+        })
     }
 
     /// Return a Subset containing the inserted ranges.
@@ -500,7 +531,6 @@ impl<N: NodeInfo> Deref for InsertDelta<N> {
 
 /// A mapping from coordinates in the source sequence to coordinates in the sequence after
 /// the delta is applied.
-
 // TODO: this doesn't need the new strings, so it should either be based on a new structure
 // like Delta but missing the strings, or perhaps the two subsets it's synthesized from.
 pub struct Transformer<'a, N: NodeInfo + 'a> {
@@ -515,7 +545,6 @@ impl<'a, N: NodeInfo + 'a> Transformer<'a, N> {
 
     /// Transform a single coordinate. The `after` parameter indicates whether it
     /// it should land before or after an inserted region.
-
     // TODO: implement a cursor so we're not scanning from the beginning every time.
     pub fn transform(&mut self, ix: usize, after: bool) -> usize {
         if ix == 0 && !after {
@@ -584,16 +613,27 @@ pub struct Builder<N: NodeInfo> {
 impl<N: NodeInfo> Builder<N> {
     /// Creates a new builder, applicable to a base rope of length `base_len`.
     pub fn new(base_len: usize) -> Builder<N> {
-        Builder { delta: Delta { els: Vec::new(), base_len }, last_offset: 0 }
+        Builder {
+            delta: Delta {
+                els: Vec::new(),
+                base_len,
+            },
+            last_offset: 0,
+        }
     }
 
     /// Deletes the given interval. Panics if interval is not properly sorted.
     pub fn delete<T: IntervalBounds>(&mut self, interval: T) {
         let interval = interval.into_interval(self.delta.base_len);
         let (start, end) = interval.start_end();
-        assert!(start >= self.last_offset, "Delta builder: intervals not properly sorted");
+        assert!(
+            start >= self.last_offset,
+            "Delta builder: intervals not properly sorted"
+        );
         if start > self.last_offset {
-            self.delta.els.push(DeltaElement::Copy(self.last_offset, start));
+            self.delta
+                .els
+                .push(DeltaElement::Copy(self.last_offset, start));
         }
         self.last_offset = end;
     }
@@ -615,7 +655,9 @@ impl<N: NodeInfo> Builder<N> {
     /// Builds the `Delta`.
     pub fn build(mut self) -> Delta<N> {
         if self.last_offset < self.delta.base_len {
-            self.delta.els.push(DeltaElement::Copy(self.last_offset, self.delta.base_len));
+            self.delta
+                .els
+                .push(DeltaElement::Copy(self.last_offset, self.delta.base_len));
         }
         self.delta
     }
@@ -636,7 +678,11 @@ pub struct DeltaRegion {
 
 impl DeltaRegion {
     fn new(old_offset: usize, new_offset: usize, len: usize) -> Self {
-        DeltaRegion { old_offset, new_offset, len }
+        DeltaRegion {
+            old_offset,
+            new_offset,
+            len,
+        }
     }
 }
 
@@ -645,7 +691,7 @@ impl<'a, N: NodeInfo> Iterator for InsertsIter<'a, N> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let mut result = None;
-        while let Some(elem) = self.els_iter.next() {
+        for elem in self.els_iter.by_ref() {
             match *elem {
                 DeltaElement::Copy(b, e) => {
                     self.pos += e - b;
@@ -675,7 +721,7 @@ impl<'a, N: NodeInfo> Iterator for DeletionsIter<'a, N> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let mut result = None;
-        while let Some(elem) = self.els_iter.next() {
+        for elem in self.els_iter.by_ref() {
             match *elem {
                 DeltaElement::Copy(b, e) => {
                     if b > self.last_end {
@@ -694,7 +740,11 @@ impl<'a, N: NodeInfo> Iterator for DeletionsIter<'a, N> {
             }
         }
         if result.is_none() && self.last_end < self.base_len {
-            result = Some(DeltaRegion::new(self.last_end, self.pos, self.base_len - self.last_end));
+            result = Some(DeltaRegion::new(
+                self.last_end,
+                self.pos,
+                self.base_len - self.last_end,
+            ));
             self.last_end = self.base_len;
         }
         result
@@ -744,7 +794,10 @@ mod tests {
     fn inserted_subset() {
         let d = Delta::simple_edit(Interval::new(1, 9), Rope::from("era"), 11);
         let (d1, _ss) = d.factor();
-        assert_eq!("hello world", d1.inserted_subset().delete_from_string("heraello world"));
+        assert_eq!(
+            "hello world",
+            d1.inserted_subset().delete_from_string("heraello world")
+        );
     }
 
     #[test]
@@ -752,9 +805,15 @@ mod tests {
         let str1 = "01259DGJKNQTUVWXYcdefghkmopqrstvwxy";
         let s1 = find_deletions(str1, TEST_STR);
         let d = Delta::simple_edit(Interval::new(10, 12), Rope::from("+"), str1.len());
-        assert_eq!("01259DGJKN+UVWXYcdefghkmopqrstvwxy", d.apply_to_string(str1));
+        assert_eq!(
+            "01259DGJKN+UVWXYcdefghkmopqrstvwxy",
+            d.apply_to_string(str1)
+        );
         let (d2, _ss) = d.factor();
-        assert_eq!("01259DGJKN+QTUVWXYcdefghkmopqrstvwxy", d2.apply_to_string(str1));
+        assert_eq!(
+            "01259DGJKN+QTUVWXYcdefghkmopqrstvwxy",
+            d2.apply_to_string(str1)
+        );
         let d3 = d2.transform_expand(&s1, false);
         assert_eq!(
             "0123456789ABCDEFGHIJKLMN+OPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",

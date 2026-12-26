@@ -11,6 +11,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Changed by the Floem contributors.
 
 //! A data structure for representing multi-subsets of sequences (typically strings).
 
@@ -21,6 +23,9 @@ use crate::interval::Interval;
 use crate::tree::{Node, NodeInfo, TreeBuilder};
 use std::fmt;
 use std::slice;
+
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -67,7 +72,10 @@ impl SubsetBuilder {
     /// non-empty range with `begin` not before the largest range or segment added
     /// so far. Gaps will be filled with a 0-count segment.
     pub fn add_range(&mut self, begin: usize, end: usize, count: usize) {
-        assert!(begin >= self.total_len, "ranges must be added in non-decreasing order");
+        assert!(
+            begin >= self.total_len,
+            "ranges must be added in non-decreasing order"
+        );
         // assert!(begin < end, "ranges added must be non-empty: [{},{})", begin, end);
         if begin >= end {
             return;
@@ -101,7 +109,9 @@ impl SubsetBuilder {
     }
 
     pub fn build(self) -> Subset {
-        Subset { segments: self.segments }
+        Subset {
+            segments: self.segments,
+        }
     }
 }
 
@@ -117,8 +127,8 @@ pub enum CountMatcher {
 impl CountMatcher {
     fn matches(self, seg: &Segment) -> bool {
         match self {
-            CountMatcher::Zero => (seg.count == 0),
-            CountMatcher::NonZero => (seg.count != 0),
+            CountMatcher::Zero => seg.count == 0,
+            CountMatcher::NonZero => seg.count != 0,
             CountMatcher::All => true,
         }
     }
@@ -164,7 +174,11 @@ impl Subset {
 
     /// Count the total length of all the segments matching `matcher`.
     pub fn count(&self, matcher: CountMatcher) -> usize {
-        self.segments.iter().filter(|seg| matcher.matches(seg)).map(|seg| seg.len).sum()
+        self.segments
+            .iter()
+            .filter(|seg| matcher.matches(seg))
+            .map(|seg| seg.len)
+            .sum()
     }
 
     /// Convenience alias for `self.count(CountMatcher::All)`
@@ -245,8 +259,15 @@ impl Subset {
                 }
             }
         }
-        assert_eq!(cur_seg.len, 0, "the 0-regions of other must be the size of self");
-        assert_eq!(seg_iter.next(), None, "the 0-regions of other must be the size of self");
+        assert_eq!(
+            cur_seg.len, 0,
+            "the 0-regions of other must be the size of self"
+        );
+        assert_eq!(
+            seg_iter.next(),
+            None,
+            "the 0-regions of other must be the size of self"
+        );
         sb.build()
     }
 
@@ -288,13 +309,17 @@ impl Subset {
 
     /// Return an iterator over the ranges with a count matching the `matcher`.
     /// These will often be easier to work with than raw segments.
-    pub fn range_iter(&self, matcher: CountMatcher) -> RangeIter {
-        RangeIter { seg_iter: self.segments.iter(), consumed: 0, matcher }
+    pub fn range_iter(&self, matcher: CountMatcher) -> RangeIter<'_> {
+        RangeIter {
+            seg_iter: self.segments.iter(),
+            consumed: 0,
+            matcher,
+        }
     }
 
     /// Convenience alias for `self.range_iter(CountMatcher::Zero)`.
     /// Semantically iterates the ranges of the complement of this `Subset`.
-    pub fn complement_iter(&self) -> RangeIter {
+    pub fn complement_iter(&self) -> RangeIter<'_> {
         self.range_iter(CountMatcher::Zero)
     }
 
@@ -331,7 +356,7 @@ impl Subset {
 
     /// Return a `Mapper` that can be use to map coordinates in the document to coordinates
     /// in this `Subset`, but only in non-decreasing order for performance reasons.
-    pub fn mapper(&self, matcher: CountMatcher) -> Mapper {
+    pub fn mapper(&self, matcher: CountMatcher) -> Mapper<'_> {
         Mapper {
             range_iter: self.range_iter(matcher),
             last_i: 0, // indices only need to be in non-decreasing order, not increasing
@@ -378,7 +403,7 @@ impl<'a> Iterator for RangeIter<'a> {
     type Item = (usize, usize);
 
     fn next(&mut self) -> Option<(usize, usize)> {
-        while let Some(seg) = self.seg_iter.next() {
+        for seg in self.seg_iter.by_ref() {
             self.consumed += seg.len;
             if self.matcher.matches(seg) {
                 return Some((self.consumed - seg.len, self.consumed));
@@ -421,8 +446,14 @@ impl<'a> Iterator for ZipIter<'a> {
                 panic!("can't zip Subsets of different base lengths.")
             }
             (
-                Some(&Segment { len: a_len, count: a_count }),
-                Some(&Segment { len: b_len, count: b_count }),
+                Some(&Segment {
+                    len: a_len,
+                    count: a_count,
+                }),
+                Some(&Segment {
+                    len: b_len,
+                    count: b_count,
+                }),
             ) => {
                 let len = match (a_len + self.a_consumed).cmp(&(b_len + self.b_consumed)) {
                     cmp::Ordering::Equal => {
@@ -444,7 +475,11 @@ impl<'a> Iterator for ZipIter<'a> {
                     }
                 };
                 self.consumed += len;
-                Some(ZipSegment { len, a_count, b_count })
+                Some(ZipSegment {
+                    len,
+                    a_count,
+                    b_count,
+                })
             }
         }
     }
@@ -491,7 +526,7 @@ impl<'a> Mapper<'a> {
                 // past the end of the subset
                 None => {
                     // ensure we don't try to consume any more
-                    self.cur_range = (usize::max_value(), usize::max_value());
+                    self.cur_range = (usize::MAX, usize::MAX);
                     return self.subset_amount_consumed;
                 }
             }

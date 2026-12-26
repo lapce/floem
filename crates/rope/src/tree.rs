@@ -11,10 +11,12 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Changed by the Floem contributors.
 
 //! A general b-tree structure suitable for ropes and the like.
 
-use std::cmp::{min, Ordering};
+use std::cmp::{Ordering, min};
 use std::marker::PhantomData;
 use std::ops::{Add, Sub};
 use std::sync::Arc;
@@ -236,7 +238,12 @@ impl<N: NodeInfo> Node<N> {
     pub fn from_leaf(l: N::L) -> Node<N> {
         let len = l.len();
         let info = N::compute_info(&l);
-        Node(Arc::new(NodeBody { height: 0, len, info, val: NodeVal::Leaf(l) }))
+        Node(Arc::new(NodeBody {
+            height: 0,
+            len,
+            info,
+            val: NodeVal::Leaf(l),
+        }))
     }
 
     /// Create a node from a vec of nodes.
@@ -258,7 +265,12 @@ impl<N: NodeInfo> Node<N> {
             len += child.0.len;
             info.accumulate(&child.0.info);
         }
-        Node(Arc::new(NodeBody { height, len, info, val: NodeVal::Internal(nodes) }))
+        Node(Arc::new(NodeBody {
+            height,
+            len,
+            info,
+            val: NodeVal::Internal(nodes),
+        }))
     }
 
     pub fn len(&self) -> usize {
@@ -328,7 +340,7 @@ impl<N: NodeInfo> Node<N> {
     fn is_ok_child(&self) -> bool {
         match self.0.val {
             NodeVal::Leaf(ref l) => l.is_ok_child(),
-            NodeVal::Internal(ref nodes) => (nodes.len() >= MIN_CHILDREN),
+            NodeVal::Internal(ref nodes) => nodes.len() >= MIN_CHILDREN,
         }
     }
 
@@ -354,7 +366,7 @@ impl<N: NodeInfo> Node<N> {
         if both_ok {
             return Node::from_nodes(vec![rope1, rope2]);
         }
-        match {
+        let res = {
             let node1 = Arc::make_mut(&mut rope1.0);
             let leaf2 = rope2.get_leaf();
             if let NodeVal::Leaf(ref mut leaf1) = node1.val {
@@ -366,7 +378,8 @@ impl<N: NodeInfo> Node<N> {
             } else {
                 panic!("merge_leaves called on non-leaf");
             }
-        } {
+        };
+        match res {
             Some(new) => Node::from_nodes(vec![rope1, Node::from_leaf(new)]),
             None => rope1,
         }
@@ -438,7 +451,9 @@ impl<N: NodeInfo> Node<N> {
                     }
                     let child_iv = child.interval();
                     // easier just to use signed ints?
-                    let rec_iv = iv.intersect(child_iv.translate(offset)).translate_neg(offset);
+                    let rec_iv = iv
+                        .intersect(child_iv.translate(offset))
+                        .translate_neg(offset);
                     child.push_subseq(b, rec_iv);
                     offset += child.len();
                 }
@@ -1028,7 +1043,10 @@ impl<'a, N: NodeInfo> Cursor<'a, N> {
     /// ```
     /// [`Metric`]: struct.Metric.html
     pub fn iter<'c, M: Metric<N>>(&'c mut self) -> CursorIter<'c, 'a, N, M> {
-        CursorIter { cursor: self, _metric: PhantomData }
+        CursorIter {
+            cursor: self,
+            _metric: PhantomData,
+        }
     }
 
     /// Tries to find the last boundary in the leaf the cursor is currently in.
@@ -1289,7 +1307,9 @@ mod test {
         let mut cursor = Cursor::new(&text, 0);
         let mut prev_offset = cursor.pos();
         for i in 1..(n + 1) as usize {
-            let offset = cursor.next::<LinesMetric>().expect("arrived at the end too soon");
+            let offset = cursor
+                .next::<LinesMetric>()
+                .expect("arrived at the end too soon");
             assert_eq!(offset - prev_offset, i);
             prev_offset = offset;
         }
@@ -1340,7 +1360,10 @@ mod test {
             let mut c = Cursor::new(&r, i);
             let it = c.next::<LinesMetric>();
             let pos = c.pos();
-            assert!(s.as_bytes()[i..pos - 1].iter().all(|c| *c != b'\n'), "missed linebreak");
+            assert!(
+                s.as_bytes()[i..pos - 1].iter().all(|c| *c != b'\n'),
+                "missed linebreak"
+            );
             if pos < s.len() {
                 assert!(it.is_some(), "must be Some(_)");
                 assert!(s.as_bytes()[pos - 1] == b'\n', "not a linebreak");

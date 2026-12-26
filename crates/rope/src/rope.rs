@@ -11,6 +11,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Changed by the Floem contributors.
 
 //! A rope data structure with a line count metric and (soon) other useful
 //! info.
@@ -18,7 +20,7 @@
 #![allow(clippy::needless_return)]
 
 use std::borrow::Cow;
-use std::cmp::{max, min, Ordering};
+use std::cmp::{Ordering, max, min};
 use std::fmt;
 use std::ops::Add;
 use std::str::{self, FromStr};
@@ -131,11 +133,17 @@ impl NodeInfo for RopeInfo {
     }
 
     fn compute_info(s: &String) -> Self {
-        RopeInfo { lines: count_newlines(s), utf16_size: count_utf16_code_units(s) }
+        RopeInfo {
+            lines: count_newlines(s),
+            utf16_size: count_utf16_code_units(s),
+        }
     }
 
     fn identity() -> Self {
-        RopeInfo { lines: 0, utf16_size: 0 }
+        RopeInfo {
+            lines: 0,
+            utf16_size: 0,
+        }
     }
 }
 
@@ -223,7 +231,7 @@ pub fn len_utf8_from_first_byte(b: u8) -> usize {
 }
 
 #[derive(Clone, Copy)]
-pub struct LinesMetric(usize); // number of lines
+pub struct LinesMetric(#[expect(dead_code)] usize); // number of lines
 
 /// Measured unit is newline amount.
 /// Base unit is utf8 code unit.
@@ -272,7 +280,7 @@ impl Metric<RopeInfo> for LinesMetric {
 }
 
 #[derive(Clone, Copy)]
-pub struct Utf16CodeUnitsMetric(usize);
+pub struct Utf16CodeUnitsMetric(#[expect(dead_code)] usize);
 
 impl Metric<RopeInfo> for Utf16CodeUnitsMetric {
     fn measure(info: &RopeInfo, _: usize) -> usize {
@@ -498,10 +506,13 @@ impl Rope {
     ///
     /// Time complexity: technically O(n log n), but the constant factor is so
     /// tiny it is effectively O(n). This iterator does not allocate.
-    pub fn iter_chunks<T: IntervalBounds>(&self, range: T) -> ChunkIter {
+    pub fn iter_chunks<T: IntervalBounds>(&self, range: T) -> ChunkIter<'_> {
         let Interval { start, end } = range.into_interval(self.len());
 
-        ChunkIter { cursor: Cursor::new(self, start), end }
+        ChunkIter {
+            cursor: Cursor::new(self, start),
+            end,
+        }
     }
 
     /// An iterator over the raw lines. The lines, except the last, include the
@@ -509,8 +520,11 @@ impl Rope {
     ///
     /// The return type is a `Cow<str>`, and in most cases the lines are slices
     /// borrowed from the rope.
-    pub fn lines_raw<T: IntervalBounds>(&self, range: T) -> LinesRaw {
-        LinesRaw { inner: self.iter_chunks(range), fragment: "" }
+    pub fn lines_raw<T: IntervalBounds>(&self, range: T) -> LinesRaw<'_> {
+        LinesRaw {
+            inner: self.iter_chunks(range),
+            fragment: "",
+        }
     }
 
     /// An iterator over the lines of a rope.
@@ -523,8 +537,10 @@ impl Rope {
     /// from the rope.
     ///
     /// The semantics are intended to match `str::lines()`.
-    pub fn lines<T: IntervalBounds>(&self, range: T) -> Lines {
-        Lines { inner: self.lines_raw(range) }
+    pub fn lines<T: IntervalBounds>(&self, range: T) -> Lines<'_> {
+        Lines {
+            inner: self.lines_raw(range),
+        }
     }
 
     // callers should be encouraged to use cursor instead
@@ -534,7 +550,7 @@ impl Rope {
         leaf.as_bytes()[pos]
     }
 
-    pub fn slice_to_cow<T: IntervalBounds>(&self, range: T) -> Cow<str> {
+    pub fn slice_to_cow<T: IntervalBounds>(&self, range: T) -> Cow<'_, str> {
         let mut iter = self.iter_chunks(range);
         let first = iter.next();
         let second = iter.next();
@@ -588,7 +604,11 @@ impl TreeBuilder<RopeInfo> {
             return;
         }
         while !s.is_empty() {
-            let splitpoint = if s.len() > MAX_LEAF { find_leaf_split_for_bulk(s) } else { s.len() };
+            let splitpoint = if s.len() > MAX_LEAF {
+                find_leaf_split_for_bulk(s)
+            } else {
+                s.len()
+            };
             self.push_leaf(s[..splitpoint].to_owned());
             s = &s[splitpoint..];
         }
@@ -608,7 +628,7 @@ impl From<Rope> for String {
     }
 }
 
-impl<'a> From<&'a Rope> for String {
+impl From<&Rope> for String {
     fn from(r: &Rope) -> String {
         r.slice_to_cow(..).into_owned()
     }
@@ -681,11 +701,11 @@ impl<'a> Cursor<'a, RopeInfo> {
         }
         let mut leaf_offset = pos - offset;
         let mut c = GraphemeCursor::new(pos, self.total_len(), true);
-        let mut next_boundary = c.next_boundary(&l, leaf_offset);
+        let mut next_boundary = c.next_boundary(l, leaf_offset);
         while let Err(incomp) = next_boundary {
             if let GraphemeIncomplete::PreContext(_) = incomp {
                 let (pl, poffset) = self.prev_leaf()?;
-                c.provide_context(&pl, self.pos() - poffset);
+                c.provide_context(pl, self.pos() - poffset);
             } else if incomp == GraphemeIncomplete::NextChunk {
                 self.set(pos);
                 let (nl, noffset) = self.next_leaf()?;
@@ -695,7 +715,7 @@ impl<'a> Cursor<'a, RopeInfo> {
             } else {
                 return None;
             }
-            next_boundary = c.next_boundary(&l, leaf_offset);
+            next_boundary = c.next_boundary(l, leaf_offset);
         }
         next_boundary.unwrap_or(None)
     }
@@ -709,11 +729,11 @@ impl<'a> Cursor<'a, RopeInfo> {
         }
         let mut leaf_offset = pos - offset;
         let mut c = GraphemeCursor::new(pos, l.len() + leaf_offset, true);
-        let mut prev_boundary = c.prev_boundary(&l, leaf_offset);
+        let mut prev_boundary = c.prev_boundary(l, leaf_offset);
         while let Err(incomp) = prev_boundary {
             if let GraphemeIncomplete::PreContext(_) = incomp {
                 let (pl, poffset) = self.prev_leaf()?;
-                c.provide_context(&pl, self.pos() - poffset);
+                c.provide_context(pl, self.pos() - poffset);
             } else if incomp == GraphemeIncomplete::PrevChunk {
                 self.set(pos);
                 let (pl, poffset) = self.prev_leaf()?;
@@ -723,7 +743,7 @@ impl<'a> Cursor<'a, RopeInfo> {
             } else {
                 return None;
             }
-            prev_boundary = c.prev_boundary(&l, leaf_offset);
+            prev_boundary = c.prev_boundary(l, leaf_offset);
         }
         prev_boundary.unwrap_or(None)
     }
@@ -753,7 +773,13 @@ impl<'a> Iterator for LinesRaw<'a> {
             if self.fragment.is_empty() {
                 match self.inner.next() {
                     Some(chunk) => self.fragment = chunk,
-                    None => return if result.is_empty() { None } else { Some(result) },
+                    None => {
+                        return if result.is_empty() {
+                            None
+                        } else {
+                            Some(result)
+                        };
+                    }
                 }
                 if self.fragment.is_empty() {
                     // can only happen on empty input
@@ -838,27 +864,45 @@ mod tests {
     fn lines_small() {
         let a = Rope::from("a\nb\nc");
         assert_eq!(vec!["a", "b", "c"], a.lines(..).collect::<Vec<_>>());
-        assert_eq!(String::from(&a).lines().collect::<Vec<_>>(), a.lines(..).collect::<Vec<_>>());
+        assert_eq!(
+            String::from(&a).lines().collect::<Vec<_>>(),
+            a.lines(..).collect::<Vec<_>>()
+        );
 
         let a = Rope::from("a\nb\n");
         assert_eq!(vec!["a", "b"], a.lines(..).collect::<Vec<_>>());
-        assert_eq!(String::from(&a).lines().collect::<Vec<_>>(), a.lines(..).collect::<Vec<_>>());
+        assert_eq!(
+            String::from(&a).lines().collect::<Vec<_>>(),
+            a.lines(..).collect::<Vec<_>>()
+        );
 
         let a = Rope::from("\n");
         assert_eq!(vec![""], a.lines(..).collect::<Vec<_>>());
-        assert_eq!(String::from(&a).lines().collect::<Vec<_>>(), a.lines(..).collect::<Vec<_>>());
+        assert_eq!(
+            String::from(&a).lines().collect::<Vec<_>>(),
+            a.lines(..).collect::<Vec<_>>()
+        );
 
         let a = Rope::from("");
         assert_eq!(0, a.lines(..).count());
-        assert_eq!(String::from(&a).lines().collect::<Vec<_>>(), a.lines(..).collect::<Vec<_>>());
+        assert_eq!(
+            String::from(&a).lines().collect::<Vec<_>>(),
+            a.lines(..).collect::<Vec<_>>()
+        );
 
         let a = Rope::from("a\r\nb\r\nc");
         assert_eq!(vec!["a", "b", "c"], a.lines(..).collect::<Vec<_>>());
-        assert_eq!(String::from(&a).lines().collect::<Vec<_>>(), a.lines(..).collect::<Vec<_>>());
+        assert_eq!(
+            String::from(&a).lines().collect::<Vec<_>>(),
+            a.lines(..).collect::<Vec<_>>()
+        );
 
         let a = Rope::from("a\rb\rc");
         assert_eq!(vec!["a\rb\rc"], a.lines(..).collect::<Vec<_>>());
-        assert_eq!(String::from(&a).lines().collect::<Vec<_>>(), a.lines(..).collect::<Vec<_>>());
+        assert_eq!(
+            String::from(&a).lines().collect::<Vec<_>>(),
+            a.lines(..).collect::<Vec<_>>()
+        );
     }
 
     #[test]
@@ -877,9 +921,18 @@ mod tests {
         let r = r + Rope::from(&b[MIN_LEAF..]);
         //println!("{:?}", r.iter_chunks().collect::<Vec<_>>());
 
-        assert_eq!(vec![a.as_str(), b.as_str()], r.lines_raw(..).collect::<Vec<_>>());
-        assert_eq!(vec![&a[..line_len], &b[..line_len]], r.lines(..).collect::<Vec<_>>());
-        assert_eq!(String::from(&r).lines().collect::<Vec<_>>(), r.lines(..).collect::<Vec<_>>());
+        assert_eq!(
+            vec![a.as_str(), b.as_str()],
+            r.lines_raw(..).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            vec![&a[..line_len], &b[..line_len]],
+            r.lines(..).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            String::from(&r).lines().collect::<Vec<_>>(),
+            r.lines(..).collect::<Vec<_>>()
+        );
 
         // additional tests for line indexing
         assert_eq!(a.len(), r.offset_of_line(1));
@@ -1185,7 +1238,7 @@ mod tests {
 mod serde_tests {
     use super::*;
     use crate::Rope;
-    use serde_test::{assert_tokens, Token};
+    use serde_test::{Token, assert_tokens};
 
     #[test]
     fn serialize_and_deserialize() {
