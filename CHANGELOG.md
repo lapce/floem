@@ -105,6 +105,7 @@
 - Editor: moving, copying and pasting whole lines keeps every line a line, and edits on empty lines, at line ends and beside wide characters no longer panic [#1314](https://github.com/lapce/floem/pull/1314).
 - Editor: every editor on a document moves its cursors with the text [#1308](https://github.com/lapce/floem/pull/1308).
 - Editor: a cursor does not get stuck at the end of a wrapped line [#894](https://github.com/lapce/floem/pull/894) [#901](https://github.com/lapce/floem/pull/901) [#911](https://github.com/lapce/floem/pull/911) [#912](https://github.com/lapce/floem/pull/912).
+- A caret in wrapped text is in the row of its letter, also with a line height below the font's own and where the direction changes from one row to the next [#1407](https://github.com/lapce/floem/pull/1407).
 - Editor: cursors do not overlap [#913](https://github.com/lapce/floem/pull/913).
 - Editor: `\r\n` for a new line on Windows [#721](https://github.com/lapce/floem/pull/721).
 - Editor: an edit that adds many lines to wrapped text no longer panics [#1394](https://github.com/lapce/floem/pull/1394).
