@@ -108,11 +108,12 @@ pub trait Document: DocumentPhantom + ::std::any::Any {
     /// [`Movement::PreviousUnmatched`](floem_editor_core::movement::Movement::PreviousUnmatched) commands.
     fn find_unmatched(&self, offset: usize, previous: bool, ch: char) -> usize {
         let text = self.text();
-        let mut cursor = WordCursor::new(&text, offset);
         let new_offset = if previous {
-            cursor.previous_unmatched(ch)
+            WordCursor::new(&text, offset).previous_unmatched(ch)
         } else {
-            cursor.next_unmatched(ch)
+            let after = text.next_codepoint_offset(offset).unwrap_or(offset);
+            let end = WordCursor::new(&text, after).next_unmatched(ch);
+            end.map(|end| end - ch.len_utf8())
         };
 
         new_offset.unwrap_or(offset)

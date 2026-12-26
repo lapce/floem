@@ -109,12 +109,14 @@
 - Editor: `Buffer::reload` leaves alone the lines that did not change, so cursors and selections stay where they are. `line_delta` gives such a delta between any two texts [#1392](https://github.com/lapce/floem/pull/1392).
 - Editor: the undo of an edit that was not made at the cursor, such as a format, puts it at the nearest change, and not at the end of the text [#1392](https://github.com/lapce/floem/pull/1392).
 - Editor: a selection shows on empty lines [#708](https://github.com/lapce/floem/pull/708) [#892](https://github.com/lapce/floem/pull/892).
+- Editor: a wrapped line above the view that gets its layout no longer has other lines painted than the editor is scrolled to [#1397](https://github.com/lapce/floem/pull/1397).
 - Editor: an editor without the focus neither blinks nor takes text from an input method [#738](https://github.com/lapce/floem/pull/738) [#807](https://github.com/lapce/floem/pull/807) [#896](https://github.com/lapce/floem/pull/896).
 - Editor: the current line's color stays out of the gutter [#891](https://github.com/lapce/floem/pull/891).
 - Editor: a backtick is closed as a quote is [#723](https://github.com/lapce/floem/pull/723).
 - Editor: `InsertsValueIter` gives two inserts at one place, as an undo has them, the same `old_offset` [#1395](https://github.com/lapce/floem/pull/1395).
 - Editor: it fills the room it is given when that grows [#893](https://github.com/lapce/floem/pull/893).
 - Editor: taking a selection away no longer panics [#890](https://github.com/lapce/floem/pull/890).
+- Editor: the commands to the next unmatched bracket go to the bracket, and not behind it [#1397](https://github.com/lapce/floem/pull/1397).
 - A press on a label's padding finds the right place in its text [#768](https://github.com/lapce/floem/pull/768).
 - Text input: selecting with the keys and the pointer [#823](https://github.com/lapce/floem/pull/823) [#915](https://github.com/lapce/floem/pull/915), a paste of several lines [#924](https://github.com/lapce/floem/pull/924), a caret that stays where it was put [#922](https://github.com/lapce/floem/pull/922) [#930](https://github.com/lapce/floem/pull/930) [#931](https://github.com/lapce/floem/pull/931), shortcuts with caps lock on [#923](https://github.com/lapce/floem/pull/923), and a placeholder in its own style [#902](https://github.com/lapce/floem/pull/902).
 - A view does not get an event meant for the view over it, or for the scroll bar over it [#885](https://github.com/lapce/floem/pull/885) [#997](https://github.com/lapce/floem/pull/997).

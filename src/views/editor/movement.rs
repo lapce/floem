@@ -841,6 +841,22 @@ mod tests {
         editor
     }
 
+    #[test]
+    fn an_unmatched_bracket_is_where_the_caret_goes_and_goes_on_from() {
+        let ed = make_ed("\u{5b57}(a (b) c) d) e");
+        let find = |offset, previous, bracket| ed.doc().find_unmatched(offset, previous, bracket);
+        let text = ed.rope_text().text().to_string();
+        let at = |n| text.match_indices(')').nth(n).unwrap().0;
+        assert_eq!(find(4, false, ')'), at(1));
+        assert_eq!(find(at(1), false, ')'), at(2), "from the one it is on");
+        assert_eq!(find(at(0), false, ')'), at(1));
+        assert_eq!(find(3, false, ')'), at(1), "from an open one");
+        assert_eq!(find(at(2), false, ')'), at(2), "nothing more");
+        assert_eq!(find(text.len(), false, ')'), text.len());
+        assert_eq!(find(at(1), true, '('), 3);
+        assert_eq!(find(3, true, '('), 3);
+    }
+
     // Tests for movement logic.
     // Many of the locations that use affinity are unsure of the specifics, and should only be
     // assumed to be mostly kinda correct.
