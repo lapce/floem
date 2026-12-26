@@ -509,12 +509,15 @@ pub const ALL: &[Test] = &[
                 ("toggle", "[true, false, true]"),
                 ("toggle", "[true, false, true, false]"),
                 ("toggle", "[true, false, true, false, true]"),
-                // As high as AppKit still takes for maximized without a title bar.
-                ("28 less high", "[true, false, true, false, true]"),
-                ("toggle", "[true, false, true, false, true, false]"),
             ] {
                 app.click(Role::Button, button);
                 app.until(heard, || app.tree().query_by_label(heard).is_some());
+            }
+            // So much is still maximized to AppKit, without a title bar. A toggle fills the rest.
+            for (button, missing) in [("28 less high", 28), ("toggle", 0)] {
+                app.click(Role::Button, button);
+                let missing = format!("{missing} missing");
+                app.until(&missing, || app.tree().query_by_label(&missing).is_some());
             }
         },
     )
@@ -799,6 +802,7 @@ fn maximizes(app: Application) -> Application {
     app.open_window(
         |_| {
             let heard = RwSignal::new(Vec::new());
+            let (height, highest) = (RwSignal::new(0.0), RwSignal::new(0.0));
             let button = |label: &'static str, action: fn(Window)| {
                 Button::new()
                     .children(label)
@@ -813,8 +817,13 @@ fn maximizes(app: Application) -> Application {
                         let size = window.inner_bounds().unwrap().size();
                         window.set_inner_size((size.width, size.height - 28.0));
                     }),
+                    Label::new(move || format!("{} missing", highest.get() - height.get())),
                     Label::new(move || format!("{:?}", heard.get())),
                 ))
+                .on_event_cont(listener::WindowResized, move |_, size| {
+                    height.set(size.height);
+                    highest.update(|highest: &mut f64| *highest = highest.max(size.height));
+                })
                 .on_event_cont(listener::WindowMaximizeChanged, move |_, maximized| {
                     assert_eq!(Window::current().is_maximized(), *maximized);
                     heard.update(|heard| heard.push(*maximized));
