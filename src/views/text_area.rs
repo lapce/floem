@@ -11,7 +11,7 @@ use ui_events::keyboard::{Key, KeyState, KeyboardEvent, Modifiers, NamedKey};
 
 use crate::context::{EventCx, PaintCx, StyleCx, UpdateCx};
 use crate::event::listener::{EventListenerTrait, UpdatePhaseLayout};
-use crate::event::{Event, EventPropagation, Phase, RouteKind};
+use crate::event::{Event, EventPropagation, FocusEvent, Phase, RouteKind};
 use crate::style::{ScrollbarWidth, Style};
 use crate::text::keys::{KeyCommand, System, command};
 use crate::view::{AvailableSpace, IntoText, IntoValue, IntoView, MeasureCx, View, ViewId};
@@ -214,6 +214,12 @@ impl TextArea {
         scroll + self.scroll.layout_rect_in_parent().origin().to_vec2()
     }
 
+    /// The height of the part of the text that shows, which the scroll views around cut as well.
+    fn shown_height(&self) -> f64 {
+        let shown = part_in_view(self.scroll).intersect(self.scroll.local_content_rect());
+        shown.height().max(0.0)
+    }
+
     /// Where the first line's top left stands.
     fn origin(&self) -> Point {
         self.view_port().origin() - self.scroll.child_translation()
@@ -243,12 +249,6 @@ impl TextArea {
         if self.bar.replace(bar) != bar {
             self.lay_out();
         }
-    }
-
-    /// Lays out what is changed, and shows the caret then.
-    fn show_change(&self) {
-        self.lay_out();
-        self.id.update_state_deferred(ShowCaret);
     }
 
     /// Does what Enter does, if `key` is that. It returns what `TextEdit::event` would.
@@ -326,20 +326,29 @@ impl View for TextArea {
         };
         let place = Place {
             origin: self.origin(),
-            page: Some(self.view_port().height()),
+            page: Some(self.shown_height()),
+        };
+        let asked = key
+            .as_ref()
+            .and_then(|key| command(System::HERE, key, place.page));
+        // A pointer that gives the focus is at the caret's new place, or about to scroll.
+        let scrolls = match &cx.event {
+            Event::Focus(focus) => *focus == FocusEvent::Gained(true),
+            _ => asked != Some(KeyCommand::Copy),
         };
         let done = key.as_ref().and_then(|key| self.enter(cx, key));
         let done = done.or_else(|| self.edit.borrow_mut().event(cx, &place));
         // A caret that can go no further can still be out of view.
         let done = done.or_else(|| {
-            let goes = matches!(
-                command(System::HERE, key.as_ref()?, place.page),
-                Some(KeyCommand::Go { .. })
-            );
+            let goes = matches!(asked, Some(KeyCommand::Go { .. }));
             (goes && !self.shows_caret()).then_some(EventPropagation::Stop)
         });
         if done.is_some() {
-            self.show_change();
+            self.lay_out();
+            if scrolls {
+                // The caret's place is known once the text is laid out.
+                self.id.update_state_deferred(ShowCaret);
+            }
         }
         done.unwrap_or(EventPropagation::Continue)
     }
@@ -394,17 +403,17 @@ impl View for ShownText {
     }
 
     fn paint(&mut self, cx: &mut PaintCx) {
-        // Cut by the area's own clip and by those of the scroll views around it.
-        let shown = self.id.visual_rect();
-        let shown = self
-            .id
-            .visual_transform()
-            .inverse()
-            .transform_rect_bbox(shown);
+        let shown = part_in_view(self.id);
         let mut edit = self.edit.borrow_mut();
         edit.paint(cx, Point::ZERO, shown.y0..shown.y1);
         edit.paint_caret(cx, Point::ZERO);
     }
+}
+
+/// The part of a view that no clip of a view around it cuts, in the view's own places.
+fn part_in_view(view: ViewId) -> Rect {
+    let to_view = view.visual_transform().inverse();
+    to_view.transform_rect_bbox(view.visual_rect())
 }
 
 #[cfg(test)]
@@ -903,6 +912,107 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// An area of `lines` with no greatest height in a scroll view that is 200 high, with a button
+    /// far below it.
+    fn area_in_a_scroll_view(count: usize) -> (Area, ViewId) {
+        let outer = Rc::new(Cell::new(None));
+        let a = area_in(
+            &lines(count),
+            |area| area.style(|s| s.flex_shrink(0.0)),
+            |area| {
+                let button =
+                    Empty::new().style(|s| s.size(WIDTH, 2000.0).flex_shrink(0.0).focusable());
+                let content = Stack::vertical()
+                    .children([area.into_any(), button.into_any()])
+                    .style(|s| s.width(WIDTH));
+                let scroll = Scroll::new(content).style(|s| s.size(WIDTH, 200.0));
+                outer.set(Some(scroll.view_id()));
+                scroll.into_any()
+            },
+        );
+        (a, outer.get().unwrap())
+    }
+
+    #[test]
+    fn losing_the_focus_scrolls_nothing() {
+        let (mut a, outer) = area_in_a_scroll_view(3);
+        a.focus();
+        a.harness.scroll_down(50.0, 50.0, 1000.0);
+        assert_eq!(outer.child_translation().y, 1000.0);
+        a.harness.click(50.0, 100.0);
+        assert!(!a.harness.is_focused(a.id));
+        assert_eq!(outer.child_translation().y, 1000.0);
+
+        let mut a = area(&lines(60), |area| area.style(|s| s.max_height(100.0)));
+        a.focus().go_to_end();
+        a.preedit("ni");
+        a.harness.scroll_up(50.0, 50.0, 5000.0);
+        a.id.clear_focus();
+        a.harness.rebuild();
+        assert!(!a.harness.is_focused(a.id));
+        assert!(a.shown_text().ends_with("59ni"), "it is laid out");
+        assert_eq!(a.scrolled(), 0.0);
+    }
+
+    #[test]
+    fn a_finger_on_a_scrolled_area_leaves_it_where_it_is() {
+        let mut a = area(&lines(60), |area| area.style(|s| s.max_height(150.0)));
+        a.harness.scroll_down(50.0, 50.0, 300.0);
+        let at = a.view().origin() + (100.0, 5.5 * a.row());
+        a.harness.touch_down(at.x, at.y);
+        assert!(a.harness.is_focused(a.id));
+        assert_eq!(a.scrolled(), 300.0);
+        a.harness.touch_up(at.x, at.y);
+        let row = ((300.0 + 5.5 * a.row()) / a.row()) as usize;
+        let before = a.shown_text()[..a.selected().start].matches('\n').count();
+        assert_eq!((before, a.scrolled()), (row, 300.0));
+
+        let (mut a, outer) = area_in_a_scroll_view(60);
+        a.harness.scroll_down(50.0, 50.0, 300.0);
+        a.harness.touch_down(50.0, 100.0);
+        assert!(a.harness.is_focused(a.id));
+        assert_eq!(outer.child_translation().y, 300.0);
+    }
+
+    #[test]
+    fn the_focus_by_tab_shows_the_caret() {
+        let mut a = area(&lines(60), |area| area.style(|s| s.max_height(150.0)));
+        a.harness.scroll_down(50.0, 50.0, 300.0);
+        a.key(NamedKey::Tab);
+        assert!(a.harness.is_focused(a.id));
+        a.assert_caret_in_view("the focus came by a key");
+    }
+
+    #[test]
+    fn a_copy_scrolls_nothing() {
+        let mut a = area(&lines(60), |area| area.style(|s| s.max_height(150.0)));
+        a.focus().go_to_end();
+        a.harness.scroll_up(50.0, 50.0, 5000.0);
+        let held = match cfg!(target_os = "macos") {
+            true => Modifiers::META,
+            false => Modifiers::CONTROL,
+        };
+        let copy = Key::Character("c".into());
+        a.harness.key_press(copy, Code::KeyC, held);
+        assert_eq!(a.scrolled(), 0.0);
+    }
+
+    #[test]
+    fn a_page_is_the_part_of_the_area_that_shows() {
+        let (mut a, _) = area_in_a_scroll_view(60);
+        a.focus();
+        let page = (200.0 / a.row()) as usize;
+        let row = |a: &Area| a.shown_text()[..a.selected().start].matches('\n').count();
+        a.key(NamedKey::PageDown);
+        assert!(
+            (page - 1..=page + 1).contains(&row(&a)),
+            "{} of {page}",
+            row(&a)
+        );
+        a.key(NamedKey::PageUp);
+        assert_eq!(row(&a), 0);
     }
 
     #[test]
