@@ -960,6 +960,15 @@ impl TextLayout {
         })
     }
 
+    /// The source-text byte index of the letter at `point`, or of the nearest in that line.
+    pub(crate) fn letter_at(&self, point: Point) -> Option<usize> {
+        let (x, y) = (point.x as f32, (point.y + self.box_top()) as f32);
+        let (letter, _) = Cluster::from_point(&self.layout, x, y)?;
+        let start = letter.text_range().start;
+        let tabs = self.tab_info.as_ref();
+        Some(tabs.map_or(start, |tabs| tabs.display_to_orig(start)))
+    }
+
     /// The visual line the caret at a source-text byte index is in, and its x.
     pub(crate) fn caret(&self, idx: usize, affinity: Affinity) -> (usize, f64) {
         let idx = self.display_byte_index(idx);
