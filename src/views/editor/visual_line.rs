@@ -58,6 +58,7 @@
 use std::{
     cell::{Cell, Ref, RefCell},
     collections::HashMap,
+    mem,
     rc::Rc,
     sync::Arc,
 };
@@ -663,9 +664,11 @@ impl Lines {
         let wrap = self.wrap.get();
         let rows = self.rows.clone();
         let layout_event = trigger.then_some(self.layout_event);
+        let mut starts = true;
         self.iter_vlines(text_prov.clone(), false, start)
             .inspect(move |v| {
-                if v.is_first() {
+                // The walk can start in a later row of a line.
+                if mem::take(&mut starts) || v.is_first() {
                     // For every (first) vline we initialize the next buffer line's text layout
                     // This ensures it is ready for when re reach it.
                     let next_line = v.rvline.line + 1;
@@ -736,9 +739,11 @@ impl Lines {
         let wrap = self.wrap.get();
         let rows = self.rows.clone();
         let layout_event = trigger.then_some(self.layout_event);
+        let mut starts = true;
         self.iter_rvlines(text_prov.clone(), false, start)
             .inspect(move |v| {
-                if v.is_first() {
+                // The walk can start in a later row of a line.
+                if mem::take(&mut starts) || v.is_first() {
                     // For every (first) vline we initialize the next buffer line's text layout
                     // This ensures it is ready for when re reach it.
                     let next_line = v.rvline.line + 1;
@@ -3529,6 +3534,67 @@ mod tests {
                 .collect();
             assert!(rows.is_sorted(), "{rows:?}");
             assert!(rows[last] <= lines.last_vline(&text), "{rows:?}");
+        }
+    }
+
+    /// The rows from the one after `start` on, as either walk gives them while it lays lines out.
+    fn walked(
+        lines: &Lines,
+        text: &TestTextLayoutProvider<'_>,
+        start: RVLine,
+        count: usize,
+    ) -> [Vec<RVLine>; 2] {
+        let id = ConfigId::new(0, 0);
+        let clear_but_first = || {
+            lines.clear_unchanged();
+            lay_out(lines, text, start.line);
+        };
+        clear_but_first();
+        let relative = lines.iter_rvlines_init(text, 0, id, start, true);
+        let relative = relative.take(count).map(|row| row.rvline).collect();
+        clear_but_first();
+        let vline = lines.vline_of_rvline(text, start);
+        let absolute = lines.iter_vlines_init(text, 0, id, vline, true);
+        let absolute = absolute.take(count).map(|row| row.rvline).collect();
+        [relative, absolute]
+    }
+
+    #[test]
+    fn a_walk_from_a_lines_second_row_lays_out_the_line_after_it() {
+        let rope = Rope::from("aa bb cc\n".repeat(4));
+        let (text, lines) = make_lines(&rope, 2., false);
+        let rows = [(1, 1), (1, 2), (2, 0), (2, 1), (2, 2), (3, 0)];
+        let rows = rows.map(|(line, row)| RVLine::new(line, row));
+        for walked in walked(&lines, &text, rows[0], rows.len()) {
+            assert_eq!(walked, rows);
+        }
+    }
+
+    /// As an app does that works out its rows from the first in view, and lays out each line later.
+    #[test]
+    fn a_line_laid_out_after_a_walk_over_it_has_the_rows_it_had() {
+        let words = |line: usize| "aa bb ".repeat(1 + line * 7 % 5);
+        let text: String = (0..40).map(|line| words(line) + "\n").collect();
+        let rope = Rope::from(text);
+        let (text, lines) = make_lines(&rope, 2., false);
+        let id = ConfigId::new(0, 0);
+        for width in [2., 30., 45., 60., 2.] {
+            lines.set_wrap(ResolvedWrap::Width(width));
+            for line in 0..30 {
+                lay_out(&lines, &text, line);
+                let rows = lines.try_get_text_layout(0, id, line).unwrap().line_count();
+                for row in 0..rows {
+                    let start = RVLine::new(line, row);
+                    for walked in walked(&lines, &text, start, 12) {
+                        for line in walked[0].line..walked.last().unwrap().line {
+                            lay_out(&lines, &text, line);
+                        }
+                        let all = walk_rows(&lines, &rope);
+                        let from = all.iter().position(|row| *row == start).unwrap();
+                        assert_eq!(walked, all[from..from + 12], "{width} wide");
+                    }
+                }
+            }
         }
     }
 }

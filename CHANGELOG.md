@@ -106,6 +106,7 @@
 - Editor: cursors do not overlap [#913](https://github.com/lapce/floem/pull/913).
 - Editor: `\r\n` for a new line on Windows [#721](https://github.com/lapce/floem/pull/721).
 - Editor: an edit that adds many lines to wrapped text no longer panics [#1394](https://github.com/lapce/floem/pull/1394).
+- Editor: below a wrapped line that begins above the view, a wrapped line shows all its rows, and not the first alone [#1394](https://github.com/lapce/floem/pull/1394).
 - Editor: a click at the end of a wrapped line puts the cursor on that line [#897](https://github.com/lapce/floem/pull/897).
 - Editor: a selection shows on empty lines [#708](https://github.com/lapce/floem/pull/708) [#892](https://github.com/lapce/floem/pull/892).
 - Editor: an editor without the focus neither blinks nor takes text from an input method [#738](https://github.com/lapce/floem/pull/738) [#807](https://github.com/lapce/floem/pull/807) [#896](https://github.com/lapce/floem/pull/896).
