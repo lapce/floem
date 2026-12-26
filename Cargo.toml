@@ -150,7 +150,7 @@ floem_vger_renderer = { workspace = true, optional = true }
 floem_tiny_skia_renderer.workspace = true
 floem_reactive.workspace = true
 floem_style.workspace = true
-floem-editor-core = { workspace = true, optional = true, features = ["style"] }
+floem-editor-core = { workspace = true, features = ["style"] }
 copypasta = { version = "0.10", default-features = false, features = [
   "wayland",
   "x11",
@@ -229,10 +229,9 @@ serde = [
   "peniko/serde",
   "floem_rope/serde",
   "smallvec/serde",
-  "floem-editor-core?/serde",
+  "floem-editor-core/serde",
 ]
 editor = [
-  "floem-editor-core",
   "dep:strum",
   "dep:strum_macros",
 ]

@@ -15,7 +15,7 @@ use floem_rope::tree::{Cursor, Leaf, Node, NodeInfo, TreeBuilder, UnitAffinity, 
 use floem_rope::{DeltaElement, Interval, Rope, RopeDelta};
 use peniko::Color;
 use peniko::kurbo::{Point, Rect, Size};
-use unicode_segmentation::GraphemeCursor;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 use super::{Affinity, Alignment, AttrsList, LineMetrics, OverflowWrap, TextBoxEdge, TextLayout};
 use crate::paint::Renderer;
@@ -335,6 +335,12 @@ impl TextLines {
         });
     }
 
+    /// The width that the lines are wrapped to.
+    #[cfg(test)]
+    pub fn width(&self) -> Option<f32> {
+        self.width
+    }
+
     /// The text's length.
     pub fn len(&self) -> usize {
         self.tree.info().bytes
@@ -408,6 +414,27 @@ impl TextLines {
     /// The place between two letters that is nearest to `point`, in the row at its height.
     pub fn hit(&self, point: Point) -> (usize, Affinity) {
         self.hit_row(self.row_at_height(point.y), point.x)
+    }
+
+    /// The start of the letter that is under `point`, or nearest to it in the row at its height.
+    pub fn letter_at(&self, point: Point) -> usize {
+        let (found, nth) = self.found_row(self.row_at_height(point.y));
+        let layout = found.line.layout.borrow();
+        let metrics = metrics_of(&layout, nth);
+        let middle = f64::from((metrics.top + metrics.bottom) / 2.0);
+        let row = row_text(&layout, nth);
+        let inside = layout.letter_at(Point::new(point.x, middle));
+        let inside = match inside {
+            Some(inside) if inside < row.end => inside,
+            // What ends the row is no letter of it.
+            _ => {
+                let text = &layout.text()[row.clone()];
+                let last = text.grapheme_indices(true).next_back();
+                row.start + last.map_or(0, |(at, _)| at)
+            }
+        };
+        let letter = around_letter(layout.text(), inside).map_or(inside, |letter| letter.start);
+        found.before.bytes + letter
     }
 
     /// The place between two letters of a row that is nearest to `x`.
@@ -716,7 +743,7 @@ fn pieces(delta: &RopeDelta) -> Vec<(Range<usize>, Range<usize>)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use floem_renderer::text::{Attrs, FamilyOwned, LineHeightValue};
     use floem_rope::DeltaBuilder;
 
@@ -728,7 +755,7 @@ mod tests {
 
     const FIRA_SANS: &[u8] = include_bytes!("../../examples/webgpu/fonts/FiraSans-Medium.ttf");
 
-    fn style(align: Option<Alignment>) -> LineStyle {
+    pub(crate) fn style(align: Option<Alignment>) -> LineStyle {
         // Each time it is registered it is one font more.
         static REGISTERED: std::sync::Once = std::sync::Once::new();
         REGISTERED.call_once(|| {
@@ -1045,21 +1072,21 @@ mod tests {
             .is_none_or(|next| text.prev_grapheme_offset(next) == Some(offset))
     }
 
-    struct Random(u64);
+    pub(crate) struct Random(pub u64);
 
     impl Random {
-        fn below(&mut self, end: usize) -> usize {
+        pub fn below(&mut self, end: usize) -> usize {
             self.0 ^= self.0 << 13;
             self.0 ^= self.0 >> 7;
             self.0 ^= self.0 << 17;
             (self.0 >> 11) as usize % end
         }
 
-        fn boundary(&mut self, text: &str) -> usize {
+        pub fn boundary(&mut self, text: &str) -> usize {
             text.floor_char_boundary(self.below(text.len() + 1))
         }
 
-        fn text(&mut self, pieces: usize) -> String {
+        pub fn text(&mut self, pieces: usize) -> String {
             const PIECES: &[&str] = &[
                 "a",
                 "word ",
@@ -1102,7 +1129,7 @@ mod tests {
             }
         }
 
-        fn width(&mut self) -> Option<f32> {
+        pub fn width(&mut self) -> Option<f32> {
             [None, Some(60.0), Some(133.3), Some(320.0)][self.below(4)]
         }
     }

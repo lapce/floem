@@ -425,3 +425,103 @@ mod motion {
         }
     }
 }
+
+mod amending {
+    use super::*;
+    use crate::{
+        cursor::CursorAffinity,
+        editor::EditType::{self, InsertChars, InsertNewline, Paste},
+        selection::Selection,
+    };
+
+    /// Edits, or amends with no type: `new` in place of what is from `start` to `end`.
+    fn put(buffer: &mut Buffer, start: usize, end: usize, new: &str, as_a: Option<EditType>) {
+        let at = Selection::region(start, end, CursorAffinity::Backward);
+        match as_a {
+            Some(edit_type) => buffer.edit([(at, new)], edit_type),
+            None => buffer.amend([(at, new)]),
+        };
+    }
+
+    /// The texts that undo goes back over, and then those that redo comes back over.
+    fn undone_and_redone(buffer: &mut Buffer) -> [Vec<String>; 2] {
+        let back = std::iter::from_fn(|| buffer.do_undo().map(|(text, ..)| text.to_string()));
+        let mut back: Vec<_> = back.collect();
+        back.push(buffer.to_string());
+        let forth = std::iter::from_fn(|| buffer.do_redo().map(|(text, ..)| text.to_string()));
+        let mut forth: Vec<_> = forth.collect();
+        forth.push(buffer.to_string());
+        [back, forth]
+    }
+
+    #[test]
+    fn letters_typed_and_amended_are_one_step() {
+        let mut buffer = Buffer::new("");
+        for (at, typed, capital) in [(0, "a", "A"), (1, "b", "B"), (2, "c", "C")] {
+            put(&mut buffer, at, at, typed, Some(InsertChars));
+            put(&mut buffer, at, at + 1, capital, None);
+        }
+        assert_eq!(
+            undone_and_redone(&mut buffer),
+            [vec!["ABC", ""], vec!["", "ABC"]]
+        );
+    }
+
+    #[test]
+    fn an_amendment_joins_the_last_step_alone() {
+        let mut buffer = Buffer::new("");
+        put(&mut buffer, 0, 0, "one", Some(Paste));
+        put(&mut buffer, 3, 3, "\n", Some(InsertNewline));
+        put(&mut buffer, 0, 4, "ONE", None);
+        assert_eq!(
+            undone_and_redone(&mut buffer),
+            [vec!["ONE", "one", ""], vec!["", "one", "ONE"]]
+        );
+    }
+
+    #[test]
+    fn an_amendment_is_a_step_of_its_own_with_no_step_to_join() {
+        let mut buffer = Buffer::new("one");
+        put(&mut buffer, 0, 3, "ONE", None);
+        assert_eq!(
+            undone_and_redone(&mut buffer),
+            [["ONE", "one"], ["one", "ONE"]],
+            "nothing to undo"
+        );
+
+        put(&mut buffer, 3, 3, "!", None);
+        assert_eq!(
+            undone_and_redone(&mut buffer)[0],
+            ["ONE!", "ONE", "one"],
+            "after a redo"
+        );
+
+        let mut buffer = Buffer::new("");
+        put(&mut buffer, 0, 0, "a", Some(Paste));
+        put(&mut buffer, 1, 1, "b", Some(Paste));
+        buffer.do_undo();
+        put(&mut buffer, 1, 1, "c", None);
+        assert_eq!(
+            undone_and_redone(&mut buffer),
+            [["ac", "a", ""], ["", "a", "ac"]],
+            "after an undo"
+        );
+        buffer.do_undo();
+        buffer.reset_edit_type();
+        put(&mut buffer, 1, 1, "d", None);
+        assert_eq!(
+            undone_and_redone(&mut buffer)[0],
+            ["ad", "a", ""],
+            "after an undo and a move of the caret"
+        );
+    }
+
+    #[test]
+    fn letters_typed_after_an_amendment_of_its_own_are_another_step() {
+        let mut buffer = Buffer::new("one");
+        put(&mut buffer, 0, 3, "ONE", None);
+        put(&mut buffer, 3, 3, "a", Some(InsertChars));
+        put(&mut buffer, 4, 4, "b", Some(InsertChars));
+        assert_eq!(undone_and_redone(&mut buffer)[0], ["ONEab", "ONE", "one"]);
+    }
+}

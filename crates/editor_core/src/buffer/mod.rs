@@ -244,6 +244,37 @@ impl Buffer {
         E: Borrow<(S, &'a str)>,
         S: AsRef<Selection>,
     {
+        let delta = self.delta_of(edits);
+        self.this_edit_type = edit_type;
+        self.add_delta(delta)
+    }
+
+    /// Applies edits as part of the last undo step, or as a step of their own after an undo or a
+    /// redo and with nothing to undo.
+    ///
+    /// It is for an app that answers an edit with another, such as capitals for the letters
+    /// typed: one undo takes both back, and letters typed on still join them.
+    pub fn amend<'a, I, E, S>(&mut self, edits: I) -> (Rope, RopeDelta, InvalLines)
+    where
+        I: IntoIterator<Item = E>,
+        E: Borrow<(S, &'a str)>,
+        S: AsRef<Selection>,
+    {
+        let delta = self.delta_of(edits);
+        let after_undo = matches!(self.last_edit_type, EditType::Undo | EditType::Redo);
+        if after_undo || self.cur_undo <= 1 || self.cur_undo < self.live_undos.len() {
+            self.this_edit_type = EditType::Other;
+            return self.add_delta(delta);
+        }
+        self.add_delta_to(self.live_undos[self.cur_undo - 1], delta)
+    }
+
+    fn delta_of<'a, I, E, S>(&self, edits: I) -> RopeDelta
+    where
+        I: IntoIterator<Item = E>,
+        E: Borrow<(S, &'a str)>,
+        S: AsRef<Selection>,
+    {
         let mut builder = DeltaBuilder::new(self.len());
         let mut interval_rope = Vec::new();
         for edit in edits {
@@ -270,9 +301,7 @@ impl Buffer {
             // the delta and normalize that area after applying the delta.
             builder.replace(start..end, self.line_ending.normalize(&rope));
         }
-        let delta = builder.build();
-        self.this_edit_type = edit_type;
-        self.add_delta(delta)
+        builder.build()
     }
 
     pub fn normalize_line_endings(&mut self) -> Option<(Rope, RopeDelta, InvalLines)> {
@@ -287,10 +316,17 @@ impl Buffer {
     // TODO: don't clone the delta and return it, if the caller needs it then they can clone it
     /// Note: the delta's line-endings should be normalized.
     fn add_delta(&mut self, delta: RopeDelta) -> (Rope, RopeDelta, InvalLines) {
-        let text = self.text.clone();
-
         let undo_group = self.calculate_undo_group();
         self.last_edit_type = self.this_edit_type;
+        self.add_delta_to(undo_group, delta)
+    }
+
+    fn add_delta_to(
+        &mut self,
+        undo_group: usize,
+        delta: RopeDelta,
+    ) -> (Rope, RopeDelta, InvalLines) {
+        let text = self.text.clone();
 
         let (new_rev, new_text, new_tombstones, new_deletes_from_union) =
             self.mk_new_rev(undo_group, delta.clone());
