@@ -2664,7 +2664,12 @@ impl RouteCx<'_, '_> {
 
         // A cancel has no place, and a release may be outside of the window, where nothing is
         // hit. Either ends the press.
-        if let PointerEvent::Cancel(PointerInfo { pointer_id, .. }) = pe {
+        let ended = match pe {
+            PointerEvent::Cancel(pointer) => Some(pointer.pointer_id),
+            PointerEvent::Up(event) if self.hit_path.is_none() => Some(event.pointer.pointer_id),
+            _ => None,
+        };
+        if let Some(pointer_id) = ended {
             let pointer_id = pointer_id.map(|p| p.get_inner());
             if let Some(canceled) = self.gcx.window_state.click_state.cancel(pointer_id) {
                 for target in canceled.target.iter() {
@@ -2675,13 +2680,8 @@ impl RouteCx<'_, '_> {
             }
             return;
         }
-        let Some(point) = pe.logical_point() else {
+        let Some((point, path)) = pe.logical_point().zip(self.hit_path.clone()) else {
             return;
-        };
-        let path = match (self.hit_path.clone(), pe) {
-            (Some(path), _) => path,
-            (None, PointerEvent::Up(_)) => Rc::default(),
-            (None, _) => return,
         };
 
         match pe {
@@ -3456,6 +3456,42 @@ mod tests {
             harness.click(20., 20.);
             assert_eq!(clicks.get(), 1, "the next click");
             assert!(!is_red(&mut harness, id), "after the next click");
+        }
+    }
+
+    /// A card of 100 by 50 at the window's corner with a button that fills it, both red while
+    /// active, and a neighbour of that size at its right.
+    fn a_card_with_a_button() -> (HeadlessHarness, [ViewId; 2], Rc<Cell<usize>>) {
+        let root = TestRoot::new();
+        let clicks = Rc::new(Cell::new(0));
+        let look =
+            |s: crate::style::Style| s.background(css::BLUE).active(|s| s.background(css::RED));
+        let button = Empty::new()
+            .style(move |s| look(s.size(100, 50)))
+            .on_click({
+                let clicks = clicks.clone();
+                move |_| clicks.set(clicks.get() + 1)
+            });
+        let button_id = button.view_id();
+        let card = Stack::horizontal()
+            .children((button,))
+            .style(move |s| look(s.size(100, 50)));
+        let card_id = card.view_id();
+        let neighbour = Empty::new().style(|s| s.size(100, 50));
+        let view = Stack::horizontal().children((card, neighbour));
+        let harness = HeadlessHarness::new_with_size(root, view, 200., 100.);
+        (harness, [card_id, button_id], clicks)
+    }
+
+    #[test]
+    fn a_quick_release_just_outside_of_the_window_is_no_click() {
+        let (mut harness, views, clicks) = a_card_with_a_button();
+        harness.pointer_down(1., 20.);
+        assert!(views.iter().all(|&id| is_red(&mut harness, id)), "pressed");
+        harness.pointer_up(-1., 20.);
+        assert_eq!(clicks.get(), 0);
+        for id in views {
+            assert!(!is_red(&mut harness, id), "{id:?}");
         }
     }
 
