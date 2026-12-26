@@ -56,8 +56,7 @@
 // - It would be better to standardize on one way of doing that, probably `&impl TextLayoutProvider`
 
 use std::{
-    cell::{Cell, RefCell},
-    cmp::Ordering,
+    cell::{Cell, Ref, RefCell},
     collections::HashMap,
     rc::Rc,
     sync::Arc,
@@ -291,6 +290,87 @@ pub enum LayoutEvent {
     CreatedLayout { font_size: usize, line: usize },
 }
 
+/// How many rows the lines before a line take beyond one each: a Fenwick tree of the rows that each
+/// line is wrapped onto after its first.
+struct Rows {
+    /// The font sizes that said which layouts are the lines' own.
+    font_size_id: Option<FontSizeCacheId>,
+    /// `sums[n]` is of the lines from `n - (n & -n)` up to `n`. Its last index is a power of two.
+    sums: Vec<usize>,
+}
+impl Default for Rows {
+    fn default() -> Self {
+        Rows {
+            font_size_id: None,
+            sums: vec![0; 2],
+        }
+    }
+}
+impl Rows {
+    fn of(text_layouts: &TextLayoutCache, font_sizes: &dyn LineFontSizeProvider) -> Rows {
+        let mut rows = Rows {
+            font_size_id: Some(font_sizes.cache_id()),
+            ..Rows::default()
+        };
+        for (font_size, layouts) in &text_layouts.layouts {
+            for (line, layout) in layouts {
+                let count = layout.line_count();
+                if count > 1 && font_sizes.font_size(*line) == *font_size {
+                    rows.wrapped(*line, count);
+                }
+            }
+        }
+        rows
+    }
+
+    fn wrapped(&mut self, line: usize, count: usize) {
+        if count <= 1 {
+            return;
+        }
+        while self.sums.len() <= line + 1 {
+            let last = self.sums.len() - 1;
+            let all = self.sums[last];
+            self.sums.resize(2 * last, 0);
+            self.sums.push(all);
+        }
+        let mut n = line + 1;
+        while n < self.sums.len() {
+            self.sums[n] += count - 1;
+            n += n & n.wrapping_neg();
+        }
+    }
+
+    /// The first row of `line`.
+    fn first_of(&self, line: usize) -> VLine {
+        let mut n = line.min(self.sums.len() - 1);
+        let mut row = line;
+        while n > 0 {
+            row += self.sums[n];
+            n &= n - 1;
+        }
+        VLine(row)
+    }
+
+    fn at(&self, VLine(mut row): VLine) -> RVLine {
+        let mut line = 0;
+        let mut lines = self.sums.len() - 1;
+        while lines > 0 {
+            if let Some(more) = self.sums.get(line + lines)
+                && lines + more <= row
+            {
+                line += lines;
+                row -= lines + more;
+            }
+            lines /= 2;
+        }
+        if line == self.sums.len() - 1 {
+            RVLine::new(line + row, 0)
+        } else {
+            RVLine::new(line, row)
+        }
+    }
+}
+
 /// The main structure for tracking visual line information.
 pub struct Lines {
     /// This is inside out from the usual way of writing Arc-RefCells due to sometimes wanting to
@@ -302,20 +382,18 @@ pub struct Lines {
     pub font_sizes: RefCell<Rc<dyn LineFontSizeProvider>>,
     text_layouts: Rc<RefCell<TextLayoutCache>>,
     wrap: Cell<ResolvedWrap>,
-    font_size_cache_id: Cell<FontSizeCacheId>,
-    last_vline: Rc<Cell<Option<VLine>>>,
+    /// Those of `text_layouts`. Ask [`Lines::rows`] for them.
+    rows: Rc<RefCell<Rows>>,
     pub layout_event: Listener<LayoutEvent>,
 }
 impl Lines {
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(cx: Scope, font_sizes: RefCell<Rc<dyn LineFontSizeProvider>>) -> Lines {
-        let id = font_sizes.borrow().cache_id();
         Lines {
             font_sizes,
             text_layouts: Rc::new(RefCell::new(TextLayoutCache::default())),
             wrap: Cell::new(ResolvedWrap::None),
-            font_size_cache_id: Cell::new(id),
-            last_vline: Rc::new(Cell::new(None)),
+            rows: Rc::default(),
             layout_event: Listener::new_empty(cx),
         }
     }
@@ -371,52 +449,27 @@ impl Lines {
         self.font_sizes.borrow().font_size(line)
     }
 
-    /// Get the last visual line of the file.
-    ///
-    /// Cached.
-    pub fn last_vline(&self, text_prov: impl TextLayoutProvider) -> VLine {
-        let current_id = self.font_sizes.borrow().cache_id();
-        if current_id != self.font_size_cache_id.get() {
-            self.last_vline.set(None);
-            self.font_size_cache_id.set(current_id);
+    fn rows(&self) -> Ref<'_, Rows> {
+        let font_sizes = self.font_sizes.borrow();
+        if self.rows.borrow().font_size_id != Some(font_sizes.cache_id()) {
+            let rows = Rows::of(&self.text_layouts.borrow(), &**font_sizes);
+            *self.rows.borrow_mut() = rows;
         }
-
-        if let Some(last_vline) = self.last_vline.get() {
-            last_vline
-        } else {
-            // For most files this should easily be fast enough.
-            // Though it could still be improved.
-            let rope_text = text_prov.rope_text();
-            let hard_line_count = rope_text.num_lines();
-
-            let line_count = if self.is_linear(text_prov) {
-                hard_line_count
-            } else {
-                let mut soft_line_count = 0;
-
-                let layouts = self.text_layouts.borrow();
-                for i in 0..hard_line_count {
-                    let font_size = self.font_size(i);
-                    if let Some(text_layout) = layouts.get(font_size, i) {
-                        let line_count = text_layout.line_count();
-                        soft_line_count += line_count;
-                    } else {
-                        soft_line_count += 1;
-                    }
-                }
-
-                soft_line_count
-            };
-
-            let last_vline = line_count.saturating_sub(1);
-            self.last_vline.set(Some(VLine(last_vline)));
-            VLine(last_vline)
-        }
+        self.rows.borrow()
     }
 
-    /// Clear the cache for the last vline
+    /// Get the last visual line of the file.
+    pub fn last_vline(&self, text_prov: impl TextLayoutProvider) -> VLine {
+        let lines = text_prov.rope_text().num_lines();
+        if self.is_linear(text_prov) {
+            return VLine(lines.saturating_sub(1));
+        }
+        VLine(self.rows().first_of(lines).get().saturating_sub(1))
+    }
+
+    /// Have the rows counted anew from the layouts there are.
     pub fn clear_last_vline(&self) {
-        self.last_vline.set(None);
+        *self.rows.borrow_mut() = Rows::default();
     }
 
     /// The last relative visual line.
@@ -470,7 +523,7 @@ impl Lines {
             line,
             font_size,
             self.wrap.get(),
-            &self.last_vline,
+            &self.rows,
         )
     }
 
@@ -608,7 +661,7 @@ impl Lines {
         let text_layouts = self.text_layouts.clone();
         let font_sizes = self.font_sizes.clone();
         let wrap = self.wrap.get();
-        let last_vline = self.last_vline.clone();
+        let rows = self.rows.clone();
         let layout_event = trigger.then_some(self.layout_event);
         self.iter_vlines(text_prov.clone(), false, start)
             .inspect(move |v| {
@@ -630,7 +683,7 @@ impl Lines {
                         next_line,
                         font_size,
                         wrap,
-                        &last_vline,
+                        &rows,
                     );
                 }
             })
@@ -681,7 +734,7 @@ impl Lines {
         let text_layouts = self.text_layouts.clone();
         let font_sizes = self.font_sizes.clone();
         let wrap = self.wrap.get();
-        let last_vline = self.last_vline.clone();
+        let rows = self.rows.clone();
         let layout_event = trigger.then_some(self.layout_event);
         self.iter_rvlines(text_prov.clone(), false, start)
             .inspect(move |v| {
@@ -702,7 +755,7 @@ impl Lines {
                         next_line,
                         font_size,
                         wrap,
-                        &last_vline,
+                        &rows,
                     );
                 }
             })
@@ -921,13 +974,13 @@ impl Lines {
     /// Clear the text layouts with a given cache revision
     pub fn clear(&self, cache_rev: u64, config_id: Option<ConfigId>) {
         self.text_layouts.borrow_mut().clear(cache_rev, config_id);
-        self.last_vline.set(None);
+        self.clear_last_vline();
     }
 
     /// Clear the layouts and vline without changing the cache rev or config id.
     pub fn clear_unchanged(&self) {
         self.text_layouts.borrow_mut().clear_unchanged();
-        self.last_vline.set(None);
+        self.clear_last_vline();
     }
 }
 
@@ -946,7 +999,7 @@ fn get_init_text_layout(
     line: usize,
     font_size: usize,
     wrap: ResolvedWrap,
-    last_vline: &Cell<Option<VLine>>,
+    rows: &RefCell<Rows>,
 ) -> Arc<TextLayoutLine> {
     // If we don't have a second layer of the hashmap initialized for this specific font size,
     // do it now
@@ -967,21 +1020,7 @@ fn get_init_text_layout(
     if !cache_exists {
         let text_layout = text_prov.new_text_layout(line, font_size, wrap);
 
-        // Update last vline
-        if let Some(vline) = last_vline.get() {
-            let last_line = text_prov.rope_text().last_line();
-            if line <= last_line {
-                // We can get rid of the old line count and add our new count.
-                // This lets us typically avoid having to calculate the last visual line.
-                let vline = vline.get();
-                let new_vline = vline + (text_layout.line_count() - 1);
-
-                last_vline.set(Some(VLine(new_vline)));
-            }
-            // If the line is past the end of the file, then we don't need to update the last
-            // visual line. It is garbage.
-        }
-        // Otherwise last vline was already None.
+        rows.borrow_mut().wrapped(line, text_layout.line_count());
 
         {
             // Add the text layout to the cache.
@@ -1157,91 +1196,7 @@ fn find_vline_of_line(
     text_prov: &impl TextLayoutProvider,
     line: usize,
 ) -> Option<VLine> {
-    let rope = text_prov.rope_text();
-
-    let last_line = rope.last_line();
-
-    if line > last_line / 2 {
-        // Often the last vline will already be cached, which lets us half the search time.
-        // The compiler may or may not be smart enough to combine the last vline calculation with
-        // our calculation of the vline of the line we're looking for, but it might not.
-        // If it doesn't, we could write a custom version easily.
-        let last_vline = lines.last_vline(text_prov);
-        let last_rvline = lines.last_rvline(text_prov);
-        let last_start_vline = VLine(last_vline.get() - last_rvline.line_index);
-        find_vline_of_line_backwards(lines, (last_start_vline, last_line), line)
-    } else {
-        find_vline_of_line_forwards(lines, (VLine(0), 0), line)
-    }
-}
-
-/// Get the first visual line of a buffer line.
-///
-/// This searches backwards from `pivot`, so it should be *after* the given line.
-/// This requires that the `pivot` is the first line index of the line it is for.
-fn find_vline_of_line_backwards(
-    lines: &Lines,
-    (start, s_line): (VLine, usize),
-    line: usize,
-) -> Option<VLine> {
-    if line > s_line {
-        return None;
-    } else if line == s_line {
-        return Some(start);
-    } else if line == 0 {
-        return Some(VLine(0));
-    }
-
-    let layouts = lines.text_layouts.borrow();
-
-    let mut cur_vline = start.get();
-
-    for cur_line in line..s_line {
-        let font_size = lines.font_size(cur_line);
-
-        let Some(text_layout) = layouts.get(font_size, cur_line) else {
-            // no text layout, so its just a normal line
-            cur_vline -= 1;
-            continue;
-        };
-
-        let line_count = text_layout.line_count();
-
-        cur_vline -= line_count;
-    }
-
-    Some(VLine(cur_vline))
-}
-
-fn find_vline_of_line_forwards(
-    lines: &Lines,
-    (start, s_line): (VLine, usize),
-    line: usize,
-) -> Option<VLine> {
-    match line.cmp(&s_line) {
-        Ordering::Equal => return Some(start),
-        Ordering::Less => return None,
-        Ordering::Greater => (),
-    }
-
-    let layouts = lines.text_layouts.borrow();
-
-    let mut cur_vline = start.get();
-
-    for cur_line in s_line..line {
-        let font_size = lines.font_size(cur_line);
-
-        let Some(text_layout) = layouts.get(font_size, cur_line) else {
-            // no text layout, so its just a normal line
-            cur_vline += 1;
-            continue;
-        };
-
-        let line_count = text_layout.line_count();
-        cur_vline += line_count;
-    }
-
-    Some(VLine(cur_vline))
+    (line <= text_prov.rope_text().last_line()).then(|| lines.rows().first_of(line))
 }
 
 /// Find the (start offset, buffer line, layout line index) of a given visual line.
@@ -1271,203 +1226,15 @@ fn find_vline_init_info(
         return Some((rope_text.offset_of_line(line), RVLine::new(line, 0)));
     }
 
-    let last_vline = lines.last_vline(text_prov);
-
-    if vline > last_vline {
-        return None;
-    }
-
-    if vline.get() > last_vline.get() / 2 {
-        let last_rvline = lines.last_rvline(text_prov);
-        find_vline_init_info_rv_backward(lines, text_prov, (last_vline, last_rvline), vline)
-    } else {
-        find_vline_init_info_forward(lines, text_prov, (VLine(0), 0), vline)
-    }
-}
-
-// TODO(minor): should we package (VLine, buffer line) into a struct since we use it for these
-// pseudo relative calculations often?
-/// Find the `(start offset, rvline)` of a given [`VLine`]
-///
-/// start offset is into the file, rather than text layout's string, so it does not include
-/// phantom text.
-///
-/// Returns `None` if the visual line is out of bounds, or if the start is past our target.
-fn find_vline_init_info_forward(
-    lines: &Lines,
-    text_prov: &impl TextLayoutProvider,
-    (start, start_line): (VLine, usize),
-    vline: VLine,
-) -> Option<(usize, RVLine)> {
-    if start > vline {
-        return None;
-    }
-
-    let rope_text = text_prov.rope_text();
-
-    let mut cur_line = start_line;
-    let mut cur_vline = start.get();
-
-    let layouts = lines.text_layouts.borrow();
-    while cur_vline < vline.get() {
-        let font_size = lines.font_size(cur_line);
-        let line_count = if let Some(text_layout) = layouts.get(font_size, cur_line) {
-            let line_count = text_layout.line_count();
-
-            // We can then check if the visual line is in this intervening range.
-            if cur_vline + line_count > vline.get() {
-                // We found the line that contains the visual line.
-                // We can now find the offset of the visual line within the line.
-                let line_index = vline.get() - cur_vline;
-                // TODO: is it fine to unwrap here?
-                let col = text_layout.start_layout_cols().nth(line_index).unwrap_or(0);
-                let col = text_prov.before_phantom_col(cur_line, col);
-
-                let offset = rope_text.offset_of_line_col(cur_line, col);
-                return Some((offset, RVLine::new(cur_line, line_index)));
-            }
-
-            // The visual line is not in this line, so we have to keep looking.
-            line_count
-        } else {
-            // There was no text layout so we only have to consider the line breaks in this line.
-            // Which, since we don't handle phantom text, is just one.
-
-            1
-        };
-
-        cur_line += 1;
-        cur_vline += line_count;
-    }
-
-    // We've reached the visual line we're looking for, we can return the offset.
-    // This also handles the case where the vline is past the end of the text.
-    if cur_vline == vline.get() {
-        if cur_line > rope_text.last_line() {
-            return None;
-        }
-
-        // We use cur_line because if our target vline is out of bounds
-        // then the result should be len
-        Some((rope_text.offset_of_line(cur_line), RVLine::new(cur_line, 0)))
-    } else {
-        // We've gone past the visual line we're looking for, so it is out of bounds.
-        None
-    }
-}
-
-/// Find the `(start offset, rvline)` of a given [`VLine`]
-///
-/// `start offset` is into the file, rather than the text layout's content, so it does not
-/// include phantom text.
-///
-/// Returns `None` if the visual line is out of bounds or if the start is before our target.
-/// This iterates backwards.
-fn find_vline_init_info_rv_backward(
-    lines: &Lines,
-    text_prov: &impl TextLayoutProvider,
-    (start, start_rvline): (VLine, RVLine),
-    vline: VLine,
-) -> Option<(usize, RVLine)> {
-    if start < vline {
-        // The start was before the target.
-        return None;
-    }
-
-    // This would the vline at the very start of the buffer line
-    let shifted_start = VLine(start.get() - start_rvline.line_index);
-    match shifted_start.cmp(&vline) {
-        // The shifted start was equivalent to the vline, which makes it easy to compute
-        Ordering::Equal => {
-            let offset = text_prov.rope_text().offset_of_line(start_rvline.line);
-            Some((offset, RVLine::new(start_rvline.line, 0)))
-        }
-        // The new start is before the vline, that means the vline is on the same line.
-        Ordering::Less => {
-            let line_index = vline.get() - shifted_start.get();
-            let layouts = lines.text_layouts.borrow();
-            let font_size = lines.font_size(start_rvline.line);
-            if let Some(text_layout) = layouts.get(font_size, start_rvline.line) {
-                vline_init_info_b(
-                    text_prov,
-                    text_layout,
-                    RVLine::new(start_rvline.line, line_index),
-                )
-            } else {
-                // There was no text layout so we only have to consider the line breaks in this line.
-
-                let base_offset = text_prov.rope_text().offset_of_line(start_rvline.line);
-                Some((base_offset, RVLine::new(start_rvline.line, 0)))
-            }
-        }
-        Ordering::Greater => find_vline_init_info_backward(
-            lines,
-            text_prov,
-            (shifted_start, start_rvline.line),
-            vline,
-        ),
-    }
-}
-
-fn find_vline_init_info_backward(
-    lines: &Lines,
-    text_prov: &impl TextLayoutProvider,
-    (mut start, mut start_line): (VLine, usize),
-    vline: VLine,
-) -> Option<(usize, RVLine)> {
-    loop {
-        let (prev_vline, prev_line) = prev_line_start(lines, start, start_line)?;
-
-        match prev_vline.cmp(&vline) {
-            // We found the target, and it was at the start
-            Ordering::Equal => {
-                let offset = text_prov.rope_text().offset_of_line(prev_line);
-                return Some((offset, RVLine::new(prev_line, 0)));
-            }
-            // The target is on this line, so we can just search for it
-            Ordering::Less => {
-                let font_size = lines.font_size(prev_line);
-                let layouts = lines.text_layouts.borrow();
-                if let Some(text_layout) = layouts.get(font_size, prev_line) {
-                    return vline_init_info_b(
-                        text_prov,
-                        text_layout,
-                        RVLine::new(prev_line, vline.get() - prev_vline.get()),
-                    );
-                } else {
-                    // There was no text layout so we only have to consider the line breaks in this line.
-                    // Which, since we don't handle phantom text, is just one.
-
-                    let base_offset = text_prov.rope_text().offset_of_line(prev_line);
-                    return Some((base_offset, RVLine::new(prev_line, 0)));
-                }
-            }
-            // The target is before this line, so we have to keep searching
-            Ordering::Greater => {
-                start = prev_vline;
-                start_line = prev_line;
-            }
-        }
-    }
-}
-
-/// Get the previous (line, start visual line) from a (line, start visual line).
-fn prev_line_start(lines: &Lines, vline: VLine, line: usize) -> Option<(VLine, usize)> {
-    if line == 0 {
+    let rv = lines.rows().at(vline);
+    if rv.line > rope_text.last_line() {
         return None;
     }
 
     let layouts = lines.text_layouts.borrow();
-
-    let prev_line = line - 1;
-    let font_size = lines.font_size(line);
-    if let Some(layout) = layouts.get(font_size, prev_line) {
-        let line_count = layout.line_count();
-        let prev_vline = vline.get() - line_count;
-        Some((VLine(prev_vline), prev_line))
-    } else {
-        // There's no layout for the previous line which makes this easy
-        Some((VLine(vline.get() - 1), prev_line))
+    match layouts.get(lines.font_size(rv.line), rv.line) {
+        Some(text_layout) if rv.line_index > 0 => vline_init_info_b(text_prov, text_layout, rv),
+        _ => Some((rope_text.offset_of_line(rv.line), RVLine::new(rv.line, 0))),
     }
 }
 
@@ -1976,7 +1743,13 @@ fn prev_rvline(
 
 #[cfg(test)]
 mod tests {
-    use std::{borrow::Cow, cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
+    use std::{
+        borrow::Cow,
+        cell::{Cell, RefCell},
+        collections::HashMap,
+        rc::Rc,
+        sync::Arc,
+    };
 
     use crate::text::{Attrs, AttrsList, FamilyOwned, TextLayout, TextWrapMode};
     use floem_editor_core::{
@@ -1990,12 +1763,12 @@ mod tests {
     use crate::views::editor::{
         layout::TextLayoutLine,
         phantom_text::{PhantomText, PhantomTextKind, PhantomTextLine},
-        visual_line::{end_of_rvline, find_vline_of_line_backwards, find_vline_of_line_forwards},
+        visual_line::{end_of_rvline, find_vline_of_line},
     };
 
     use super::{
         ConfigId, FontSizeCacheId, LineFontSizeProvider, Lines, RVLine, ResolvedWrap,
-        TextLayoutProvider, VLine, find_vline_init_info_forward, find_vline_init_info_rv_backward,
+        TextLayoutProvider, VLine, find_vline_init_info,
     };
 
     /// For most of the logic we standardize on a specific font size.
@@ -2246,22 +2019,12 @@ mod tests {
         }
     }
 
-    fn ffvline_info(
+    fn vline_info(
         lines: &Lines,
         text_prov: impl TextLayoutProvider,
         vline: VLine,
     ) -> Option<(usize, RVLine)> {
-        find_vline_init_info_forward(lines, &text_prov, (VLine(0), 0), vline)
-    }
-
-    fn fbvline_info(
-        lines: &Lines,
-        text_prov: impl TextLayoutProvider,
-        vline: VLine,
-    ) -> Option<(usize, RVLine)> {
-        let last_vline = lines.last_vline(&text_prov);
-        let last_rvline = lines.last_rvline(&text_prov);
-        find_vline_init_info_rv_backward(lines, &text_prov, (last_vline, last_rvline), vline)
+        find_vline_init_info(lines, &text_prov, vline)
     }
 
     #[test]
@@ -2271,15 +2034,10 @@ mod tests {
         let (text_prov, lines) = make_lines(&text, 50.0, false);
 
         assert_eq!(
-            ffvline_info(&lines, &text_prov, VLine(0)),
+            vline_info(&lines, &text_prov, VLine(0)),
             Some((0, RVLine::new(0, 0)))
         );
-        assert_eq!(
-            fbvline_info(&lines, &text_prov, VLine(0)),
-            Some((0, RVLine::new(0, 0)))
-        );
-        assert_eq!(ffvline_info(&lines, &text_prov, VLine(1)), None);
-        assert_eq!(fbvline_info(&lines, &text_prov, VLine(1)), None);
+        assert_eq!(vline_info(&lines, &text_prov, VLine(1)), None);
 
         // Test empty buffer with phantom text and no wrapping
         let text = Rope::from("");
@@ -2293,46 +2051,28 @@ mod tests {
         let (text_prov, lines) = make_lines_ph(&text, 20.0, false, ph);
 
         assert_eq!(
-            ffvline_info(&lines, &text_prov, VLine(0)),
+            vline_info(&lines, &text_prov, VLine(0)),
             Some((0, RVLine::new(0, 0)))
         );
-        assert_eq!(
-            fbvline_info(&lines, &text_prov, VLine(0)),
-            Some((0, RVLine::new(0, 0)))
-        );
-        assert_eq!(ffvline_info(&lines, &text_prov, VLine(1)), None);
-        assert_eq!(fbvline_info(&lines, &text_prov, VLine(1)), None);
+        assert_eq!(vline_info(&lines, &text_prov, VLine(1)), None);
 
         // Test empty buffer with phantom text and wrapping
         lines.init_all(0, ConfigId::new(0, 0), &text_prov, true);
 
         assert_eq!(
-            ffvline_info(&lines, &text_prov, VLine(0)),
+            vline_info(&lines, &text_prov, VLine(0)),
             Some((0, RVLine::new(0, 0)))
         );
         assert_eq!(
-            fbvline_info(&lines, &text_prov, VLine(0)),
-            Some((0, RVLine::new(0, 0)))
-        );
-        assert_eq!(
-            ffvline_info(&lines, &text_prov, VLine(1)),
+            vline_info(&lines, &text_prov, VLine(1)),
             Some((0, RVLine::new(0, 1)))
         );
         assert_eq!(
-            fbvline_info(&lines, &text_prov, VLine(1)),
-            Some((0, RVLine::new(0, 1)))
-        );
-        assert_eq!(
-            ffvline_info(&lines, &text_prov, VLine(2)),
-            Some((0, RVLine::new(0, 2)))
-        );
-        assert_eq!(
-            fbvline_info(&lines, &text_prov, VLine(2)),
+            vline_info(&lines, &text_prov, VLine(2)),
             Some((0, RVLine::new(0, 2)))
         );
         // Going outside bounds only ends up with None
-        assert_eq!(ffvline_info(&lines, &text_prov, VLine(3)), None);
-        assert_eq!(fbvline_info(&lines, &text_prov, VLine(3)), None);
+        assert_eq!(vline_info(&lines, &text_prov, VLine(3)), None);
         // The affinity would shift from the front/end of the phantom line
         // TODO: test affinity of logic behind clicking past the last vline?
     }
@@ -2349,14 +2089,11 @@ mod tests {
         for line in 0..rope_text.num_lines() {
             let line_offset = rope_text.offset_of_line(line);
 
-            let info = ffvline_info(&lines, &text_prov, VLine(line)).unwrap();
-            assert_eq!(info, (line_offset, RVLine::new(line, 0)), "vline {line}");
-
-            let info = fbvline_info(&lines, &text_prov, VLine(line)).unwrap();
+            let info = vline_info(&lines, &text_prov, VLine(line)).unwrap();
             assert_eq!(info, (line_offset, RVLine::new(line, 0)), "vline {line}");
         }
 
-        assert_eq!(ffvline_info(&lines, &text_prov, VLine(20)), None);
+        assert_eq!(vline_info(&lines, &text_prov, VLine(20)), None);
 
         assert_eq!(
             render_breaks(&text, &mut lines, FONT_SIZE),
@@ -2369,14 +2106,11 @@ mod tests {
         for line in 0..rope_text.num_lines() {
             let line_offset = rope_text.offset_of_line(line);
 
-            let info = ffvline_info(&lines, &text_prov, VLine(line)).unwrap();
-            assert_eq!(info, (line_offset, RVLine::new(line, 0)), "vline {line}");
-            let info = fbvline_info(&lines, &text_prov, VLine(line)).unwrap();
+            let info = vline_info(&lines, &text_prov, VLine(line)).unwrap();
             assert_eq!(info, (line_offset, RVLine::new(line, 0)), "vline {line}");
         }
 
-        assert_eq!(ffvline_info(&lines, &text_prov, VLine(20)), None);
-        assert_eq!(fbvline_info(&lines, &text_prov, VLine(20)), None);
+        assert_eq!(vline_info(&lines, &text_prov, VLine(20)), None);
 
         assert_eq!(
             render_breaks(&text, &mut lines, FONT_SIZE),
@@ -2404,10 +2138,7 @@ mod tests {
         for line in 0..rope_text.num_lines() {
             let line_offset = rope_text.offset_of_line(line);
 
-            let info = ffvline_info(&lines, &text_prov, VLine(line)).unwrap();
-            assert_eq!(info, (line_offset, RVLine::new(line, 0)), "vline {line}");
-
-            let info = fbvline_info(&lines, &text_prov, VLine(line)).unwrap();
+            let info = vline_info(&lines, &text_prov, VLine(line)).unwrap();
             assert_eq!(info, (line_offset, RVLine::new(line, 0)), "vline {line}");
         }
 
@@ -2418,10 +2149,7 @@ mod tests {
         for line in 0..rope_text.num_lines() {
             let line_offset = rope_text.offset_of_line(line);
 
-            let info = ffvline_info(&lines, &text_prov, VLine(line)).unwrap();
-            assert_eq!(info, (line_offset, RVLine::new(line, 0)), "vline {line}");
-
-            let info = fbvline_info(&lines, &text_prov, VLine(line)).unwrap();
+            let info = vline_info(&lines, &text_prov, VLine(line)).unwrap();
             assert_eq!(info, (line_offset, RVLine::new(line, 0)), "vline {line}");
         }
 
@@ -2440,10 +2168,7 @@ mod tests {
         for line in 0..rope_text.num_lines() {
             let line_offset = rope_text.offset_of_line(line);
 
-            let info = ffvline_info(&lines, &text_prov, VLine(line)).unwrap();
-            assert_eq!(info, (line_offset, RVLine::new(line, 0)), "vline {line}");
-
-            let info = fbvline_info(&lines, &text_prov, VLine(line)).unwrap();
+            let info = vline_info(&lines, &text_prov, VLine(line)).unwrap();
             assert_eq!(info, (line_offset, RVLine::new(line, 0)), "vline {line}");
         }
 
@@ -2463,25 +2188,15 @@ mod tests {
         // With text layouts, the phantom text is applied.
         // With a phantom text that takes up multiple lines, it does not affect the offsets
         // but it does affect the valid visual lines.
-        let info = ffvline_info(&lines, &text_prov, VLine(0));
+        let info = vline_info(&lines, &text_prov, VLine(0));
         assert_eq!(info, Some((0, RVLine::new(0, 0))));
-        let info = fbvline_info(&lines, &text_prov, VLine(0));
-        assert_eq!(info, Some((0, RVLine::new(0, 0))));
-        let info = ffvline_info(&lines, &text_prov, VLine(1));
-        assert_eq!(info, Some((0, RVLine::new(0, 1))));
-        let info = fbvline_info(&lines, &text_prov, VLine(1));
+        let info = vline_info(&lines, &text_prov, VLine(1));
         assert_eq!(info, Some((0, RVLine::new(0, 1))));
 
         for line in 2..rope_text.num_lines() {
             let line_offset = rope_text.offset_of_line(line - 1);
 
-            let info = ffvline_info(&lines, &text_prov, VLine(line)).unwrap();
-            assert_eq!(
-                info,
-                (line_offset, RVLine::new(line - 1, 0)),
-                "vline {line}"
-            );
-            let info = fbvline_info(&lines, &text_prov, VLine(line)).unwrap();
+            let info = vline_info(&lines, &text_prov, VLine(line)).unwrap();
             assert_eq!(
                 info,
                 (line_offset, RVLine::new(line - 1, 0)),
@@ -2492,14 +2207,7 @@ mod tests {
         // Then there's one extra vline due to the phantom text wrapping
         let line_offset = rope_text.offset_of_line(rope_text.last_line());
 
-        let info = ffvline_info(&lines, &text_prov, VLine(rope_text.last_line() + 1));
-        assert_eq!(
-            info,
-            Some((line_offset, RVLine::new(rope_text.last_line(), 0))),
-            "line {}",
-            rope_text.last_line() + 1,
-        );
-        let info = fbvline_info(&lines, &text_prov, VLine(rope_text.last_line() + 1));
+        let info = vline_info(&lines, &text_prov, VLine(rope_text.last_line() + 1));
         assert_eq!(
             info,
             Some((line_offset, RVLine::new(rope_text.last_line(), 0))),
@@ -2521,7 +2229,7 @@ mod tests {
 
         // With no text layouts, phantom text isn't initialized so it has no affect.
         for line in 0..rope_text.num_lines() {
-            let info = ffvline_info(&lines, &text_prov, VLine(line)).unwrap();
+            let info = vline_info(&lines, &text_prov, VLine(line)).unwrap();
 
             let line_offset = rope_text.offset_of_line(line);
 
@@ -2547,22 +2255,15 @@ mod tests {
         for line in 0..3 {
             let line_offset = rope_text.offset_of_line(line);
 
-            let info = ffvline_info(&lines, &text_prov, VLine(line)).unwrap();
-            assert_eq!(info, (line_offset, RVLine::new(line, 0)), "vline {line}");
-
-            let info = fbvline_info(&lines, &text_prov, VLine(line)).unwrap();
+            let info = vline_info(&lines, &text_prov, VLine(line)).unwrap();
             assert_eq!(info, (line_offset, RVLine::new(line, 0)), "vline {line}");
         }
 
         // ' end'
-        let info = ffvline_info(&lines, &text_prov, VLine(3));
-        assert_eq!(info, Some((29, RVLine::new(2, 1))));
-        let info = fbvline_info(&lines, &text_prov, VLine(3));
+        let info = vline_info(&lines, &text_prov, VLine(3));
         assert_eq!(info, Some((29, RVLine::new(2, 1))));
 
-        let info = ffvline_info(&lines, &text_prov, VLine(4));
-        assert_eq!(info, Some((34, RVLine::new(3, 0))));
-        let info = fbvline_info(&lines, &text_prov, VLine(4));
+        let info = vline_info(&lines, &text_prov, VLine(4));
         assert_eq!(info, Some((34, RVLine::new(3, 0))));
     }
 
@@ -2580,15 +2281,11 @@ mod tests {
         for line in 0..rope_text.num_lines() {
             let line_offset = rope_text.offset_of_line(line);
 
-            let info = ffvline_info(&lines, &text_prov, VLine(line)).unwrap();
-            assert_eq!(info, (line_offset, RVLine::new(line, 0)), "line {line}");
-
-            let info = fbvline_info(&lines, &text_prov, VLine(line)).unwrap();
+            let info = vline_info(&lines, &text_prov, VLine(line)).unwrap();
             assert_eq!(info, (line_offset, RVLine::new(line, 0)), "line {line}");
         }
 
-        assert_eq!(ffvline_info(&lines, &text_prov, VLine(20)), None);
-        assert_eq!(fbvline_info(&lines, &text_prov, VLine(20)), None);
+        assert_eq!(vline_info(&lines, &text_prov, VLine(20)), None);
 
         assert_eq!(
             render_breaks(&text, &mut lines, FONT_SIZE),
@@ -2622,13 +2319,7 @@ mod tests {
         assert_eq!(lines.last_rvline(&text_prov), RVLine::new(3, 0));
         #[allow(clippy::needless_range_loop)]
         for line in 0..8 {
-            let info = ffvline_info(&lines, &text_prov, VLine(line)).unwrap();
-            assert_eq!(
-                (info.0, info.1.line, info.1.line_index),
-                line_data[line],
-                "vline {line}"
-            );
-            let info = fbvline_info(&lines, &text_prov, VLine(line)).unwrap();
+            let info = vline_info(&lines, &text_prov, VLine(line)).unwrap();
             assert_eq!(
                 (info.0, info.1.line, info.1.line_index),
                 line_data[line],
@@ -2637,11 +2328,9 @@ mod tests {
         }
 
         // Directly out of bounds
-        assert_eq!(ffvline_info(&lines, &text_prov, VLine(9)), None,);
-        assert_eq!(fbvline_info(&lines, &text_prov, VLine(9)), None,);
+        assert_eq!(vline_info(&lines, &text_prov, VLine(9)), None,);
 
-        assert_eq!(ffvline_info(&lines, &text_prov, VLine(20)), None);
-        assert_eq!(fbvline_info(&lines, &text_prov, VLine(20)), None);
+        assert_eq!(vline_info(&lines, &text_prov, VLine(20)), None);
 
         assert_eq!(
             render_breaks(&text, &mut lines, FONT_SIZE),
@@ -2652,21 +2341,10 @@ mod tests {
 
         let vline_line_data = [0, 1, 5, 7];
 
-        let rope = text_prov.rope_text();
-        let last_start_vline =
-            VLine(lines.last_vline(&text_prov).get() - lines.last_rvline(&text_prov).line_index);
         #[allow(clippy::needless_range_loop)]
         for line in 0..4 {
             let vline = VLine(vline_line_data[line]);
-            assert_eq!(
-                find_vline_of_line_forwards(&lines, Default::default(), line),
-                Some(vline)
-            );
-            assert_eq!(
-                find_vline_of_line_backwards(&lines, (last_start_vline, rope.last_line()), line),
-                Some(vline),
-                "line: {line}"
-            );
+            assert_eq!(find_vline_of_line(&lines, &text_prov, line), Some(vline));
         }
 
         let text: Rope = "aaaa\nbb bb cc\ncc dddd eeee ff\nff gggg".into();
@@ -2694,13 +2372,7 @@ mod tests {
         ];
         #[allow(clippy::needless_range_loop)]
         for vline in 0..10 {
-            let info = ffvline_info(&lines, &text_prov, VLine(vline)).unwrap();
-            assert_eq!(
-                (info.0, info.1.line, info.1.line_index),
-                line_data[vline],
-                "vline {vline}"
-            );
-            let info = fbvline_info(&lines, &text_prov, VLine(vline)).unwrap();
+            let info = vline_info(&lines, &text_prov, VLine(vline)).unwrap();
             assert_eq!(
                 (info.0, info.1.line, info.1.line_index),
                 line_data[vline],
@@ -2710,21 +2382,10 @@ mod tests {
 
         let vline_line_data = [0, 1, 4, 8];
 
-        let rope = text_prov.rope_text();
-        let last_start_vline =
-            VLine(lines.last_vline(&text_prov).get() - lines.last_rvline(&text_prov).line_index);
         #[allow(clippy::needless_range_loop)]
         for line in 0..4 {
             let vline = VLine(vline_line_data[line]);
-            assert_eq!(
-                find_vline_of_line_forwards(&lines, Default::default(), line),
-                Some(vline)
-            );
-            assert_eq!(
-                find_vline_of_line_backwards(&lines, (last_start_vline, rope.last_line()), line),
-                Some(vline),
-                "line: {line}"
-            );
+            assert_eq!(find_vline_of_line(&lines, &text_prov, line), Some(vline));
         }
 
         // TODO: tests that have less line wrapping
@@ -2751,14 +2412,7 @@ mod tests {
         for line in 0..rope_text.num_lines() {
             let line_offset = rope_text.offset_of_line(line);
 
-            let info = ffvline_info(&lines, &text_prov, VLine(line));
-            assert_eq!(
-                info,
-                Some((line_offset, RVLine::new(line, 0))),
-                "line {line}"
-            );
-
-            let info = fbvline_info(&lines, &text_prov, VLine(line));
+            let info = vline_info(&lines, &text_prov, VLine(line));
             assert_eq!(
                 info,
                 Some((line_offset, RVLine::new(line, 0))),
@@ -2766,8 +2420,7 @@ mod tests {
             );
         }
 
-        assert_eq!(ffvline_info(&lines, &text_prov, VLine(20)), None);
-        assert_eq!(fbvline_info(&lines, &text_prov, VLine(20)), None);
+        assert_eq!(vline_info(&lines, &text_prov, VLine(20)), None);
 
         assert_eq!(
             render_breaks(&text, &mut lines, FONT_SIZE),
@@ -2801,14 +2454,7 @@ mod tests {
 
         #[allow(clippy::needless_range_loop)]
         for line in 0..9 {
-            let info = ffvline_info(&lines, &text_prov, VLine(line)).unwrap();
-            assert_eq!(
-                (info.0, info.1.line, info.1.line_index),
-                line_data[line],
-                "vline {line}"
-            );
-
-            let info = fbvline_info(&lines, &text_prov, VLine(line)).unwrap();
+            let info = vline_info(&lines, &text_prov, VLine(line)).unwrap();
             assert_eq!(
                 (info.0, info.1.line, info.1.line_index),
                 line_data[line],
@@ -2817,11 +2463,9 @@ mod tests {
         }
 
         // Directly out of bounds
-        assert_eq!(ffvline_info(&lines, &text_prov, VLine(9)), None);
-        assert_eq!(fbvline_info(&lines, &text_prov, VLine(9)), None);
+        assert_eq!(vline_info(&lines, &text_prov, VLine(9)), None);
 
-        assert_eq!(ffvline_info(&lines, &text_prov, VLine(20)), None);
-        assert_eq!(fbvline_info(&lines, &text_prov, VLine(20)), None);
+        assert_eq!(vline_info(&lines, &text_prov, VLine(20)), None);
 
         // TODO: Currently the way we join phantom text and how cosmic wraps lines,
         // the phantom text will be joined with whatever the word next to it is - if there is no
@@ -3714,5 +3358,114 @@ mod tests {
             &Rope::from("aaaa\r\nbb bb cc\r\ncc dddd eeee ff\r\nff gggg"),
             "simple multiline (CRLF)",
         );
+    }
+
+    /// Each line has the size that the first says for it, and `1` says how often it was asked.
+    struct SizesByLine(Rc<dyn Fn(usize) -> usize>, Rc<Cell<usize>>, Rc<Cell<u64>>);
+    impl LineFontSizeProvider for SizesByLine {
+        fn font_size(&self, line: usize) -> usize {
+            self.1.set(self.1.get() + 1);
+            (self.0)(line)
+        }
+
+        fn cache_id(&self) -> FontSizeCacheId {
+            self.2.get()
+        }
+    }
+
+    fn lay_out(lines: &Lines, text: &TestTextLayoutProvider<'_>, line: usize) {
+        lines.get_init_text_layout(0, ConfigId::new(0, 0), text, line, true);
+    }
+
+    /// Where each row begins, by a walk over all lines.
+    fn walk_rows(lines: &Lines, text: &Rope) -> Vec<RVLine> {
+        let layouts = lines.text_layouts.borrow();
+        (0..RopeTextRef::new(text).num_lines())
+            .flat_map(|line| {
+                let layout = layouts.get(lines.font_size(line), line);
+                let rows = layout.map_or(1, |layout| layout.line_count());
+                (0..rows).map(move |row| RVLine::new(line, row))
+            })
+            .collect()
+    }
+
+    fn assert_rows_as_walked(lines: &Lines, text: &TestTextLayoutProvider<'_>) {
+        let rows = walk_rows(lines, text.text);
+        assert_eq!(lines.last_vline(text), VLine(rows.len() - 1));
+        for (vline, row) in rows.iter().enumerate() {
+            let vline = VLine(vline);
+            let offset = lines.offset_of_rvline(text, *row);
+            assert_eq!(lines.vline_of_rvline(text, *row), vline);
+            assert_eq!(lines.offset_of_vline(text, vline), offset, "{row:?}");
+            let first = lines.iter_vlines(text, false, vline).next().unwrap();
+            assert_eq!((first.vline, first.rvline), (vline, *row));
+        }
+        let past = lines.iter_vlines(text, false, VLine(rows.len())).next();
+        assert_eq!(past, None);
+    }
+
+    #[test]
+    fn rows_are_found_as_by_a_walk_over_all_lines() {
+        let words = |line: usize| "aa ".repeat(line * 7 % 5);
+        let text: String = (0..70).map(|line| words(line) + "b\n").collect();
+        let text = Rope::from(text);
+        let (text, _) = make_lines(&text, 2., false);
+        let (id, big) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(3)));
+        let size = {
+            let big = big.clone();
+            Rc::new(move |line| if line % big.get() == 0 { 20 } else { 12 })
+        };
+        let sizes = SizesByLine(size, Rc::default(), id.clone());
+        let lines = Lines::new(Scope::new(), RefCell::new(Rc::new(sizes)));
+        lines.set_wrap(ResolvedWrap::Width(2.));
+        assert_rows_as_walked(&lines, &text);
+        for line in 0..70 {
+            lay_out(&lines, &text, line * 37 % 70);
+            if line % 9 == 0 {
+                assert_rows_as_walked(&lines, &text);
+            }
+        }
+        assert_rows_as_walked(&lines, &text);
+        big.set(2);
+        id.set(1);
+        assert_rows_as_walked(&lines, &text);
+        lines.clear(1, None);
+        assert_eq!(lines.last_vline(&text), VLine(70));
+    }
+
+    #[test]
+    fn a_row_deep_in_a_long_file_is_found_without_asking_each_line() {
+        let text = Rope::from("aa bb\n".repeat(10_000));
+        let (text, _) = make_lines(&text, 2., false);
+        let asked = Rc::new(Cell::new(0));
+        let sizes = SizesByLine(Rc::new(|_| 12), asked.clone(), Rc::default());
+        let lines = Lines::new(Scope::new(), RefCell::new(Rc::new(sizes)));
+        lines.set_wrap(ResolvedWrap::Width(2.));
+        for line in 4000..4050 {
+            lay_out(&lines, &text, line);
+        }
+        asked.set(0);
+        let first = lines.iter_vlines(&text, false, VLine(4500)).next().unwrap();
+        assert_eq!(first.rvline, RVLine::new(4450, 0));
+        assert_eq!(lines.vline_of_line(&text, 4450), VLine(4500));
+        assert_eq!(lines.last_vline(&text), VLine(10_050));
+        assert!(asked.get() < 200, "{} questions", asked.get());
+    }
+
+    #[test]
+    fn the_rows_of_a_text_that_changed_before_its_layouts_went_are_in_order() {
+        let before = Rope::from("aa bb cc\n".repeat(200));
+        let (text, lines) = make_lines(&before, 2., true);
+        assert_eq!(lines.last_vline(&text), VLine(600));
+        for after in ["a\n\n\n\n".repeat(200), "a\n".repeat(3)] {
+            let after = Rope::from(after);
+            let (text, _) = make_lines(&after, 2., false);
+            let last = text.rope_text().last_line();
+            let rows: Vec<_> = (0..=last)
+                .map(|line| lines.vline_of_line(&text, line))
+                .collect();
+            assert!(rows.is_sorted(), "{rows:?}");
+            assert!(rows[last] <= lines.last_vline(&text), "{rows:?}");
+        }
     }
 }

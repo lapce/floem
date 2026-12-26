@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixes
+- An editor finds what shows of a long wrapped file as quickly as of a short one. It went through the file line by line for that, at each letter
+- An editor with wrapped lines no longer panics, or takes its text for millions of lines high, where an edit adds many lines
+- An editor whose lines have several font sizes finds its last rows by the right size
+
 ## [0.3.0] - 2026-12-25
 
 [What changed](https://github.com/lapce/floem/compare/v0.2.0...v0.3.0)
