@@ -94,7 +94,7 @@ fn scrolled_editor() -> Editor {
 }
 
 #[test]
-#[ignore = "run by a_created_layout_recomputes_the_screen_lines_only_when_on_screen in a child process"]
+#[ignore = "run by a_created_layout_recomputes_the_screen_lines_only_when_it_moves_them in a child process"]
 fn child_creates_layouts_above_below_and_on_screen() {
     let _root = TestRoot::new();
     let ed = scrolled_editor();
@@ -112,16 +112,20 @@ fn child_creates_layouts_above_below_and_on_screen() {
     );
 
     let above = (0..first).rev().find(|line| line % 7 == 3).unwrap();
-    let viewport = ed.viewport.get_untracked();
-    ed.text_layout_trigger(above, true);
-    assert!(
-        ed.viewport.get_untracked().y0 > viewport.y0,
-        "the wrapped line above shifted the viewport"
-    );
+    ed.text_layout_trigger(above - 1, true);
     assert_eq!(
         computes_after_a_read(&ed),
         computes,
-        "a layout created above"
+        "a layout of one row created above"
+    );
+    let viewport = ed.viewport.get_untracked();
+    ed.text_layout_trigger(above, true);
+    assert_eq!(ed.viewport.get_untracked(), viewport);
+    let computes = computes + 1;
+    assert_eq!(
+        computes_after_a_read(&ed),
+        computes,
+        "a layout of several rows created above, which moves the text down"
     );
 
     ed.text_layout_trigger(last + 50, true);
@@ -165,7 +169,7 @@ fn child_creates_layouts_above_below_and_on_screen() {
 }
 
 #[test]
-fn a_created_layout_recomputes_the_screen_lines_only_when_on_screen() {
+fn a_created_layout_recomputes_the_screen_lines_only_when_it_moves_them() {
     run_child("child_creates_layouts_above_below_and_on_screen");
 }
 
