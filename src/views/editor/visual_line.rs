@@ -987,6 +987,11 @@ fn get_init_text_layout(
             // Add the text layout to the cache.
             let mut cache = text_layouts.borrow_mut();
             let width = text_layout.text.size().width;
+            // Beyond it are only the spaces that a row ends with.
+            let width = match wrap {
+                ResolvedWrap::Width(wrapped) => width.min(f64::from(wrapped)),
+                _ => width,
+            };
             if width > cache.max_width {
                 cache.max_width = width;
             }
@@ -1973,7 +1978,7 @@ fn prev_rvline(
 mod tests {
     use std::{borrow::Cow, cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
 
-    use crate::text::{Attrs, AttrsList, FamilyOwned, OverflowWrap, TextLayout, TextWrapMode};
+    use crate::text::{Attrs, AttrsList, FamilyOwned, TextLayout, TextWrapMode};
     use floem_editor_core::{
         buffer::rope_text::{RopeText, RopeTextRef, RopeTextVal},
         cursor::CursorAffinity,
@@ -2095,7 +2100,6 @@ mod tests {
                 ResolvedWrap::Column(_col) => todo!(),
                 ResolvedWrap::Width(px) => {
                     text_layout.set_text_wrap_mode(TextWrapMode::Wrap);
-                    text_layout.set_overflow_wrap(OverflowWrap::BreakWord);
                     text_layout.set_size(px, f32::MAX);
                 }
             }
