@@ -1950,6 +1950,44 @@ mod tests {
     }
 
     #[test]
+    fn the_spaces_at_a_rows_end_count_in_the_last_row_of_a_line_alone() {
+        let _root = TestRoot::new();
+        let make = |line: &str, wrap| {
+            let cx = Scope::new();
+            let doc = Rc::new(TextDocument::new(cx, line));
+            let ed = Editor::new(cx, doc, Rc::new(SimpleStyling::new()), false);
+            set_wrap(&ed, wrap);
+            ed.viewport.set(Rect::new(0.0, 0.0, 2000.0, 200.0));
+            ed.text_layout(0);
+            ed
+        };
+        let end_of = |ed: &Editor, line: &str| {
+            ed.line_point_of_line_col(0, line.len(), CursorAffinity::Backward, true)
+                .x
+        };
+        let two_words = "word word";
+        let measured = make(two_words, WrapMethod::None);
+        let width = end_of(&measured, two_words) as f32 + 1.0;
+        let wrap = WrapMethod::WrapWidth { width };
+
+        let ed = make("word word word word word word", wrap);
+        assert_eq!(ed.text_layout(0).line_count(), 3);
+        let widest = ed.max_line_width();
+        assert!(widest <= f64::from(width), "{widest} of {width}");
+
+        for words in ["word", "word word word word"] {
+            let line = format!("{words}{}", " ".repeat(100));
+            let ed = make(&line, wrap);
+            let (widest, caret) = (ed.max_line_width(), end_of(&ed, &line));
+            assert!(caret > 2.0 * f64::from(width), "{words}: {caret}");
+            assert!(
+                widest >= caret - 0.01,
+                "{words}: {widest}, the caret at {caret}"
+            );
+        }
+    }
+
+    #[test]
     fn a_style_colour_change_does_not_rerun_an_effect_that_built_a_layout() {
         let _root = TestRoot::new();
         let cx = Scope::new();

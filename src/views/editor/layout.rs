@@ -47,6 +47,17 @@ impl TextLayoutLine {
         self.relevant_layout_count().max(1)
     }
 
+    /// How wide the line is. The spaces that a row ends with can stand beyond the width it wraps at,
+    /// and count in the last row alone, where a caret goes along with them.
+    pub(super) fn width(&self) -> f64 {
+        let layout = self.text.parley_layout();
+        let last = layout.lines().last().map_or(0.0, |line| {
+            let metrics = line.metrics();
+            metrics.offset + metrics.advance
+        });
+        f64::from(layout.width().max(last))
+    }
+
     /// The number of rows up to the last with something other than whitespace on it.
     ///
     /// A row of whitespace before that one counts, as it takes its place on screen: the
