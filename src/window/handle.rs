@@ -3355,7 +3355,7 @@ mod tests {
         let first = before[0].line;
         assert!(first > 1, "{before:?}");
         line.set(Some(first - 1));
-        probe_id.mark_view_layout_dirty();
+        probe_id.mark_view_layout_dirty().unwrap();
         probe_id.request_layout();
         harness.rebuild();
         assert_eq!(line.get(), None, "the line was laid out");
