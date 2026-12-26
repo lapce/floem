@@ -997,8 +997,8 @@ mod tests {
 
     /// Where each line of `old` starts, and what is there after the delta to `new`.
     fn lines_moved(old: &str, new: &str) -> Vec<(String, String)> {
-        let mut delta = reload(old, new);
-        let mut transformer = lapce_xi_rope::Transformer::new(&mut delta);
+        let delta = reload(old, new);
+        let mut transformer = lapce_xi_rope::Transformer::new(&delta);
         let mut at = 0;
         let mut moved = Vec::new();
         for line in old.split_inclusive('\n') {
@@ -1124,13 +1124,13 @@ mod tests {
                 times.fold(f64::MAX, f64::min)
             };
             let made = time(&mut || drop(line_delta(&old, &new)));
-            let mut delta = line_delta(&old, &new);
+            let delta = line_delta(&old, &new);
             let taken = time(&mut || {
                 let mut buffer = Buffer::new(old.clone());
                 buffer.reload(new.clone(), true);
             });
             let marks = time(&mut || {
-                let mut transformer = lapce_xi_rope::Transformer::new(&mut delta);
+                let mut transformer = lapce_xi_rope::Transformer::new(&delta);
                 for mark in 0..10_000 {
                     let at = mark * (old.len() / 10_000);
                     std::hint::black_box(transformer.transform(at, true));
