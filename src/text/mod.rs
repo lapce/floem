@@ -11,6 +11,10 @@
 
 use std::ops::Range;
 
+#[expect(dead_code, reason = "the text views come next")]
+mod field;
+#[expect(dead_code, reason = "the text views come next")]
+mod keys;
 mod layout;
 mod layout_state;
 #[expect(dead_code, reason = "the text views come next")]
