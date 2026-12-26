@@ -1087,8 +1087,12 @@ impl TextLayout {
                         for cluster in run.visual_clusters() {
                             let cluster_range = cluster.text_range();
                             let cluster_advance = cluster.advance() as f64;
+                            // In text of two directions a row has a box for each stretch of
+                            // selected letters.
+                            let middle = cluster_offset + cluster_advance / 2.0;
                             if cluster_range.end > selection_range.start
                                 && cluster_range.start < selection_range.end
+                                && (bbox.x0..=bbox.x1).contains(&middle)
                             {
                                 for glyph in cluster.glyphs() {
                                     if let Some(bounds) = Self::glyph_outline_bounds(
@@ -1757,6 +1761,38 @@ mod tests {
                     "{idx} {affinity:?}: {caret:?} in {bounds:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_selection_over_two_directions_covers_no_other_letters() {
+        register_fonts();
+        let family = families("Fira Sans");
+        let attrs = Attrs::new().family(&family).font_size(16.0);
+        let text = "abc \u{5e9}\u{5dc}\u{5d5}\u{5dd} def";
+        let layout = TextLayout::new_with_text(text, AttrsList::new(attrs), None);
+        // Of the Hebrew letters, which stand behind each other from the right, the first two and
+        // the "c" and the space before them all.
+        let selection = layout.selection_from_byte_range(2, 8);
+        let mut advances = Vec::new();
+        layout.selection_geometry_with(&selection, |x0, _, x1, _| advances.push((x0, x1)));
+        let mut drawn = Vec::new();
+        layout.selection_geometry_with_line_metrics(&selection, |x0, _, x1, _| {
+            drawn.push((x0, x1));
+        });
+        assert_eq!(
+            (advances.len(), drawn.len()),
+            (2, 2),
+            "{advances:?} {drawn:?}"
+        );
+        for (drawn, advance) in drawn.iter().zip(&advances) {
+            let (left, right) = (advance.0 - drawn.0, drawn.1 - advance.1);
+            assert!(
+                (0.0..2.0).contains(&left) && (0.0..2.0).contains(&right),
+                "{drawn:?} for letters from {} to {}",
+                advance.0,
+                advance.1
+            );
         }
     }
 
