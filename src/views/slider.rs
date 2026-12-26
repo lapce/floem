@@ -8,14 +8,14 @@ use peniko::Brush;
 use peniko::color::palette;
 use peniko::kurbo::{Circle, Point, RoundedRect, RoundedRectRadii};
 use ui_events::keyboard::{Key, KeyState, KeyboardEvent, NamedKey};
-use ui_events::pointer::{PointerButtonEvent, PointerEvent};
+use ui_events::pointer::PointerEvent;
 
 use crate::custom_event;
 use crate::event::CustomEvent;
 use crate::unit::FontSizeCx;
 use crate::{
     Renderer,
-    event::{Event, EventPropagation, FocusEvent, LayoutChanged, listener},
+    event::{Event, EventPropagation, FocusEvent, LayoutChanged, is_first_button, listener},
     prelude::*,
     prop, prop_extractor,
     style::{
@@ -327,20 +327,18 @@ impl View for Slider {
             self.perform_accessibility_action(&action.request)
         } else {
             match &cx.event {
-                Event::Pointer(PointerEvent::Down(PointerButtonEvent {
-                    state, pointer, ..
-                })) => {
-                    if let Some(pointer_id) = pointer.pointer_id {
+                Event::Pointer(PointerEvent::Down(press)) if is_first_button(press) => {
+                    if let Some(pointer_id) = press.pointer.pointer_id {
                         cx.window_state.set_pointer_capture(pointer_id, self.id);
                     }
                     self.held = true;
-                    self.update_state_from_mouse_pos(state.logical_point().x);
+                    self.update_state_from_mouse_pos(press.state.logical_point().x);
                     true
                 }
-                Event::Pointer(PointerEvent::Up(PointerButtonEvent { state, .. })) => {
+                Event::Pointer(PointerEvent::Up(release)) if is_first_button(release) => {
                     let changed = self.held;
                     if self.held {
-                        self.update_state_from_mouse_pos(state.logical_point().x);
+                        self.update_state_from_mouse_pos(release.state.logical_point().x);
                         self.clamp_percent();
                     }
                     self.held = false;
@@ -1043,5 +1041,39 @@ impl SliderCustomExprStyle {
             ExprStyle::from(s).height(height.clone()).into()
         }));
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use super::Slider;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::unit::UnitExt;
+    use crate::views::Decorators;
+
+    #[test]
+    fn a_right_click_leaves_the_value() {
+        let root = TestRoot::new();
+        let changed = Rc::new(Cell::new(0));
+        let slider = Slider::new(|| 10.pct())
+            .on_change({
+                let changed = changed.clone();
+                move |_| changed.set(changed.get() + 1)
+            })
+            .style(|s| s.size(100, 20));
+        let mut harness = HeadlessHarness::new_with_size(root, slider, 200., 100.);
+        harness.secondary_click(80., 10.);
+        assert_eq!(changed.get(), 0);
+        harness.click(80., 10.);
+        assert!(changed.get() > 0, "a click");
+
+        harness.pointer_down(50., 10.);
+        harness.secondary_click(60., 10.);
+        let before = changed.get();
+        harness.pointer_move(80., 10.);
+        assert!(changed.get() > before, "a right click in a drag ends it");
     }
 }
