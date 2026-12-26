@@ -349,6 +349,7 @@ impl TabInfo {
         pos + shift
     }
 
+    /// Inside a tab it is the nearer of its sides.
     fn display_to_orig(&self, pos: usize) -> usize {
         let mut shift = 0usize;
         for &(tab_orig, tab_len) in &self.tabs {
@@ -357,7 +358,8 @@ impl TabInfo {
                 break;
             }
             if pos < tab_display + tab_len {
-                return tab_orig;
+                let is_behind = (pos - tab_display) * 2 >= tab_len;
+                return tab_orig + usize::from(is_behind);
             }
             shift += tab_len - 1;
         }
@@ -1087,8 +1089,12 @@ impl TextLayout {
                         for cluster in run.visual_clusters() {
                             let cluster_range = cluster.text_range();
                             let cluster_advance = cluster.advance() as f64;
+                            // In text of two directions a row has a box for each stretch of
+                            // selected letters.
+                            let middle = cluster_offset + cluster_advance / 2.0;
                             if cluster_range.end > selection_range.start
                                 && cluster_range.start < selection_range.end
+                                && (bbox.x0..=bbox.x1).contains(&middle)
                             {
                                 for glyph in cluster.glyphs() {
                                     if let Some(bounds) = Self::glyph_outline_bounds(
@@ -1768,6 +1774,66 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_selection_over_two_directions_covers_no_other_letters() {
+        register_fonts();
+        let family = families("Fira Sans");
+        let attrs = Attrs::new().family(&family).font_size(16.0);
+        let text = "abc \u{5e9}\u{5dc}\u{5d5}\u{5dd} def";
+        let layout = TextLayout::new_with_text(text, AttrsList::new(attrs), None);
+        // Of the Hebrew letters, which stand behind each other from the right, the first two and
+        // the "c" and the space before them all.
+        let selection = layout.selection_from_byte_range(2, 8);
+        let mut advances = Vec::new();
+        layout.selection_geometry_with(&selection, |x0, _, x1, _| advances.push((x0, x1)));
+        let mut drawn = Vec::new();
+        layout.selection_geometry_with_line_metrics(&selection, |x0, _, x1, _| {
+            drawn.push((x0, x1));
+        });
+        assert_eq!(
+            (advances.len(), drawn.len()),
+            (2, 2),
+            "{advances:?} {drawn:?}"
+        );
+        for (drawn, advance) in drawn.iter().zip(&advances) {
+            let (left, right) = (advance.0 - drawn.0, drawn.1 - advance.1);
+            assert!(
+                (0.0..2.0).contains(&left) && (0.0..2.0).contains(&right),
+                "{drawn:?} for letters from {} to {}",
+                advance.0,
+                advance.1
+            );
+        }
+    }
+
+    #[test]
+    fn a_hit_on_a_tab_goes_to_its_nearer_side() {
+        register_fonts();
+        let family = families("Fira Sans");
+        let attrs = Attrs::new().family(&family).font_size(16.0);
+        let mut layout = TextLayout::new();
+        layout.set_tab_width(8);
+        // The second tab is one space wide and the third seven.
+        let text = "a\tb123456\t\u{e9}\tc\n\td";
+        layout.set_text(text, AttrsList::new(attrs), None);
+        let mut tabs = 0;
+        for (row, line) in [(0, 0..text.len() - 3), (1, text.len() - 2..text.len())] {
+            for at in line.filter(|&at| text.as_bytes()[at] == b'\t') {
+                tabs += 1;
+                let left = layout.cursor_point(at, Affinity::Downstream).x;
+                let right = layout.cursor_point(at + 1, Affinity::Upstream).x;
+                for (share, expected) in [(0.1, at), (0.4, at), (0.6, at + 1), (0.9, at + 1)] {
+                    let y = layout.visual_line_metrics(row).unwrap().baseline - 1.0;
+                    let point = Point::new(left + (right - left) * share, y.into());
+                    let hit = layout.hit_test(point).expect("a cursor");
+                    let hit = layout.cursor_to_byte_index(&hit);
+                    assert_eq!(hit, expected, "{share} of the tab at {at}");
+                }
+            }
+        }
+        assert_eq!(tabs, 4);
     }
 
     #[test]
