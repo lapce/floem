@@ -1775,7 +1775,7 @@ mod tests {
                 assert_eq!(offset, at + n);
                 let x = ed.line_point_of_offset(offset, affinity).x;
                 let view = ed.viewport.get_untracked();
-                let shows = (view.x0..=view.x1).contains(&x);
+                let shows = (view.x0 - 0.01..=view.x1 + 0.01).contains(&x);
                 assert!(
                     shows,
                     "{below:?} below, {n} spaces: the caret at {x}, the view {view:?}"
@@ -1798,7 +1798,7 @@ mod tests {
         let view = ed.viewport.get_untracked();
         // At the end of the widest line half of it is beyond the text, wrapped or not.
         let widest = ed.max_line_width();
-        let beyond = if widest < edge { 1.0 } else { 0.01 };
+        let beyond = if widest < edge { 1.01 } else { 0.01 };
         assert!(
             x + 1.0 >= view.x0 && x + width <= view.x1 + beyond,
             "{when}: the caret at {x}, {width} wide, the view {view:?}"

@@ -973,7 +973,7 @@ mod tests {
             (format!("    {}  ", "x".repeat(60)), None),
             (format!("{}\t{}", "x".repeat(7), "y".repeat(50)), None),
             ("\u{6f22}\u{5b57}".repeat(20), None),
-            ("\u{1f600}".repeat(20), None),
+            ("\u{1f600}".repeat(40), None),
             (
                 "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}".repeat(8),
                 None,
