@@ -193,10 +193,11 @@ impl TextField {
 
     /// Puts in what is typed.
     pub fn type_text(&mut self, text: &str) -> bool {
+        let committed = self.commit_preedit();
         if std::mem::take(&mut self.made_room) {
             self.end_undo_step();
         }
-        self.put_in(text, EditType::InsertChars)
+        self.put_in(text, EditType::InsertChars) || committed
     }
 
     pub fn paste(&mut self, text: &str) -> bool {
@@ -711,7 +712,7 @@ mod tests {
         let text = "\r\none\r\ntwo\rthree\n\nfour\n";
         assert_eq!(cleaned(text, false), "\none\ntwo\nthree\n\nfour\n");
         assert_eq!(cleaned(text, true), "one two three  four");
-        assert_eq!(cleaned(" one ", true), " one ");
+        assert_eq!(cleaned("\n one \n", true), " one ");
         let text = "\u{2028}one\u{2028}two\u{2029}\u{2028}";
         assert_eq!(cleaned(text, true), "one two");
         assert_eq!(cleaned(text, false), text);
@@ -721,6 +722,7 @@ mod tests {
             field.paste("a\r\nb\r\n");
             assert_eq!(shown(&field), expected);
             assert!(!field.set_value("a\r\nb\r\n", false), "the same");
+            assert_eq!(field_of("a\r\nb\r\n", one_line, None).text(), field.text());
         }
     }
 
@@ -791,6 +793,35 @@ mod tests {
     }
 
     #[test]
+    fn a_letter_deleted_is_no_step_with_a_word_or_a_selection() {
+        for (before, motion, after) in [
+            ("one <two|", Motion::Left, "one |"),
+            ("one two|", Motion::WordLeft, "one |"),
+        ] {
+            let mut field = field(before);
+            field.delete(motion);
+            field.delete(Motion::Left);
+            assert_eq!(shown(&field), "one|");
+            field.undo();
+            assert_eq!(shown(&field), after, "{motion:?}");
+            field.undo();
+            assert_eq!(shown(&field), before, "{motion:?}");
+        }
+    }
+
+    #[test]
+    fn the_whole_text_is_replaced_in_one_step() {
+        let mut field = field("one <two| three");
+        assert!(field.replace_all("a\r\nb"));
+        assert_eq!(shown(&field), "a\nb|");
+        assert!(field.undo());
+        assert_eq!(shown(&field), "<one two three|");
+        assert!(field.replace_all(""));
+        assert_eq!(shown(&field), "|");
+        assert!(!field.replace_all(""));
+    }
+
+    #[test]
     fn words_are_unicodes() {
         let text = "one, two  \u{6f22}\u{5b57}\n\ndon't.";
         let stops = |motion, from: usize| {
@@ -830,29 +861,35 @@ mod tests {
 
     #[test]
     fn up_and_down_keep_to_the_column() {
-        let mut field = field("wwwwww|\ni\n\nwwwwwwww");
-        for after in [
-            "wwwwww\ni|\n\nwwwwwwww",
-            "wwwwww\ni\n|\nwwwwwwww",
-            "wwwwww\ni\n\nwwwwww|ww",
-            "wwwwww\ni\n\nwwwwwwww|",
+        // A page goes by a row at least.
+        for (down, up) in [
+            (Motion::Down, Motion::Up),
+            (Motion::PageDown(1.0), Motion::PageUp(1.0)),
         ] {
-            field.go(Motion::Down, false);
-            assert_eq!(shown(&field), after);
-        }
-        for after in [
-            "wwwwww\ni\n|\nwwwwwwww",
-            "wwwwww\ni|\n\nwwwwwwww",
-            "wwwwww|\ni\n\nwwwwwwww",
-            "|wwwwww\ni\n\nwwwwwwww",
-        ] {
-            field.go(Motion::Up, false);
-            assert_eq!(shown(&field), after);
+            let mut field = field("wwwwww|\ni\n\nwwwwwwww");
+            for after in [
+                "wwwwww\ni|\n\nwwwwwwww",
+                "wwwwww\ni\n|\nwwwwwwww",
+                "wwwwww\ni\n\nwwwwww|ww",
+                "wwwwww\ni\n\nwwwwwwww|",
+            ] {
+                field.go(down, false);
+                assert_eq!(shown(&field), after, "{down:?}");
+            }
+            for after in [
+                "wwwwww\ni\n|\nwwwwwwww",
+                "wwwwww\ni|\n\nwwwwwwww",
+                "wwwwww|\ni\n\nwwwwwwww",
+                "|wwwwww\ni\n\nwwwwwwww",
+            ] {
+                field.go(up, false);
+                assert_eq!(shown(&field), after, "{up:?}");
+            }
         }
     }
 
     #[test]
-    fn the_column_is_forgotten_by_an_undo_and_another_width() {
+    fn the_column_is_forgotten_by_what_moves_the_letters() {
         let text = "wwwwww|\ni\nwwwwwwww";
         let mut down = field(text);
         down.type_text("w");
@@ -866,12 +903,14 @@ mod tests {
         for changes in [
             (|field| field.set_width(Some(500.0))) as fn(&mut TextField),
             |field| field.set_style(style(None)),
+            |field| assert!(field.set_value("w\ni\nwwwwwwww", false)),
+            |field| assert!(field.set_value("w\ni\nwwwwwwww", true)),
         ] {
             let mut down = field(text);
             down.go(Motion::Down, false);
             changes(&mut down);
             down.go(Motion::Down, false);
-            assert_eq!(shown(&down), "wwwwww\ni\n|wwwwwwww");
+            assert!(shown(&down).ends_with("\ni\n|wwwwwwww"));
         }
     }
 
@@ -943,6 +982,28 @@ mod tests {
     }
 
     #[test]
+    fn a_press_and_a_drag_behind_a_wrapped_row_stay_in_it() {
+        for goes in [
+            (|field, at| field.press(at, 1, false)) as fn(&mut TextField, Point),
+            |field, at| field.drag(at),
+        ] {
+            let mut field = wrapped("|one two three four five six", Some(80.0));
+            let row = field.lines().row(0);
+            goes(&mut field, Point::new(500.0, (row.top + row.bottom) / 2.0));
+            let caret = (field.selected().head, field.caret().row);
+            assert_eq!(caret, (row.text.end, 0));
+
+            field.go(Motion::RowEnd, false);
+            field.type_text(" ");
+            let head = field.selected().head;
+            let [end, start] = [Affinity::Upstream, Affinity::Downstream]
+                .map(|affinity| field.lines().caret(head, affinity));
+            assert_ne!(end, start, "between two rows");
+            assert_eq!(field.caret(), start);
+        }
+    }
+
+    #[test]
     fn two_presses_select_a_word_and_three_a_line() {
         let text = "one two, three\nfour\n";
         let pressed = |x: usize, line: usize, count| {
@@ -954,6 +1015,8 @@ mod tests {
             (shown(&field), field.selected_text())
         };
         assert_eq!(pressed(5, 0, 1).0, "one t|wo, three\nfour\n");
+        assert_eq!(pressed(5, 0, 2).0, "one <two|, three\nfour\n");
+        assert_eq!(pressed(5, 0, 3).0, "<one two, three\n|four\n");
         for (x, line, count, selected) in [
             (5, 0, 2, "two"),
             (0, 0, 2, "one"),
@@ -1046,9 +1109,15 @@ mod tests {
             ("one th<ree| x", "one 3 x", "one 3<| x"),
             ("|", "new", "|new"),
             ("a|", "", "|"),
+            ("a|x", "bcdx", "bcd|x"),
             // Inside of a letter that the value has there.
             (
                 "ab|cde",
+                "a\u{1f468}\u{200d}\u{1f469}e",
+                "a|\u{1f468}\u{200d}\u{1f469}e",
+            ),
+            (
+                "a1234|5e",
                 "a\u{1f468}\u{200d}\u{1f469}e",
                 "a|\u{1f468}\u{200d}\u{1f469}e",
             ),
@@ -1153,6 +1222,10 @@ mod tests {
                 field.commit("\u{597d}");
             },
             |field| field.go(Motion::Left, false),
+            |field| {
+                // With the preedit still shown.
+                field.type_text("x");
+            },
         ] {
             let mut field = field(before);
             field.set_preedit(preedit("ni"));
@@ -1210,6 +1283,8 @@ mod tests {
                 "|a xyb",
             ),
             (|field| field.press(Point::ZERO, 1, false), "|a xyb"),
+            (|field| field.drag(Point::ZERO), "|a xy<b"),
+            (|field| assert!(field.type_text("!")), "a xy!|b"),
             (|field| assert!(field.paste("!")), "a xy!|b"),
             (|field| assert!(field.delete(Motion::Left)), "a x|b"),
             (|field| field.select_all(), "<a xyb|"),
@@ -1256,12 +1331,18 @@ mod tests {
             // A count that ends inside of a letter.
             ("\u{4f60}\u{4f60}|\u{4f60}b", (4, 1), "|b"),
             ("a<b|c", (1, 0), "|c"),
+            ("a<b|c", (0, 0), "a|c"),
         ] {
             let mut field = field(before);
-            field.set_preedit(None);
-            field.delete_around(counts.0, counts.1);
+            let changed = field.delete_around(counts.0, counts.1);
             assert_eq!(shown(&field), after, "{before} {counts:?}");
+            assert_eq!(changed, before != after, "{before} {counts:?}");
         }
+        let mut field = field("ab|cd");
+        field.set_preedit(preedit("ni"));
+        assert!(field.delete_around(1, 1));
+        assert_eq!(shown(&field), "a|d");
+        assert_eq!(field.lines().len(), 2);
     }
 
     /// The slow answer: the text of each step, and what the next edit would have to be to join.
@@ -1329,8 +1410,7 @@ mod tests {
 
     /// Where a motion leads in the plain text. The rows are asked of the lines, which have a
     /// random test of their own.
-    fn led_to(field: &TextField, text: &str, motion: Motion) -> usize {
-        let head = field.selected().head;
+    fn led_to(field: &TextField, text: &str, head: usize, motion: Motion) -> usize {
         let letters = || text.grapheme_indices(true).map(|(at, _)| at);
         let words = || text.unicode_word_indices();
         let row = field.lines().row(field.caret().row).text;
@@ -1356,7 +1436,7 @@ mod tests {
     #[test]
     fn a_field_does_what_a_plain_string_does_at_random() {
         for (seed, one_line) in [
-            (0x9e37_79b9_7f4a_7c15_u64, false),
+            (0x78dd_e6e5_fd29_f055_u64, false),
             (0xdead_beef_cafe_1234, true),
             (0x1234_5678_90ab_cdef, false),
         ] {
@@ -1391,16 +1471,20 @@ mod tests {
             let what = random.below(20);
             let context = format!("seed {seed:x}, step {step}, {what}");
             let held = field.preedit().map(|preedit| preedit.text.clone());
-            let commits_first = matches!(what, 0..=11 | 16..=18);
-            if commits_first && let Some(text) = &held {
-                let head = field.selected().head;
-                plain.made_room = false;
-                plain.edit(head..head, text, Last::Typed);
-                assert!(field.commit_preedit(), "{context}");
-            }
-            let selected = field.selected();
-            let range = selected.range();
+            let mut selected = field.selected();
             let motion = MOTIONS[random.below(MOTIONS.len())];
+            if matches!(what, 0..=11 | 16..=18)
+                && let Some(text) = &held
+            {
+                plain.made_room = false;
+                plain.edit(selected.range(), text, Last::Typed);
+                selected = Selected::caret(selected.head + text.len());
+                // The row is asked of the field, which has the caret inside of the preedit.
+                if matches!(motion, Motion::RowStart | Motion::RowEnd) {
+                    assert!(field.commit_preedit(), "{context}");
+                }
+            }
+            let range = selected.range();
             match what {
                 0..=3 => {
                     let typed = TYPED[random.below(TYPED.len())];
@@ -1413,7 +1497,10 @@ mod tests {
                 4 => {
                     let pasted = random.text(3);
                     let new = cleaned(&pasted, one_line);
-                    if !new.is_empty() {
+                    if new.is_empty() {
+                        // No edit, so it leaves the preedit.
+                        field.commit_preedit();
+                    } else {
                         plain.edit(range, &new, Last::Other);
                     }
                     field.paste(&pasted);
@@ -1425,7 +1512,7 @@ mod tests {
                 5..=7 => {
                     let is_letter = matches!(motion, Motion::Left | Motion::Right);
                     if selected.is_caret() {
-                        let to = led_to(&field, &plain.text, motion);
+                        let to = led_to(&field, &plain.text, selected.head, motion);
                         let range = selected.head.min(to)..selected.head.max(to);
                         let as_a = if is_letter {
                             Last::Deleted
@@ -1444,7 +1531,7 @@ mod tests {
                     let head = match motion {
                         Motion::Left if collapses => range.start,
                         Motion::Right if collapses => range.end,
-                        _ => led_to(&field, &plain.text, motion),
+                        _ => led_to(&field, &plain.text, selected.head, motion),
                     };
                     let anchor = if select { selected.anchor } else { head };
                     field.go(motion, select);
