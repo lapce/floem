@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Performance
+- `rope_diff` takes at most 16 MB beside the texts. It took 1.6 GB for 20,000 changed lines on each side.
+
+### Bug Fixes
+- `Buffer::reload` leaves alone the lines that did not change, so carets, selections and marks keep their places.
+
 ## [0.3.0] - 2026-12-25
 
 [What changed](https://github.com/lapce/floem/compare/v0.2.0...v0.3.0)
