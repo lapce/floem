@@ -1,5 +1,6 @@
 use std::{
     cell::RefCell,
+    cmp::Ordering,
     collections::HashMap,
     hash::BuildHasher,
     num::NonZeroU8,
@@ -366,13 +367,16 @@ impl TabInfo {
 
     /// The spaces that a place in the shown text is between, for a tab.
     fn tab_around(&self, pos: usize) -> Option<Range<usize>> {
+        let mut shift = 0;
         self.tabs
             .iter()
             .map(|&(tab_orig, tab_len)| {
-                let start = self.orig_to_display(tab_orig);
+                let start = tab_orig + shift;
+                shift += tab_len - 1;
                 start..start + tab_len
             })
-            .find(|tab| tab.start < pos && pos < tab.end)
+            .take_while(|tab| tab.start < pos)
+            .find(|tab| pos < tab.end)
     }
 }
 
@@ -937,11 +941,21 @@ impl TextLayout {
         );
         let tab = (self.tab_info.as_ref()).and_then(|tabs| tabs.tab_around(cursor.index()));
         Some(match tab {
-            // As with any letter, the nearer side of it.
-            Some(tab) if (cursor.index() - tab.start) * 2 < tab.len() => {
-                Cursor::from_byte_index(&self.layout, tab.start, Affinity::Downstream)
+            // As with any letter, the nearer side of it. A place that is as far from both was hit
+            // from the space before it or behind it.
+            Some(tab) => {
+                let (before, behind) = (cursor.index() - tab.start, tab.end - cursor.index());
+                let is_behind = match before.cmp(&behind) {
+                    Ordering::Less => false,
+                    Ordering::Equal => cursor.affinity() == Affinity::Downstream,
+                    Ordering::Greater => true,
+                };
+                if is_behind {
+                    Cursor::from_byte_index(&self.layout, tab.end, Affinity::Upstream)
+                } else {
+                    Cursor::from_byte_index(&self.layout, tab.start, Affinity::Downstream)
+                }
             }
-            Some(tab) => Cursor::from_byte_index(&self.layout, tab.end, Affinity::Upstream),
             None => cursor,
         })
     }
@@ -1823,16 +1837,16 @@ mod tests {
         let attrs = Attrs::new().family(&family).font_size(16.0);
         let mut layout = TextLayout::new();
         layout.set_tab_width(8);
-        // The second tab is one space wide and the third seven.
-        let text = "a\tb123456\t\u{e9}\tc\n\td";
+        // They are 7, 1, 7, 8 and 2 spaces wide.
+        let text = "a\tb123456\t\u{e9}\tc\n\tdefghi\tj";
         layout.set_text(text, AttrsList::new(attrs), None);
         let mut tabs = 0;
-        for (row, line) in [(0, 0..text.len() - 3), (1, text.len() - 2..text.len())] {
+        for (row, line) in [(0, 0..text.len() - 10), (1, text.len() - 9..text.len())] {
             for at in line.filter(|&at| text.as_bytes()[at] == b'\t') {
                 tabs += 1;
                 let left = layout.cursor_point(at, Affinity::Downstream).x;
                 let right = layout.cursor_point(at + 1, Affinity::Upstream).x;
-                for (share, expected) in [(0.1, at), (0.4, at), (0.6, at + 1), (0.9, at + 1)] {
+                for (share, expected) in [(0.1, at), (0.45, at), (0.55, at + 1), (0.9, at + 1)] {
                     let y = layout.visual_line_metrics(row).unwrap().baseline - 1.0;
                     let point = Point::new(left + (right - left) * share, y.into());
                     let hit = layout.hit_test(point).expect("a cursor");
@@ -1841,7 +1855,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(tabs, 4);
+        assert_eq!(tabs, 5);
     }
 
     #[test]
