@@ -20,7 +20,7 @@ use parley::{
     style::{OverflowWrap, StyleProperty, TextWrapMode},
 };
 use peniko::{
-    Fill, FontData,
+    Color, Fill, FontData,
     kurbo::{Affine, Point, Size},
 };
 use swash::{FontRef, scale::ScaleContext, zeno};
@@ -927,7 +927,7 @@ impl TextLayout {
     }
 
     /// The visual line the caret at a source-text byte index is in, and its x.
-    fn caret(&self, idx: usize, affinity: Affinity) -> (usize, f64) {
+    pub(crate) fn caret(&self, idx: usize, affinity: Affinity) -> (usize, f64) {
         let idx = self.display_byte_index(idx);
         let after = Cluster::from_byte_index(&self.layout, idx);
         // Inside of a letter is its start.
@@ -1168,6 +1168,16 @@ impl TextLayout {
     /// Draws the layout at `origin` into the [`PaintCx`](crate::paint::PaintCx) a view's
     /// [`paint`](crate::View::paint) is given.
     pub fn draw(&self, renderer: &mut Renderer, origin: impl Into<Point>) {
+        self.draw_in_color(renderer, origin, None);
+    }
+
+    /// Draws the layout, all of it in `color` if there is one.
+    pub(crate) fn draw_in_color(
+        &self,
+        renderer: &mut Renderer,
+        origin: impl Into<Point>,
+        color: Option<Color>,
+    ) {
         let origin = origin.into() - peniko::kurbo::Vec2::new(0.0, self.box_top());
         for line in self.layout.lines() {
             let origin =
@@ -1188,7 +1198,7 @@ impl TextLayout {
                     .hint(false)
                     .normalized_coords(bytemuck::cast_slice(run.normalized_coords()))
                     .style(Fill::NonZero)
-                    .brush(glyph_run.style().brush.0)
+                    .brush(color.unwrap_or(glyph_run.style().brush.0))
                     .glyph_transform(glyph_transform)
                     .synthetic_bold(synthesis.embolden());
 
