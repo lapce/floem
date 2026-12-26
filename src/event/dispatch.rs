@@ -2958,6 +2958,8 @@ mod tests {
     use crate::event::{EventCallbackConfig, Phases};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::paint::PaintEntry;
+    use crate::unit::UnitExt;
+    use crate::views::slider::Slider;
     use crate::views::{Decorators, Empty, Overlay, Scroll, Stack, scroll::ScrollChanged};
     use crate::{HasViewId, IntoView};
     use crate::{ViewId, ViewRef};
@@ -2965,6 +2967,7 @@ mod tests {
     use smallvec::smallvec;
     use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers, NamedKey};
     use ui_events::pointer::{PointerEvent, PointerId, PointerInfo, PointerType};
+    use winit::event::{ElementState, FingerId};
 
     type Log = Rc<RefCell<Vec<String>>>;
 
@@ -3536,7 +3539,7 @@ mod tests {
             device_id: None,
             primary: true,
             position: Some((20., 20.).into()),
-            kind: winit::event::PointerKind::Touch(winit::event::FingerId::from_raw(1)),
+            kind: winit::event::PointerKind::Touch(FingerId::from_raw(1)),
         });
     }
 
@@ -3552,6 +3555,68 @@ mod tests {
         the_finger_leaves(&mut harness);
         assert!(!is_red(&mut harness, id), "after a tap");
         assert_eq!(clicks.get(), 1, "a tap");
+    }
+
+    fn finger(harness: &mut HeadlessHarness, id: usize, state: ElementState, x: f64, y: f64) {
+        harness.send(winit::event::WindowEvent::PointerButton {
+            device_id: None,
+            state,
+            position: (x, y).into(),
+            primary: id == 0,
+            button: winit::event::ButtonSource::Touch {
+                finger_id: FingerId::from_raw(id),
+                force: None,
+            },
+            is_macos_activation_click: false,
+        });
+    }
+
+    #[test]
+    fn the_first_finger_of_a_system_that_counts_from_0_keeps_a_slider() {
+        let root = TestRoot::new();
+        let percent = Rc::new(Cell::new(0.));
+        let slider = Slider::new(|| 0.pct())
+            .on_change({
+                let percent = percent.clone();
+                move |state| percent.set(state.pct.0)
+            })
+            .style(|s| s.size(100, 20));
+        let mut harness = HeadlessHarness::new_with_size(root, slider, 200., 100.);
+        finger(&mut harness, 0, ElementState::Pressed, 20., 10.);
+        let pressed = percent.get();
+        harness.send(winit::event::WindowEvent::PointerMoved {
+            device_id: None,
+            position: (70., 80.).into(),
+            primary: true,
+            source: winit::event::PointerSource::Touch {
+                finger_id: FingerId::from_raw(0),
+                force: None,
+            },
+        });
+        assert!(
+            percent.get() > pressed + 30.,
+            "{pressed} to {}",
+            percent.get()
+        );
+    }
+
+    #[test]
+    fn two_fingers_on_two_buttons_are_two_presses() {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let button = |name: &'static str| {
+            let log = log.clone();
+            Empty::new()
+                .style(|s| s.size(100, 50))
+                .on_click(move |_| log.borrow_mut().push(name.to_string()))
+        };
+        let view = Stack::horizontal().children((button("left"), button("right")));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 100.);
+        finger(&mut harness, 0, ElementState::Pressed, 50., 20.);
+        finger(&mut harness, 1, ElementState::Pressed, 150., 20.);
+        finger(&mut harness, 0, ElementState::Released, 50., 20.);
+        finger(&mut harness, 1, ElementState::Released, 150., 20.);
+        assert_eq!(*log.borrow(), ["left", "right"]);
     }
 
     #[test]

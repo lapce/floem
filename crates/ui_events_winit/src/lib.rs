@@ -52,10 +52,10 @@ use winit::{
     keyboard::ModifiersState,
 };
 
-#[allow(clippy::cast_possible_truncation)]
+/// A system can count its fingers from 0, which is no [`PointerId`], and 1 is the mouse's.
 fn finger(finger_id: FingerId) -> PointerInfo {
     PointerInfo {
-        pointer_id: PointerId::new(finger_id.into_raw() as u64),
+        pointer_id: PointerId::new((finger_id.into_raw() as u64).saturating_add(2)),
         // TODO: Maybe transmute device.
         persistent_device_id: None,
         pointer_type: PointerType::Touch,
@@ -344,7 +344,6 @@ struct Tap {
 }
 
 impl Tap {
-    /// The ids of a finger and of the mouse can be the same.
     fn is_of(&self, pointer: &PointerInfo) -> bool {
         self.pointer_id == pointer.pointer_id && self.pointer_type == pointer.pointer_type
     }
@@ -924,7 +923,7 @@ mod tests {
         hand.finger_moves(10, 2, 20.0);
         let cancelled = left(&mut hand, 20, 2).expect("a cancel");
         assert_eq!(cancelled.pointer_type, PointerType::Touch);
-        assert_eq!(cancelled.pointer_id, PointerId::new(2));
+        assert_eq!(cancelled.pointer_id, PointerId::new(4));
         assert_eq!(left(&mut hand, 30, 2), None, "again");
     }
 
@@ -938,12 +937,24 @@ mod tests {
     }
 
     #[test]
+    fn every_finger_has_an_id_that_is_not_the_mouses() {
+        let mut hand = Hand::new();
+        let ids = [0, 1, 2, usize::MAX].map(|finger| {
+            hand.finger(0, Pressed, finger, 10.0);
+            let cancelled = left(&mut hand, 0, finger).expect("a cancel");
+            cancelled.pointer_id.expect("an id")
+        });
+        assert!(ids.is_sorted_by(|a, b| a < b), "{ids:?}");
+        assert!(ids[0] > PointerId::PRIMARY, "{ids:?}");
+    }
+
+    #[test]
     fn one_finger_of_two_is_cancelled() {
         let mut hand = Hand::new();
         hand.finger(0, Pressed, 2, 10.0);
         hand.finger(0, Pressed, 3, 200.0);
         let cancelled = left(&mut hand, 10, 2).expect("a cancel");
-        assert_eq!(cancelled.pointer_id, PointerId::new(2));
+        assert_eq!(cancelled.pointer_id, PointerId::new(4));
         assert_eq!(hand.finger_moves(20, 3, 210.0), 1, "still down");
         hand.finger(30, Released, 3, 210.0);
         assert_eq!(left(&mut hand, 30, 3), None);
@@ -1004,7 +1015,6 @@ mod tests {
     #[test]
     fn a_tap_and_a_click_do_not_count_up() {
         let mut hand = Hand::new();
-        // The mouse's own id is 1.
         assert_eq!(hand.finger(0, Pressed, 1, 10.0), 1);
         assert_eq!(hand.finger(10, Released, 1, 10.0), 1);
         assert_eq!(hand.clicks(20, 10.0, Left), nth(1));
