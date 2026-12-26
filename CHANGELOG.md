@@ -107,6 +107,7 @@
 ### Bug Fixes
 - Editor: moving, copying and pasting whole lines keeps every line a line, and edits on empty lines, at line ends and beside wide characters no longer panic [#1314](https://github.com/lapce/floem/pull/1314).
 - Editor: a right click keeps the selection under it, and only the first button of the mouse selects. Only that one starts a drag, moves a slider or a `Resizable`, and sends `Click` and `DoubleClick` [#1406](https://github.com/lapce/floem/pull/1406).
+- A menu that an app opens on a press ends that press, and the capture of the pointer with it. On macOS the view that opened it heard the next click on another view [#1415](https://github.com/lapce/floem/pull/1415).
 - Editor: every editor on a document moves its cursors with the text [#1308](https://github.com/lapce/floem/pull/1308).
 - Editor: a cursor does not get stuck at the end of a wrapped line [#894](https://github.com/lapce/floem/pull/894) [#901](https://github.com/lapce/floem/pull/901) [#911](https://github.com/lapce/floem/pull/911) [#912](https://github.com/lapce/floem/pull/912).
 - A caret in wrapped text is in the row of its letter, also with a line height below the font's own and where the direction changes from one row to the next [#1407](https://github.com/lapce/floem/pull/1407).
@@ -144,7 +145,7 @@
 - A scroll view in a tab keeps its place when another tab was shown [#722](https://github.com/lapce/floem/pull/722).
 - A removed view's cleanup runs before its signals go [#1225](https://github.com/lapce/floem/pull/1225), also when its window closes [#1213](https://github.com/lapce/floem/pull/1213) or when it goes before it was attached [#1370](https://github.com/lapce/floem/pull/1370), and a message still on its way to it does no harm [#1306](https://github.com/lapce/floem/pull/1306).
 - With several windows, what a view asks of its window reaches that window [#1317](https://github.com/lapce/floem/pull/1317). `Window::move_by` and `set_outer_bounds` do what they say [#1315](https://github.com/lapce/floem/pull/1315).
-- A context menu on Linux opens its submenus [#735](https://github.com/lapce/floem/pull/735).
+- A context menu on Linux opens its submenus [#735](https://github.com/lapce/floem/pull/735). Letting go of the button that opened it chooses no item [#1415](https://github.com/lapce/floem/pull/1415).
 - A timer that is cancelled does not run, and a debounced action is not lost [#1322](https://github.com/lapce/floem/pull/1322).
 - An image, a gradient and a stroke are drawn as given: curves [#834](https://github.com/lapce/floem/pull/834) [#839](https://github.com/lapce/floem/pull/839), clipped and transformed text [#842](https://github.com/lapce/floem/pull/842), svgs at their size and in their color [#740](https://github.com/lapce/floem/pull/740) [#797](https://github.com/lapce/floem/pull/797) [#886](https://github.com/lapce/floem/pull/886) [#1208](https://github.com/lapce/floem/pull/1208), a dropdown's arrow on Vello [#831](https://github.com/lapce/floem/pull/831), glyphs with ligatures [#939](https://github.com/lapce/floem/pull/939) and right-to-left text [#922](https://github.com/lapce/floem/pull/922).
 - The edge of a box, a border or a line on a whole pixel is sharp on the GPU, and two boxes that touch show no line of what is behind them [#1384](https://github.com/lapce/floem/pull/1384).

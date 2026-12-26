@@ -1710,11 +1710,20 @@ impl WindowHandle {
 
     pub(crate) fn process_update_messages(&mut self) {
         set_current_root(self.id.root());
+        let mut opens_menu = false;
         loop {
             self.process_central_messages();
             let msgs =
                 UPDATE_MESSAGES.with(|msgs| msgs.borrow_mut().remove(&self.id).unwrap_or_default());
-            if msgs.is_empty() || self.closing {
+            if self.closing {
+                break;
+            }
+            if msgs.is_empty() {
+                // After all messages, as a view can ask for the capture behind the menu.
+                if std::mem::take(&mut opens_menu) {
+                    self.end_presses();
+                    continue;
+                }
                 break;
             }
             // A view built in this batch sends messages to itself (`update_state` and the like)
@@ -1840,6 +1849,7 @@ impl WindowHandle {
                         self.paint_state.set_scale(scale);
                     }
                     UpdateMessage::ShowContextMenu { menu, pos } => {
+                        opens_menu = true;
                         let (menu, registry) = menu.build();
                         if self.headless {
                             self.recorded_context_menu = Some(menu.clone());
@@ -2009,6 +2019,20 @@ impl WindowHandle {
             UpdatePhaseEvent::ProcessingMessages,
         ));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
+    }
+
+    /// Ends the press of each button, with the captures and the drag it was to begin. A menu of the
+    /// system has the pointer while it is open, and can take the release.
+    fn end_presses(&mut self) {
+        let captured = self.window_state.end_presses();
+        for pointer_id in captured {
+            let root = self.window_state.root_view_id.element_id();
+            let event = Event::Window(WindowEvent::UpdatePhase(
+                UpdatePhaseEvent::ProcessingMessages,
+            ));
+            GlobalEventCx::new(&mut self.window_state, root, event)
+                .with_route_cx(|rcx| rcx.process_pending_pointer_capture(pointer_id));
+        }
     }
 
     fn process_deferred_update_messages(&mut self) {

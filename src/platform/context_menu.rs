@@ -297,6 +297,12 @@ fn context_menu_view(
                                             // don't handle the click if there's submenu
                                             return;
                                         }
+                                        // The release may be of the press that opened the menu.
+                                        if !context_menu.with_untracked(|menu| {
+                                            matches!(menu, Some((_, _, true)))
+                                        }) {
+                                            return;
+                                        }
                                         context_menu.set(None);
                                         if let Some(id) = id.clone() {
                                             add_app_update_event(AppUpdateEvent::MenuAction {
@@ -719,6 +725,49 @@ mod tests {
         harness.run_menu_actions();
         assert_eq!(ran.get(), 1, "the item's action runs once");
         assert!(!harness.context_menu_is_open());
+    }
+
+    #[test]
+    fn a_release_of_the_press_that_opened_the_menu_chooses_nothing() {
+        use winit::event::{ElementState::*, MouseButton::*};
+        // The corner is where the menu moves to be inside of the window, and so under the pointer.
+        for (from, to) in [((790., 590.), (790., 590.)), ((100., 100.), (107., 107.))] {
+            for (captures, button) in [(true, Right), (false, Right), (true, Left), (false, Left)] {
+                let root = TestRoot::new();
+                let ran = Rc::new(Cell::new(0));
+                let counter = ran.clone();
+                let opener = Empty::new().style(|s| s.size(800., 600.)).on_event_stop(
+                    listener::PointerDown,
+                    move |cx, event| {
+                        if captures {
+                            cx.request_pointer_capture(event.pointer.pointer_id.unwrap());
+                        }
+                        let mut menu = Menu::new();
+                        for name in ["Cut", "Copy", "Paste"] {
+                            let counter = counter.clone();
+                            menu = menu.item(name, move |i| {
+                                i.action(move || counter.set(counter.get() + 1))
+                            });
+                        }
+                        crate::Window::current().show_context_menu(menu, None);
+                    },
+                );
+                let mut harness = HeadlessHarness::new_with_context_menu(root, opener, 800., 600.);
+                harness.rebuild();
+                harness.mouse_button(from.0, from.1, Pressed, button);
+                harness.rebuild();
+                harness.mouse_button(to.0, to.1, Released, button);
+                harness.run_menu_actions();
+                let context = format!("{to:?}, {button:?}, captures: {captures}");
+                assert_eq!(ran.get(), 0, "{context}");
+                assert!(harness.context_menu_is_open(), "{context}");
+
+                harness.click(to.0, to.1);
+                harness.run_menu_actions();
+                assert_eq!(ran.get(), 1, "a click on the item, {context}");
+                assert!(!harness.context_menu_is_open(), "{context}");
+            }
+        }
     }
 
     /// While one tracing dispatcher exists, tracing-core takes a log site's interest from the first

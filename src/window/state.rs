@@ -760,6 +760,16 @@ impl WindowState {
         self.remove_pending_capture(pointer_id);
     }
 
+    /// Forgets each press, and gives the pointers whose captures are to end.
+    pub(crate) fn end_presses(&mut self) -> Vec<PointerId> {
+        self.pending_pointer_capture_target.clear();
+        self.last_press = None;
+        self.click_state.clear();
+        self.drag_tracker.drop_pending();
+        let captures = self.pointer_capture_target.iter();
+        captures.map(|(pointer_id, _)| *pointer_id).collect()
+    }
+
     /// Whether a view has the capture for the first button and this is another.
     pub(crate) fn is_captured_by_another(
         &self,

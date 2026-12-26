@@ -1589,24 +1589,15 @@ impl RouteCx<'_, '_> {
             return;
         };
 
-        // The menu has the pointer from here on, and may take the release.
-        let release_capture = |state: &mut WindowState| {
-            if let Some(pointer_id) = pbe.pointer.pointer_id {
-                state.release_pointer_capture_unconditional(pointer_id);
-            }
-        };
-
         if button == PointerButton::Secondary
             && let Some((_, menu)) = nearest_menu(hit.owning_id(), listener::PointerUp, |state| {
                 state.context_menu.clone()
             })
         {
             let position = pbe.state.logical_point();
-            release_capture(self.gcx.window_state);
             hit.owning_id()
                 .window()
                 .show_context_menu(menu(), Some(position));
-            self.gcx.window_state.click_state.clear();
         }
 
         if button == PointerButton::Primary
@@ -1623,9 +1614,7 @@ impl RouteCx<'_, '_> {
                 .world_bounds(owner.element_id().0)
                 .unwrap_or_default();
             let bottom_left = Point::new(bounds.x0, bounds.y1);
-            release_capture(self.gcx.window_state);
             owner.window().show_context_menu(menu(), Some(bottom_left));
-            self.gcx.window_state.click_state.clear();
         }
     }
 }
@@ -3882,6 +3871,92 @@ mod tests {
         harness.mouse_button(20., 20., Released, Right);
         harness.pointer_move(20., 71.);
         assert_eq!(*log.borrow(), ["lost"]);
+    }
+
+    /// The menu of a system can take the release of the button that opened it, as on macOS.
+    #[test]
+    fn a_menu_opened_by_the_app_ends_the_press_and_its_capture() {
+        use crate::context::EventCx;
+        use winit::event::{ElementState::*, MouseButton::*};
+        let show = || {
+            let menu = crate::menu::Menu::new().item("Copy", |i| i);
+            crate::Window::current().show_context_menu(menu, None);
+        };
+        type Press = fn(&mut EventCx, PointerId, &dyn Fn());
+        let presses: [(&str, Press); 3] = [
+            ("the capture first", |cx, pointer, show| {
+                cx.request_pointer_capture(pointer);
+                show();
+            }),
+            ("the menu first", |cx, pointer, show| {
+                show();
+                cx.request_pointer_capture(pointer);
+            }),
+            ("the menu first, by the view's id", |cx, pointer, show| {
+                show();
+                cx.target.owning_id().set_pointer_capture(pointer);
+            }),
+        ];
+        for (order, press) in presses {
+            for button in [Left, Right] {
+                let root = TestRoot::new();
+                let log = Log::default();
+                fn heard<E>(log: &Log, what: &'static str) -> impl Fn(&mut EventCx, &E) + 'static {
+                    let log = log.clone();
+                    move |_, _| log.borrow_mut().push(what.to_string())
+                }
+                let taker = Empty::new()
+                    .style(|s| s.size(100., 50.))
+                    .on_event_stop(listener::PointerDown, move |cx, event| {
+                        press(cx, event.pointer.pointer_id.unwrap(), &show);
+                    })
+                    .on_event_stop(listener::PointerMove, heard(&log, "move"))
+                    .on_event_stop(listener::PointerUp, heard(&log, "up"))
+                    .on_event_stop(listener::GainedPointerCapture, heard(&log, "gained"))
+                    .on_event_stop(listener::LostPointerCapture, heard(&log, "lost"));
+                let other = Empty::new()
+                    .style(|s| s.size(100., 50.))
+                    .on_event_stop(listener::PointerDown, heard(&log, "other down"))
+                    .on_event_stop(listener::PointerUp, heard(&log, "other up"));
+                let view = Stack::vertical().children((taker, other));
+                let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+                harness.mouse_button(20., 20., Pressed, button);
+                let held = |what: &str| log.borrow().iter().filter(|l| *l == what).count();
+                assert_eq!(held("gained"), held("lost"), "{order}, {button:?}");
+                log.borrow_mut().clear();
+                harness.mouse_button(20., 70., Pressed, Left);
+                harness.pointer_move(20., 71.);
+                harness.mouse_button(20., 71., Released, Left);
+                assert_eq!(
+                    *log.borrow(),
+                    ["other down", "other up"],
+                    "{order}, {button:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_drag_does_not_start_after_a_menu_opened_by_its_press() {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let source = Empty::new()
+            .style(|s| s.size(100, 50))
+            .draggable()
+            .on_event_cont(listener::PointerDown, |_, _| {
+                let menu = crate::menu::Menu::new().item("Copy", |i| i);
+                crate::Window::current().show_context_menu(menu, None);
+            })
+            .on_event_stop(listener::DragStart, {
+                let log = log.clone();
+                move |_, _| log.borrow_mut().push("start".to_string())
+            });
+        let mut harness = HeadlessHarness::new_with_size(root, source, 200., 100.);
+        harness.pointer_down(20., 20.);
+        for x in [21., 40., 80.] {
+            harness.pointer_move(x, 20.);
+        }
+        assert_eq!(*log.borrow(), [""; 0]);
     }
 
     /// As when the window manager takes the pointer over to move the window.
