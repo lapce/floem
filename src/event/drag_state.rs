@@ -683,6 +683,13 @@ impl DragTracker {
         events
     }
 
+    /// Forgets a drag that was asked for and has not begun.
+    pub(crate) fn drop_pending(&mut self) {
+        if self.pending_drag.take().is_some() {
+            self.hover_state.clear();
+        }
+    }
+
     /// Handle pointer cancel to abort the drag.
     pub fn on_pointer_cancel(&mut self, info: PointerInfo, now: Instant) -> Vec<DragEventDispatch> {
         // Clear any pending drag
