@@ -349,6 +349,7 @@ impl TabInfo {
         pos + shift
     }
 
+    /// Inside a tab it is the nearer of its sides.
     fn display_to_orig(&self, pos: usize) -> usize {
         let mut shift = 0usize;
         for &(tab_orig, tab_len) in &self.tabs {
@@ -357,7 +358,8 @@ impl TabInfo {
                 break;
             }
             if pos < tab_display + tab_len {
-                return tab_orig;
+                let is_behind = (pos - tab_display) * 2 >= tab_len;
+                return tab_orig + usize::from(is_behind);
             }
             shift += tab_len - 1;
         }
@@ -1794,6 +1796,34 @@ mod tests {
                 advance.1
             );
         }
+    }
+
+    #[test]
+    fn a_hit_on_a_tab_goes_to_its_nearer_side() {
+        register_fonts();
+        let family = families("Fira Sans");
+        let attrs = Attrs::new().family(&family).font_size(16.0);
+        let mut layout = TextLayout::new();
+        layout.set_tab_width(8);
+        // The second tab is one space wide and the third seven.
+        let text = "a\tb123456\t\u{e9}\tc\n\td";
+        layout.set_text(text, AttrsList::new(attrs), None);
+        let mut tabs = 0;
+        for (row, line) in [(0, 0..text.len() - 3), (1, text.len() - 2..text.len())] {
+            for at in line.filter(|&at| text.as_bytes()[at] == b'\t') {
+                tabs += 1;
+                let left = layout.cursor_point(at, Affinity::Downstream).x;
+                let right = layout.cursor_point(at + 1, Affinity::Upstream).x;
+                for (share, expected) in [(0.1, at), (0.4, at), (0.6, at + 1), (0.9, at + 1)] {
+                    let y = layout.visual_line_metrics(row).unwrap().baseline - 1.0;
+                    let point = Point::new(left + (right - left) * share, y.into());
+                    let hit = layout.hit_test(point).expect("a cursor");
+                    let hit = layout.cursor_to_byte_index(&hit);
+                    assert_eq!(hit, expected, "{share} of the tab at {at}");
+                }
+            }
+        }
+        assert_eq!(tabs, 4);
     }
 
     #[test]
