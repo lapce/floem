@@ -273,8 +273,9 @@ impl Effect<(), fn(Option<()>) -> ()> {
     /// emits, in the queue's order, so code can read their results before the batch ends. Each
     /// flush, and the batch's end, has its own limit of 100 runs per effect. Inside an effect,
     /// memo or tracker run, or an [`Emitter`](crate::Emitter) delivery, it does nothing: the
-    /// run's end runs them. The handler of a value sent from another thread runs as one, so there too. Outside
-    /// any batch it does nothing, since a write there has already run its effects.
+    /// run's end runs them. The handler of a value sent from another thread runs as one, so there
+    /// too. Nor does it do anything while floem lays a window out: the layout's end runs them.
+    /// Outside any batch it does nothing, since a write there has already run its effects.
     pub fn flush() {
         Runtime::assert_ui_thread();
         Runtime::flush();
