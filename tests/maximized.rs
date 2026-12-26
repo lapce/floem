@@ -311,6 +311,8 @@ mod macos {
 
     /// The bars of the Mac that this runs on can hide by themselves, and leave the whole screen.
     pub fn floem_and_winit_agree_beside_bars() {
+        type VisibleFrame = extern "C-unwind" fn(&NSScreen, Sel) -> NSRect;
+
         extern "C-unwind" fn visible_frame(screen: &NSScreen, _: Sel) -> NSRect {
             let mut free = screen.frame();
             free.origin.y += 80.0;
@@ -319,12 +321,11 @@ mod macos {
         }
 
         let method = NSScreen::class().instance_method(sel!(visibleFrame));
-        let ours: extern "C-unwind" fn(&NSScreen, Sel) -> NSRect = visible_frame;
         // SAFETY: it takes and gives what `visibleFrame` does.
         unsafe {
             method
                 .unwrap()
-                .set_implementation(std::mem::transmute::<_, Imp>(ours))
+                .set_implementation(std::mem::transmute::<VisibleFrame, Imp>(visible_frame))
         };
         run(KINDS, STEPS);
     }
