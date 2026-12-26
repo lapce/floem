@@ -423,21 +423,24 @@ impl<'a> WordCursor<'a> {
     }
 
     /// [`Self::find_enclosing_pair`] that looks at no more than `limit` bytes before the current
-    /// position and as many after it. `None` can then mean that the pair is too far away.
+    /// position and as many after it.
+    ///
+    /// A pair that is not all within the limit is not found. The result is then `None`, or
+    /// another pair when the two cross, as in `[(])`.
     pub fn find_enclosing_pair_within(&self, limit: usize) -> Option<(usize, usize)> {
         const PAIRS: [(u8, u8); 3] = [(b'{', b'}'), (b'(', b')'), (b'[', b']')];
-        let (text, offset) = (self.inner.root(), self.inner.pos());
+        let text = self.inner.root();
+        let offset = self.inner.pos().min(text.len());
 
         let closing_after = |(open, close): (u8, u8)| {
-            let chunks = text.iter_chunks(offset..);
             let mut opened = 0usize;
-            for (n, byte) in chunks.flat_map(str::bytes).enumerate().take(limit) {
+            for (end, byte) in bytes_after(text, offset).take(limit) {
                 if byte == open {
                     opened += 1;
                 } else if byte == close {
                     match opened.checked_sub(1) {
                         Some(rest) => opened = rest,
-                        None => return Some(offset + n),
+                        None => return Some(end),
                     }
                 }
             }
@@ -474,6 +477,19 @@ fn bytes_before(text: &Rope, offset: usize) -> impl Iterator<Item = (usize, u8)>
     bytes
         .enumerate()
         .map(move |(n, byte)| (offset - 1 - n, *byte))
+}
+
+/// The bytes of `text` from `offset` on with their places.
+fn bytes_after(text: &Rope, offset: usize) -> impl Iterator<Item = (usize, u8)> + '_ {
+    let mut cursor = Cursor::new(text, offset);
+    let first = cursor
+        .get_leaf()
+        .map(|(leaf, start)| &leaf.as_bytes()[start..]);
+    let leaves = std::iter::successors(first, move |_| Some(cursor.next_leaf()?.0.as_bytes()));
+    leaves
+        .flatten()
+        .enumerate()
+        .map(move |(n, byte)| (offset + n, *byte))
 }
 
 /// Return the [`CharClassification`] of the input character
@@ -811,14 +827,38 @@ mod test {
     }
 
     #[test]
-    fn find_pair_within_a_limit_looks_no_further() {
-        // Ten bytes are between the start of each bracket and the caret.
-        let text = Rope::from("語語 (語語語 語語語) 語語");
-        let cursor = WordCursor::new(&text, 17);
-        assert_eq!(cursor.find_enclosing_pair_within(11), Some((7, 27)));
-        for limit in 0..11 {
-            assert_eq!(cursor.find_enclosing_pair_within(limit), None, "{limit}");
+    fn find_pair_goes_past_many_brackets_with_no_partner() {
+        // Minutes if each one looks for its partner.
+        let many = 200_000;
+        let text = format!("[{}{}]", "(".repeat(many), " ".repeat(many));
+        assert_eq!(pair_around(&text, many), Some((0, text.len() - 1)));
+    }
+
+    #[test]
+    fn find_pair_takes_any_place() {
+        let text = "é(語a[é]語)語";
+        for offset in 0..text.len() + 3 {
+            let expected = pair_by_trying_each(text, offset.min(text.len()));
+            assert_eq!(pair_around(text, offset), expected, "{offset}");
         }
-        assert_eq!(cursor.find_enclosing_pair_within(usize::MAX), Some((7, 27)));
+        assert_eq!(pair_around("(ab", 9), None);
+        assert_eq!(pair_around("", 1), None);
+    }
+
+    #[test]
+    fn find_pair_within_a_limit_looks_no_further() {
+        // Ten bytes are between each bracket and the place.
+        let text = Rope::from("語語 (語語語 語語語) 語語");
+        let near = |offset, limit| WordCursor::new(&text, offset).find_enclosing_pair_within(limit);
+        assert_eq!(near(17, 11), Some((7, 27)));
+        assert_eq!(near(17, usize::MAX), Some((7, 27)));
+        for limit in 0..11 {
+            assert_eq!(near(17, limit), None, "{limit}");
+        }
+        // The first bracket is the farther one, then the second.
+        for (offset, farther) in [(20, 13), (14, 14)] {
+            assert_eq!(near(offset, farther - 1), None, "{offset}");
+            assert_eq!(near(offset, farther), Some((7, 27)), "{offset}");
+        }
     }
 }
