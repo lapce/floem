@@ -1069,5 +1069,11 @@ mod tests {
         assert_eq!(changed.get(), 0);
         harness.click(80., 10.);
         assert!(changed.get() > 0, "a click");
+
+        harness.pointer_down(50., 10.);
+        harness.secondary_click(60., 10.);
+        let before = changed.get();
+        harness.pointer_move(80., 10.);
+        assert!(changed.get() > before, "a right click in a drag ends it");
     }
 }

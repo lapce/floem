@@ -7,11 +7,12 @@ use peniko::kurbo::{Affine, Axis, Point, Rect, RoundedRect, RoundedRectRadii, St
 use peniko::{Brush, Color};
 use std::{cell::RefCell, rc::Rc};
 use taffy::Overflow;
-use ui_events::pointer::{PointerButton, PointerEvent, PointerId};
+use ui_events::pointer::PointerEvent;
 
 use crate::easing::Linear;
 use crate::event::{
-    DragEvent, DragSourceEvent, PointerCaptureEvent, RouteKind, ScrollDelta, ScrollSource, ScrollTo,
+    DragEvent, DragSourceEvent, PointerCaptureEvent, RouteKind, ScrollDelta, ScrollSource,
+    ScrollTo, is_first_button,
 };
 use crate::platform::{Duration, Instant};
 use crate::prelude::EventListenerTrait;
@@ -284,7 +285,7 @@ impl ScrollHandle {
         match &cx.event {
             Event::Pointer(PointerEvent::Down(e)) => {
                 if let Some(pointer_id) = e.pointer.pointer_id
-                    && e.button == Some(PointerButton::Primary)
+                    && is_first_button(e)
                 {
                     cx.window_state
                         .set_pointer_capture(pointer_id, self.element_id);
@@ -485,9 +486,11 @@ impl ScrollTrack {
     fn event(&mut self, cx: &mut EventCx, parent_id: ViewId, end: Vec2) -> ScrollEventResult {
         match &cx.event {
             Event::Pointer(PointerEvent::Down(e)) => {
-                if e.button == Some(PointerButton::Primary) {
+                if let Some(pointer_id) = e.pointer.pointer_id
+                    && is_first_button(e)
+                {
                     cx.window_state
-                        .set_pointer_capture(PointerId::PRIMARY, self.handle_element_id);
+                        .set_pointer_capture(pointer_id, self.handle_element_id);
                 }
                 let pos = e.state.logical_point();
 
@@ -2866,6 +2869,32 @@ mod tests {
         assert_eq!(view.offsets(Duration::from_secs(1)), []);
         view.harness.pointer_move(95.0, handle.center().y + 1.0);
         assert!((view.offset() - at - 100.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_finger_drags_from_the_track_as_the_mouse_does() {
+        let mut view = Wheeled::new();
+        view.harness.touch_down(95.0, 50.0);
+        let end = 42.5 / 85.0 * 9900.0;
+        view.harness.touch_move(95.0, 51.0);
+        assert!((view.offset() - end - 100.0).abs() < 1e-6);
+        view.harness.touch_up(95.0, 51.0);
+        view.harness.pointer_move(95.0, 80.0);
+        assert!((view.offset() - end - 100.0).abs() < 1e-6, "let go");
+    }
+
+    #[test]
+    fn a_right_press_drags_nothing_from_the_track_after_a_first_press_with_no_release() {
+        use winit::event::{ElementState::Pressed, MouseButton};
+        let mut view = Wheeled::new();
+        view.harness
+            .mouse_button(20.0, 50.0, Pressed, MouseButton::Left);
+        view.harness
+            .mouse_button(95.0, 50.0, Pressed, MouseButton::Right);
+        view.harness.advance_clock(Duration::from_secs(1));
+        let at = view.offset();
+        view.harness.pointer_move(95.0, 60.0);
+        assert_eq!(view.offset(), at);
     }
 
     /// As after a press that moved the window, whose release the system keeps.

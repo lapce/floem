@@ -3642,7 +3642,33 @@ mod tests {
         assert_eq!(*log.borrow(), [""; 0]);
     }
 
+    /// A view can take the capture in a move, after a click that is over.
     #[test]
+    fn a_capture_taken_with_no_button_down_ends_with_any_release() {
+        use winit::event::{ElementState::*, MouseButton::*};
+        let root = TestRoot::new();
+        let log = Log::default();
+        let taker = Empty::new()
+            .style(|s| s.size(100., 50.))
+            .on_event_stop(listener::PointerMove, |cx, update| {
+                cx.request_pointer_capture(update.pointer.pointer_id.unwrap());
+            })
+            .on_event_stop(listener::LostPointerCapture, {
+                let log = log.clone();
+                move |_, _| log.borrow_mut().push("lost".into())
+            });
+        let mut harness = HeadlessHarness::new_with_size(root, taker, 100., 200.);
+        harness.mouse_button(20., 150., Pressed, Left);
+        harness.mouse_button(20., 150., Released, Left);
+        harness.pointer_move(20., 20.);
+        harness.mouse_button(20., 150., Pressed, Right);
+        harness.mouse_button(20., 150., Released, Right);
+        harness.pointer_move(20., 151.);
+        assert_eq!(*log.borrow(), ["lost"]);
+    }
+
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
     fn a_menu_that_opens_ends_a_capture() {
         use winit::event::{ElementState::*, MouseButton::*};
         let root = TestRoot::new();
