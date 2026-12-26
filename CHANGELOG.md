@@ -98,6 +98,7 @@
 - Editor: a letter in a long file with wrapped lines costs no more than in a short one [#1394](https://github.com/lapce/floem/pull/1394).
 - A `Tab` computes the styles of the tab it shows, and not of the hidden ones [#895](https://github.com/lapce/floem/pull/895).
 - Editor: `rope_diff` takes at most 16 MB beside its texts. It took 1.6 GB for 20,000 changed lines on each side [#1392](https://github.com/lapce/floem/pull/1392).
+- Editor: whether a buffer is as it was saved is known at once. It took longer with each edit since the last save [#1404](https://github.com/lapce/floem/pull/1404).
 - Vello draws faster [#921](https://github.com/lapce/floem/pull/921), and a cursor key in a very long wrapped line of the editor is fast [#1321](https://github.com/lapce/floem/pull/1321).
 
 ### Bug Fixes
