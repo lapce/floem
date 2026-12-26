@@ -992,9 +992,10 @@ pub trait View {
     /// cheap when it is asked the same again.
     ///
     /// Layout is running, so use the fields of the view. An id cannot be asked for a place or a
-    /// size, and a signal that is read here is not followed. When the size of the content changes,
-    /// the view calls [`ViewId::mark_view_layout_dirty`] and [`ViewId::request_layout`]. Without
-    /// the first, layout uses the size it has.
+    /// size, and a signal that is read here is not followed. What follows a signal that is set
+    /// here runs after the layout. When the size of the content changes, the view calls
+    /// [`ViewId::mark_view_layout_dirty`] and [`ViewId::request_layout`]. Without the first, layout
+    /// uses the size it has.
     ///
     /// A view that lays out several boxes, needs its final size or has a baseline puts a
     /// [`LayoutNodeCx`] on its layout node in place of this.

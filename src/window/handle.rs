@@ -1027,7 +1027,8 @@ impl WindowHandle {
 
     fn layout(&mut self) -> Duration {
         let start = Instant::now();
-        self.window_state.compute_layout();
+        // An effect that changes the layout tree can't run while the layout has it borrowed.
+        Runtime::batch_without_flush(|| self.window_state.compute_layout());
         let taffy_duration = start.elapsed();
 
         // Update box tree from layout after layout completes
@@ -3171,6 +3172,194 @@ mod tests {
             "the view kept the old class rule: {:?}",
             background(&harness)
         );
+    }
+
+    /// Where a [`Probe`] calls its function.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Pass {
+        Style,
+        Measure,
+        Finalize,
+        Paint,
+    }
+
+    /// A view of 10 by 10 that calls `call` in one of the passes.
+    struct Probe {
+        id: ViewId,
+        pass: Pass,
+        call: Rc<dyn Fn()>,
+    }
+
+    impl Probe {
+        fn new(pass: Pass, call: impl Fn() + 'static) -> Self {
+            let id = ViewId::new();
+            let call: Rc<dyn Fn()> = Rc::new(call);
+            if pass == Pass::Finalize {
+                let node = id.taffy_node();
+                let finalize = call.clone();
+                let context = crate::view::LayoutNodeCx::Custom {
+                    measure: Box::new(|_, _, node, _, cx| {
+                        cx.needs_finalization(node);
+                        taffy::Size {
+                            width: 10.0,
+                            height: 10.0,
+                        }
+                    }),
+                    finalize: Some(Box::new(move |_, _| finalize())),
+                    baseline: None,
+                };
+                id.taffy()
+                    .borrow_mut()
+                    .set_node_context(node, Some(context))
+                    .unwrap();
+            }
+            Self { id, pass, call }
+        }
+    }
+
+    impl View for Probe {
+        fn id(&self) -> ViewId {
+            self.id
+        }
+
+        fn style_pass(&mut self, _cx: &mut StyleCx<'_>) {
+            if self.pass == Pass::Style {
+                (self.call)();
+            }
+        }
+
+        fn measure(&mut self, _cx: &mut crate::view::MeasureCx) -> Option<Size> {
+            if self.pass == Pass::Measure {
+                (self.call)();
+            }
+            Some(Size::new(10.0, 10.0))
+        }
+
+        fn paint(&mut self, _cx: &mut crate::context::PaintCx) {
+            if self.pass == Pass::Paint {
+                (self.call)();
+            }
+        }
+    }
+
+    /// In the first `pass` over it a probe sets the rows of a stack from `before` to `after`.
+    /// Row 0 is the probe.
+    fn sets_rows_in_a_pass(pass: Pass, before: &[usize], after: &[usize]) {
+        use crate::headless::{HeadlessHarness, TestRoot};
+        use crate::views::Stack;
+
+        let root = TestRoot::new();
+        let rows = RwSignal::new(before.to_vec());
+        let set = Rc::new(Cell::new(false));
+        let probe_set = set.clone();
+        let to = after.to_vec();
+        let stack = Stack::new()
+            .keyed_children(
+                move || rows.get(),
+                |row| *row,
+                move |row| {
+                    if row > 0 {
+                        return Empty::new().style(|s| s.size(10.0, 10.0)).into_any();
+                    }
+                    let (set, to) = (probe_set.clone(), to.clone());
+                    Probe::new(pass, move || {
+                        if !set.replace(true) {
+                            rows.set(to.clone());
+                        }
+                    })
+                    .into_any()
+                },
+            )
+            .style(|s| s.flex_col());
+        let id = stack.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, stack, 100.0, 100.0);
+        harness.rebuild();
+        assert!(set.get(), "{pass:?}: the probe was called");
+        if pass == Pass::Paint {
+            harness.rebuild();
+        }
+        let shown: Vec<_> = id
+            .children()
+            .iter()
+            .map(|child| child.layout_rect_in_parent())
+            .collect();
+        let expected: Vec<_> = (0..after.len())
+            .map(|n| {
+                kurbo::Rect::new(0.0, 0.0, 10.0, 10.0)
+                    + peniko::kurbo::Vec2::new(0.0, n as f64 * 10.0)
+            })
+            .collect();
+        assert_eq!(shown, expected, "{pass:?}: {before:?} to {after:?}");
+    }
+
+    fn sets_all_rows_in_a_pass(pass: Pass) {
+        sets_rows_in_a_pass(pass, &[1, 0], &[1, 0, 2, 3]);
+        sets_rows_in_a_pass(pass, &[1, 2, 0, 3], &[0]);
+        sets_rows_in_a_pass(pass, &[1, 0, 2], &[2, 0, 1]);
+        sets_rows_in_a_pass(pass, &[1, 0, 2], &[1, 2]);
+    }
+
+    #[test]
+    fn a_measure_can_change_what_is_in_the_tree() {
+        sets_all_rows_in_a_pass(Pass::Measure);
+    }
+
+    #[test]
+    fn a_finalize_function_can_change_what_is_in_the_tree() {
+        sets_all_rows_in_a_pass(Pass::Finalize);
+    }
+
+    #[test]
+    fn a_style_pass_can_change_what_is_in_the_tree() {
+        sets_all_rows_in_a_pass(Pass::Style);
+    }
+
+    #[test]
+    fn a_paint_can_change_what_is_in_the_tree() {
+        sets_all_rows_in_a_pass(Pass::Paint);
+    }
+
+    #[test]
+    fn a_line_first_laid_out_in_a_measure_can_change_the_rows_in_view() {
+        use crate::headless::{HeadlessHarness, TestRoot};
+        use crate::views::{Stack, TextEditor};
+
+        let root = TestRoot::new();
+        let text: String = (0..100)
+            .map(|n| format!("line {n} {}\n", "and more words ".repeat(20)))
+            .collect();
+        let editor = TextEditor::new(text.as_str()).style(|s| s.size(300.0, 200.0));
+        let ed = editor.editor().clone();
+        let measured = ed.clone();
+        let line = Rc::new(Cell::new(None));
+        let to_lay_out = line.clone();
+        let probe = Probe::new(Pass::Measure, move || {
+            if let Some(line) = to_lay_out.take() {
+                measured.text_layout(line);
+            }
+        });
+        let probe_id = probe.id;
+        let screen_lines = ed.screen_lines;
+        let numbers = Stack::new().keyed_children(
+            move || screen_lines.get().lines.to_vec(),
+            |row| *row,
+            |_| Empty::new().style(|s| s.size(10.0, 10.0)),
+        );
+        let view = Stack::new().children((editor, probe, numbers));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 600.0, 400.0);
+        harness.rebuild();
+        ed.scroll_to
+            .set(Some(peniko::kurbo::Vec2::new(0.0, 1500.0)));
+        harness.rebuild();
+        let before = screen_lines.get_untracked().lines.to_vec();
+        let first = before[0].line;
+        assert!(first > 1, "{before:?}");
+        line.set(Some(first - 1));
+        probe_id.mark_view_layout_dirty().unwrap();
+        probe_id.request_layout();
+        harness.rebuild();
+        assert_eq!(line.get(), None, "the line was laid out");
+        assert_ne!(screen_lines.get_untracked().lines.to_vec(), before);
     }
 }
 

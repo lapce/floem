@@ -116,6 +116,22 @@ impl Default for Runtime {
     }
 }
 
+/// Counts as a run while it is there, so that a flush does nothing.
+struct InRun;
+
+impl InRun {
+    fn begin() -> Self {
+        RUNTIME.with(|runtime| runtime.runs.set(runtime.runs.get() + 1));
+        Self
+    }
+}
+
+impl Drop for InRun {
+    fn drop(&mut self) {
+        let _ = RUNTIME.try_with(|runtime| runtime.runs.set(runtime.runs.get() - 1));
+    }
+}
+
 impl Runtime {
     pub(crate) fn new() -> Self {
         Self {
@@ -529,6 +545,16 @@ impl Runtime {
         })
     }
 
+    /// [`Self::batch`] in which a flush does nothing, as inside a run: for a host that holds a
+    /// borrow of what an effect can change.
+    #[doc(hidden)]
+    pub fn batch_without_flush<T>(f: impl FnOnce() -> T) -> T {
+        Self::batch(|| {
+            let _run = InRun::begin();
+            f()
+        })
+    }
+
     /// Inside a batch and outside any run, runs the queue; elsewhere does nothing.
     pub(crate) fn flush() {
         RUNTIME.with(|runtime| {
@@ -608,14 +634,7 @@ impl Runtime {
     /// Runs a delivery untracked and counted as a run, so its handlers' writes and emits queue
     /// and a flush inside it does nothing.
     fn deliver(&self, deliver: Delivery) {
-        struct Delivering<'a>(&'a Runtime);
-        impl Drop for Delivering<'_> {
-            fn drop(&mut self) {
-                self.0.runs.set(self.0.runs.get() - 1);
-            }
-        }
-        self.runs.set(self.runs.get() + 1);
-        let _delivering = Delivering(self);
+        let _run = InRun::begin();
         #[cfg(debug_assertions)]
         self.run_traces.delivered(deliver.emitter);
         Self::with_effect(None, deliver.deliver);
@@ -748,18 +767,7 @@ impl Runtime {
             }
         }
 
-        struct RunGuard;
-
-        impl Drop for RunGuard {
-            fn drop(&mut self) {
-                let _ = RUNTIME.try_with(|runtime| runtime.runs.set(runtime.runs.get() - 1));
-            }
-        }
-
-        let _run = effect.is_some().then(|| {
-            RUNTIME.with(|runtime| runtime.runs.set(runtime.runs.get() + 1));
-            RunGuard
-        });
+        let _run = effect.is_some().then(InRun::begin);
         let saved_effect = Runtime::get_current_effect();
         let _restore = EffectRestoreGuard(saved_effect);
         Runtime::set_current_effect(effect);
