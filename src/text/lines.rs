@@ -1465,4 +1465,16 @@ pub(super) mod tests {
             assert!(worst <= most, "{worst} nodes of {count} lines");
         }
     }
+
+    #[test]
+    fn the_letter_behind_a_row_is_its_last_and_not_its_break() {
+        for text in ["one\ntwo", "one\u{2028}two"] {
+            let lines = TextLines::new(&Rope::from(text), style(None), None);
+            for (row, letter) in [(0, 2), (1, text.len() - 1)] {
+                let row = lines.row(row);
+                let behind = Point::new(500.0, (row.top + row.bottom) / 2.0);
+                assert_eq!(lines.letter_at(behind), letter, "{text:?}");
+            }
+        }
+    }
 }
