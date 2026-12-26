@@ -453,10 +453,10 @@ mod tests {
 
     use floem_reactive::{Memo, RwSignal, SignalGet, SignalUpdate};
     use peniko::kurbo::{Point, Rect, Shape};
-    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+    use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Modifiers, NamedKey};
 
     use super::{HideBars, Style, TextArea, TextEdit, VerticalInset};
-    use crate::event::{Event, ImeEvent};
+    use crate::event::{Event, ImeEvent, KeyEvent};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::paint::PaintEntry;
     use crate::view::{IntoView, View, ViewId};
@@ -466,6 +466,11 @@ mod tests {
 
     const WIDTH: f64 = 300.0;
     const NONE: Modifiers = Modifiers::empty();
+    /// What is held with the Z that undoes.
+    const UNDO: Modifiers = match cfg!(target_os = "macos") {
+        true => Modifiers::META,
+        false => Modifiers::CONTROL,
+    };
 
     thread_local! {
         /// How often the lines were wrapped to another width.
@@ -591,6 +596,24 @@ mod tests {
             self
         }
 
+        /// A key that is handled before the views are updated for the one before it.
+        fn queue(&mut self, key: Key, held: Modifiers) {
+            self.harness.with_window(|window| {
+                for state in [KeyState::Down, KeyState::Up] {
+                    let event = KeyboardEvent {
+                        key: key.clone(),
+                        state,
+                        modifiers: held,
+                        ..Default::default()
+                    };
+                    window.key_event(KeyEvent {
+                        event,
+                        ..Default::default()
+                    });
+                }
+            });
+        }
+
         fn preedit(&mut self, text: &str) {
             self.harness.dispatch_event(Event::Ime(ImeEvent::Preedit {
                 text: text.to_string(),
@@ -713,6 +736,107 @@ mod tests {
         harness.rebuild();
         assert_eq!(edit.borrow().text(), "c");
         assert_eq!(told.borrow().len(), 2, "the app's own change is not told");
+    }
+
+    /// The window hands on all keys that wait, and updates the views then.
+    #[test]
+    fn keys_that_wait_for_one_update_do_what_they_do_one_by_one() {
+        type App = fn(&str, String) -> String;
+        let apps: [(&str, App); 3] = [
+            ("takes all", |_, new| new),
+            ("refuses", |old, new| {
+                let is_fine = new.chars().all(|c| c.is_ascii_digit() || c == '\n');
+                if is_fine { new } else { old.to_string() }
+            }),
+            ("changes", |_, new| new.replace('a', "aa").to_uppercase()),
+        ];
+        let named = |key| (Key::Named(key), NONE);
+        let letter = |key: &str| (Key::Character(key.into()), NONE);
+        let keys = [
+            letter("4"),
+            letter("a"),
+            letter("5"),
+            named(NamedKey::ArrowLeft),
+            letter("6"),
+            letter("b"),
+            named(NamedKey::Enter),
+            letter("7"),
+            named(NamedKey::Backspace),
+            letter("8"),
+            named(NamedKey::End),
+            letter("9"),
+        ];
+        for (what, app) in apps {
+            let run = |updates: bool| {
+                let value = RwSignal::new("12".to_string());
+                let mut a = area_in(
+                    "",
+                    |_| {
+                        TextArea::new(move || value.get())
+                            .on_change(move |new| value.set(app(&value.get_untracked(), new)))
+                    },
+                    |area| area.into_any(),
+                );
+                a.focus().key(NamedKey::End);
+                let mut seen = Vec::new();
+                for (key, held) in keys.iter().cloned() {
+                    a.queue(key, held);
+                    if updates {
+                        a.harness.rebuild();
+                    }
+                }
+                a.harness.rebuild();
+                seen.push((a.shown_text(), a.selected(), value.get_untracked()));
+                for _ in 0..12 {
+                    a.queue(Key::Character("z".into()), UNDO);
+                    a.harness.rebuild();
+                    seen.push((a.shown_text(), a.selected(), value.get_untracked()));
+                }
+                seen
+            };
+            assert_eq!(run(false), run(true), "an app that {what}");
+        }
+    }
+
+    #[test]
+    fn a_message_that_enter_sends_leaves_the_area_to_the_keys_that_wait() {
+        let run = |updates: bool| {
+            let sent = Rc::new(RefCell::new(Vec::new()));
+            let text = Rc::new(Cell::new(None));
+            let mut a = area("", |area| {
+                let (sent, text) = (sent.clone(), text.clone());
+                area.on_enter(move |message| {
+                    sent.borrow_mut().push(message);
+                    let text: RwSignal<String> = text.get().unwrap();
+                    text.set(String::new());
+                })
+            });
+            text.set(Some(a.text));
+            a.focus();
+            for letter in "one\ntwo\nx".chars() {
+                let key = match letter {
+                    '\n' => Key::Named(NamedKey::Enter),
+                    _ => Key::Character(letter.to_string()),
+                };
+                a.queue(key, NONE);
+                if updates {
+                    a.harness.rebuild();
+                }
+            }
+            a.harness.rebuild();
+            let mut seen = vec![(a.shown_text(), a.selected(), a.text.get_untracked())];
+            for _ in 0..3 {
+                a.queue(Key::Character("z".into()), UNDO);
+                a.harness.rebuild();
+                seen.push((a.shown_text(), a.selected(), a.text.get_untracked()));
+            }
+            (sent.take(), seen)
+        };
+        let (sent, seen) = run(false);
+        assert_eq!(sent, ["one", "two"]);
+        let shown: Vec<_> = seen.iter().map(|(text, ..)| text.as_str()).collect();
+        assert_eq!(shown, ["x", "", "", ""], "what was sent does not come back");
+        assert_eq!((sent, seen), run(true));
     }
 
     #[test]
@@ -1064,10 +1188,11 @@ mod tests {
             set_up(&mut a);
             a.id.clear_focus();
             a.harness.rebuild();
-            a.harness.scroll_up(50.0, 30.0, 5000.0);
+            a.assert_caret_in_view("without the focus");
+            let before = a.scrolled();
             change(&a, what);
             a.harness.rebuild();
-            assert_eq!(a.scrolled(), 0.0, "{what}");
+            assert_near(a.scrolled(), before, what);
         }
     }
 
@@ -1479,20 +1604,31 @@ mod tests {
                 };
                 let mut shows_caret = true;
                 let showed_caret = a.view().inflate(0.5, 0.5).contains_rect(a.caret());
+                // The views are not updated between some of the keys.
+                let waits = below(3) > 0;
+                let press = |a: &mut Area, key: NamedKey, held| match waits {
+                    true => a.queue(Key::Named(key), held),
+                    false => a.key_with(key, held),
+                };
                 let did = match below(12) {
                     0..4 => {
                         let typed = ["a", "word ", "é", "你", "ש"][below(5)];
-                        a.harness.type_text(typed);
+                        match waits {
+                            true => a.queue(Key::Character(typed.into()), NONE),
+                            false => {
+                                a.harness.type_text(typed);
+                            }
+                        }
                         replace(&mut text, &mut at, typed);
                         format!("type {typed}")
                     }
                     4 => {
-                        a.key(NamedKey::Enter);
+                        press(&mut a, NamedKey::Enter, NONE);
                         replace(&mut text, &mut at, "\n");
                         "break".to_string()
                     }
                     5 => {
-                        a.key(NamedKey::Backspace);
+                        press(&mut a, NamedKey::Backspace, NONE);
                         shows_caret = at != (0..0);
                         if at.is_empty() {
                             at.start = text[..at.start]
@@ -1516,7 +1652,7 @@ mod tests {
                         ];
                         let key = keys[below(8)];
                         let held = [NONE, Modifiers::SHIFT][below(2)];
-                        a.key_with(key, held);
+                        press(&mut a, key, held);
                         at = a.selected();
                         format!("{key:?} with {held:?}")
                     }
@@ -1569,6 +1705,12 @@ mod tests {
                 assert_eq!(a.text.get_untracked(), text, "{when}");
                 assert_eq!(a.selected(), at, "{when}");
                 assert!(text.is_char_boundary(at.start) && text.is_char_boundary(at.end));
+                if waits && step + 1 < steps {
+                    continue;
+                }
+                a.harness.rebuild();
+                assert_eq!(a.shown_text(), text, "{when}, updated");
+                assert_eq!(a.selected(), at, "{when}, updated");
                 if shows_caret {
                     a.assert_caret_in_view(&when);
                 }
