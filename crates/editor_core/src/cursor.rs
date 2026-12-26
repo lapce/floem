@@ -1,4 +1,4 @@
-use lapce_xi_rope::{RopeDelta, Transformer};
+use lapce_xi_rope::{DeltaElement, RopeDelta, Transformer};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
@@ -693,44 +693,37 @@ pub fn get_first_selection_after(
     buffer: &Buffer,
     delta: &RopeDelta,
 ) -> Option<Cursor> {
-    let mut transformer = Transformer::new(delta);
+    // Of a text that was swapped whole there is no place to go to.
+    if !delta
+        .els
+        .iter()
+        .any(|el| matches!(el, DeltaElement::Copy(..)))
+    {
+        return None;
+    }
+    let offset = Transformer::new(delta).transform(cursor.offset(), false);
 
-    let offset = cursor.offset();
-    let offset = transformer.transform(offset, false);
-    let (ins, del) = delta.clone().factor();
-    let ins = ins.transform_shrink(&del);
-    for el in ins.els.iter() {
+    // Where each change starts in the new text: behind what is kept before it.
+    let mut changes = Vec::new();
+    let (mut kept_to, mut new_len, mut kept_to_in_new) = (0, 0, 0);
+    let end = DeltaElement::Copy(delta.base_len, delta.base_len);
+    for el in delta.els.iter().chain([&end]) {
         match el {
-            lapce_xi_rope::DeltaElement::Copy(b, e) => {
-                // if b == e, ins.inserted_subset() will panic
-                if b == e {
-                    return None;
+            DeltaElement::Copy(start, end) => {
+                if *start > kept_to || new_len > kept_to_in_new {
+                    changes.push(kept_to_in_new);
                 }
+                kept_to = *end;
+                new_len += end - start;
+                kept_to_in_new = new_len;
             }
-            lapce_xi_rope::DeltaElement::Insert(_) => {}
+            DeltaElement::Insert(text) => new_len += text.len(),
         }
     }
 
-    // TODO it's silly to store the whole thing in memory, we only need the first element.
-    let mut positions = ins
-        .inserted_subset()
-        .complement_iter()
-        .map(|s| s.1)
-        .collect::<Vec<usize>>();
-    positions.append(
-        &mut del
-            .complement_iter()
-            .map(|s| transformer.transform(s.1, false))
-            .collect::<Vec<usize>>(),
-    );
-    positions.sort_by_key(|p| {
-        let p = *p as i32 - offset as i32;
-        if p > 0 { p as usize } else { -p as usize }
-    });
-
-    positions
-        .first()
-        .cloned()
+    changes
+        .into_iter()
+        .min_by_key(|change| change.abs_diff(offset))
         .map(|offset| Selection::caret(offset, CursorAffinity::Forward))
         .map(|selection| {
             let cursor_mode = match cursor.mode {

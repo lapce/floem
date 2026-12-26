@@ -107,6 +107,7 @@
 - Editor: `\r\n` for a new line on Windows [#721](https://github.com/lapce/floem/pull/721).
 - Editor: a click at the end of a wrapped line puts the cursor on that line [#897](https://github.com/lapce/floem/pull/897).
 - Editor: `Buffer::reload` leaves alone the lines that did not change, so cursors and selections stay where they are. `line_delta` gives such a delta between any two texts [#1392](https://github.com/lapce/floem/pull/1392).
+- Editor: the undo of an edit that was not made at the cursor, such as a format, puts it at the nearest change, and not at the end of the text [#1392](https://github.com/lapce/floem/pull/1392).
 - Editor: a selection shows on empty lines [#708](https://github.com/lapce/floem/pull/708) [#892](https://github.com/lapce/floem/pull/892).
 - Editor: an editor without the focus neither blinks nor takes text from an input method [#738](https://github.com/lapce/floem/pull/738) [#807](https://github.com/lapce/floem/pull/807) [#896](https://github.com/lapce/floem/pull/896).
 - Editor: the current line's color stays out of the gutter [#891](https://github.com/lapce/floem/pull/891).
