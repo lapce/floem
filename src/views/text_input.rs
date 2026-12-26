@@ -996,4 +996,34 @@ mod tests {
         };
         assert!(larger.0 > longer.0, "{larger:?}");
     }
+
+    #[test]
+    fn an_input_method_drops_what_a_key_or_a_press_committed() {
+        use crate::event::{Event, ImeEvent};
+        use crate::window::MockWindow;
+        use ui_events::keyboard::{Code, Key, Modifiers};
+        let type_x = |harness: &mut HeadlessHarness| {
+            harness.key_press(Key::Character("x".into()), Code::KeyX, Modifiers::empty());
+        };
+        for acts in [type_x, |harness: &mut HeadlessHarness| {
+            harness.click(1.0, 30.0);
+        }] {
+            let (mut harness, _, _) = input_to_highlight(|s| s);
+            let window = std::sync::Arc::new(MockWindow::with_ime_cursor_area_refused());
+            harness.with_window(|handle| handle.window = window.clone());
+            let mut disabled = |text: &str| {
+                harness.dispatch_event(Event::Ime(ImeEvent::Preedit {
+                    text: text.into(),
+                    cursor: None,
+                }));
+                harness.process_update_no_paint();
+                window.take_told();
+                acts(&mut harness);
+                harness.process_update_no_paint();
+                window.take_told().contains(&"Disable".to_string())
+            };
+            assert!(!disabled(""), "nothing composed");
+            assert!(disabled("ni"));
+        }
+    }
 }
