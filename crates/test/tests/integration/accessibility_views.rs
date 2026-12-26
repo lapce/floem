@@ -8,8 +8,8 @@ use floem::unit::Pct;
 use floem::views::dropdown::Dropdown;
 use floem::views::slider::{Slider, SliderChanged, SliderState};
 use floem::views::{
-    Button, Checkbox, Img, Label, RadioButton, RichText, Svg, TextEditor, TextInput, ToggleButton,
-    VirtualStack,
+    Button, Checkbox, Img, Label, RadioButton, RichText, Svg, TextArea, TextEditor, TextInput,
+    ToggleButton, VirtualStack,
 };
 use floem_test::accesskit::{
     Action, ActionData, ActionRequest, Point, Role, ScrollUnit, Toggled, TreeId,
@@ -613,6 +613,44 @@ fn replace_selected_text_replaces_the_selection() {
         Some(ActionData::Value("".into())),
     );
     assert_eq!(text.get_untracked(), "xy");
+}
+
+#[test]
+#[serial]
+fn a_text_area_is_one_node_that_reports_its_text_and_takes_another() {
+    let root = TestRoot::new();
+    let text = RwSignal::new(String::new());
+    // The text scrolls, and the scroll view in the area is hidden from a screen reader.
+    let area = TextArea::new_rw(text)
+        .placeholder("Message")
+        .style(|s| s.width(200.0).max_height(60.0));
+    let mut harness = HeadlessHarness::new_with_size(root, area, 400.0, 400.0);
+
+    let tree = harness.accessibility_tree();
+    let node = tree.get_by_role(Role::MultilineTextInput);
+    assert_eq!(node.value().as_deref(), Some(""));
+    assert_eq!(node.data().placeholder(), Some("Message"));
+
+    let long = "a line\n".repeat(20);
+    act_on_role(
+        &mut harness,
+        Role::MultilineTextInput,
+        Action::SetValue,
+        Some(ActionData::Value(long.as_str().into())),
+    );
+    assert_eq!(text.get_untracked(), long);
+    act_on_role(
+        &mut harness,
+        Role::MultilineTextInput,
+        Action::ReplaceSelectedText,
+        Some(ActionData::Value("the\nend".into())),
+    );
+    assert_eq!(text.get_untracked(), format!("{long}the\nend"));
+
+    let tree = harness.accessibility_tree();
+    let node = tree.get_by_role(Role::MultilineTextInput);
+    assert_eq!(node.value(), Some(text.get_untracked()));
+    assert!(node.children().all(|inside| inside.data().is_hidden()));
 }
 
 #[test]

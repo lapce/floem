@@ -33,7 +33,9 @@ use super::editor::{
 
 /// A code editor, built on top of [Editor]. See [`TextEditor::new`].
 ///
-/// A line of text in a form is a [`TextInput`](super::TextInput).
+/// It is for code: it has line numbers, colors for parts of the text, several carets and Vim's keys.
+/// For a text of several lines without them there is [`TextArea`](super::TextArea), and for a single
+/// line [`TextInput`](super::TextInput).
 ///
 /// Note: this requires that the document underlying it is a [`TextDocument`] for the use of some
 /// logic.

@@ -372,6 +372,18 @@ impl TextLines {
         (top, last.top() as f32 + last_top + height - top)
     }
 
+    /// The height of a row of the style's own font.
+    pub fn row_height(&self) -> f64 {
+        self.shape("").size().height
+    }
+
+    /// The width of a text that is not one of the lines, in one row.
+    pub fn width_of(&self, text: &str) -> f64 {
+        let mut layout = self.shape(text);
+        layout.clear_size();
+        layout.size().width
+    }
+
     /// The line `offset` is in, by its number. The text's end is in the last one.
     pub fn line_of_offset(&self, offset: usize) -> usize {
         self.index::<_, ByBytes>(offset)

@@ -177,7 +177,6 @@ impl TextEdit {
     }
 
     #[cfg(test)]
-    #[expect(dead_code, reason = "the text of many lines comes next")]
     pub fn field(&self) -> &TextField {
         &self.field
     }
@@ -257,9 +256,10 @@ impl TextEdit {
     /// Where the caret is drawn in the view that `origin` is a place in.
     pub fn caret_rect(&self, origin: Point) -> Rect {
         let caret = self.caret();
-        // The spaces that a row is wrapped after reach beyond its width.
+        // The spaces that a row is wrapped after reach beyond its width, on the left if the text
+        // goes from right to left.
         let x = match self.width {
-            Some(width) if !self.one_line => caret.x.min(width.into()),
+            Some(width) if !self.one_line => caret.x.clamp(0.0, width.into()),
             _ => caret.x,
         };
         Rect::new(x, caret.top, x + CARET_WIDTH, caret.bottom) + origin.to_vec2()
@@ -463,7 +463,6 @@ impl TextEdit {
     }
 
     /// Puts in a line break, as [`event`](Self::event) would.
-    #[expect(dead_code, reason = "the text of many lines comes next")]
     pub fn insert_break(&mut self, cx: &mut EventCx<'_>) -> Option<EventPropagation> {
         self.act(cx, |edit, _| {
             edit.commit_preedit();
