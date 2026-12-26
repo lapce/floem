@@ -12,6 +12,10 @@ use floem::text::Alignment;
 use floem::views::PlaceholderTextClass;
 use floem_test::prelude::*;
 use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+use ui_events::pointer::{
+    PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerState, PointerType,
+    PointerUpdate,
+};
 
 const NONE: Modifiers = Modifiers::empty();
 const CARET: Color = Color::from_rgb8(1, 2, 3);
@@ -1060,32 +1064,46 @@ fn a_caret_moved_by_a_key_keeps_away_from_the_edge() {
     }
 }
 
-#[test]
-fn a_finger_lifted_is_no_tap_of_another() {
-    use ui_events::pointer::{
-        PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerState, PointerType,
-    };
-    let info = |id| PointerInfo {
+fn touch(id: u64) -> PointerInfo {
+    PointerInfo {
         pointer_id: PointerId::new(id),
         persistent_device_id: None,
         pointer_type: PointerType::Touch,
+    }
+}
+
+fn pointer_at(x: f64) -> PointerState {
+    let mut state = PointerState {
+        count: 1,
+        ..Default::default()
     };
-    let finger = |id, x: f64, down| {
-        let mut state = PointerState {
-            count: 1,
-            ..Default::default()
-        };
-        (state.position.x, state.position.y) = (x, 20.0);
-        let event = PointerButtonEvent {
-            button: None,
-            pointer: info(id),
-            state,
-        };
-        Event::Pointer(match down {
-            true => PointerEvent::Down(event),
-            false => PointerEvent::Up(event),
-        })
+    (state.position.x, state.position.y) = (x, 20.0);
+    state
+}
+
+fn finger(id: u64, x: f64, down: bool) -> Event {
+    let event = PointerButtonEvent {
+        button: None,
+        pointer: touch(id),
+        state: pointer_at(x),
     };
+    Event::Pointer(match down {
+        true => PointerEvent::Down(event),
+        false => PointerEvent::Up(event),
+    })
+}
+
+fn finger_moves(id: u64, x: f64) -> Event {
+    Event::Pointer(PointerEvent::Move(PointerUpdate {
+        pointer: touch(id),
+        current: pointer_at(x),
+        coalesced: Vec::new(),
+        predicted: Vec::new(),
+    }))
+}
+
+#[test]
+fn a_finger_lifted_is_no_tap_of_another() {
     let (mut harness, id, held) = input("one two", |s| s);
     let at = letters(&mut harness, id);
     click(&mut harness, at[0]);
@@ -1102,8 +1120,41 @@ fn a_finger_lifted_is_no_tap_of_another() {
     // Nor is one that the system takes away the end of another.
     harness.dispatch_event(finger(8, 90.0, true));
     harness.dispatch_event(finger(7, 1.0, true));
-    harness.dispatch_event(Event::Pointer(PointerEvent::Cancel(info(8))));
+    harness.dispatch_event(Event::Pointer(PointerEvent::Cancel(touch(8))));
     harness.dispatch_event(finger(7, 1.0, false));
     type_x(&mut harness);
     assert_eq!(held.get_untracked(), "xxone xtwo");
+}
+
+#[test]
+fn a_tap_may_slip_and_the_move_of_another_pointer_is_not_its_own() {
+    let (mut harness, id, held) = input("one two", |s| s);
+    let at = letters(&mut harness, id);
+    click(&mut harness, at[0]);
+    harness.advance_clock(std::time::Duration::from_secs(1));
+    harness.dispatch_event(finger(5, at[5], true));
+    harness.dispatch_event(finger_moves(5, at[5] + 3.0));
+    harness.dispatch_event(finger_moves(6, 190.0));
+    harness.dispatch_event(finger(5, at[5] + 3.0, false));
+    type_x(&mut harness);
+    assert_eq!(held.get_untracked(), "one txwo");
+}
+
+#[test]
+fn a_drag_is_of_the_pointer_that_pressed() {
+    let (mut harness, id, held) = input("one two", |s| s);
+    let at = letters(&mut harness, id);
+    harness.pointer_down(at[1], 20.0);
+    harness.dispatch_event(finger_moves(6, at[5]));
+    type_x(&mut harness);
+    assert_eq!(held.get_untracked(), "oxne two");
+}
+
+#[test]
+fn a_text_cut_is_told_to_the_app() {
+    let (mut harness, _, held) = input("one two", |s| s);
+    harness.click(199.0, 20.0);
+    shortcut(&mut harness, "a", Code::KeyA);
+    shortcut(&mut harness, "x", Code::KeyX);
+    assert_eq!(held.get_untracked(), "");
 }
