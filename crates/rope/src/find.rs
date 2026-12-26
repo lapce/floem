@@ -29,7 +29,7 @@ use std::borrow::Cow;
 use std::iter::FromIterator;
 use std::str;
 
-/// The result of a [`find`][find] operation.
+/// The result of a [`find`] operation.
 ///
 /// [find]: fn.find.html
 pub enum FindResult {
@@ -79,7 +79,7 @@ pub fn find(
     }
 }
 
-/// A variant of [`find`][find] that makes a bounded amount of progress, then either
+/// A variant of [`find`] that makes a bounded amount of progress, then either
 /// returns or suspends (returning `TryAgain`).
 ///
 /// The `num_steps` parameter controls the number of "steps" processed per

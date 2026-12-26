@@ -72,7 +72,7 @@ pub trait DefaultMetric: NodeInfo {
     type DefaultMetric: Metric<Self>;
 }
 
-/// A trait for the leaves of trees of type [Node](struct.Node.html).
+/// A trait for the leaves of trees of type [`Node`].
 ///
 /// Two leafs can be concatenated using `push_maybe_split`.
 pub trait Leaf: Sized + Clone + Default {
