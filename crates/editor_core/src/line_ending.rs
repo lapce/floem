@@ -1,6 +1,6 @@
 use std::{iter::Peekable, ops::Range};
 
-use lapce_xi_rope::{DeltaBuilder, Rope, RopeDelta};
+use floem_rope::{DeltaBuilder, Rope, RopeDelta};
 use memchr::{memchr, memchr2};
 use std::sync::LazyLock;
 

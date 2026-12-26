@@ -1,6 +1,6 @@
 use std::cmp::{Ordering, max, min};
 
-use lapce_xi_rope::{RopeDelta, Transformer};
+use floem_rope::{RopeDelta, Transformer};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
@@ -581,10 +581,10 @@ impl Selection {
         }
     }
 
-    /// Apply [`lapce_xi_rope::RopeDelta`] to this selection.
+    /// Apply [`floem_rope::RopeDelta`] to this selection.
     /// Typically used to apply an edit to a buffer and update its selections
     /// **Parameters*:*
-    /// - `delta`[`lapce_xi_rope::RopeDelta`]
+    /// - `delta`[`floem_rope::RopeDelta`]
     /// - `after` parameter indicate if the delta should be applied before or after the selection
     /// - `drift` see [`InsertDrift`]
     pub fn apply_delta(&self, delta: &RopeDelta, after: bool, drift: InsertDrift) -> Selection {

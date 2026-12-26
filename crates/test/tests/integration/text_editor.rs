@@ -10,8 +10,8 @@ use floem::text::FontWidth;
 use floem::views::editor::{
     command::Command,
     core::{
-        command::EditCommand, cursor::CursorAffinity, editor::EditType, selection::Selection,
-        xi_rope::Rope,
+        command::EditCommand, cursor::CursorAffinity, editor::EditType, rope::Rope,
+        selection::Selection,
     },
     id::EditorId,
     text::{SimpleStyling, Styling, default_dark_color, default_light_theme},

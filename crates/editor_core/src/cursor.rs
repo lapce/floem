@@ -1,4 +1,4 @@
-use lapce_xi_rope::{DeltaElement, RopeDelta, Transformer};
+use floem_rope::{DeltaElement, RopeDelta, Transformer};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 

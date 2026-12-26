@@ -9,7 +9,7 @@ use std::{
     },
 };
 
-use lapce_xi_rope::{
+use floem_rope::{
     Delta, DeltaBuilder, DeltaElement, Interval, Rope, RopeDelta,
     multiset::Subset,
     tree::{Node, NodeInfo},
@@ -738,7 +738,7 @@ pub struct DeltaValueRegion<'a, N: NodeInfo + 'a> {
     pub node: &'a Node<N>,
 }
 
-/// Modified version of `xi_rope::delta::InsertsIter` which includes the node
+/// Modified version of `floem_rope::delta::InsertsIter` which includes the node
 pub struct InsertsValueIter<'a, N: NodeInfo + 'a> {
     pos: usize,
     last_end: usize,

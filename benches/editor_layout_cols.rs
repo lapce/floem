@@ -16,7 +16,7 @@ use floem::views::editor::{
     visual_line::{ResolvedWrap, TextLayoutProvider},
 };
 use floem_editor_core::buffer::rope_text::RopeTextVal;
-use lapce_xi_rope::Rope;
+use floem_rope::Rope;
 
 // ============================================================================
 // Font setup
