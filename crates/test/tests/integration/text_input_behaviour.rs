@@ -3,12 +3,13 @@
 use std::{cell::RefCell, rc::Rc};
 
 use floem::event::{Event, ImeEvent, listener};
-use floem::kurbo::Shape;
+use floem::kurbo::{Rect, Shape};
 use floem::paint::PaintEntry;
 use floem::peniko::{Brush, Color};
 use floem::prelude::*;
-use floem::style::Style;
-use floem::text::Alignment;
+use floem::style::{SelectionColor, Style};
+use floem::text::{Alignment, LineHeightValue};
+use floem::views::PlaceholderTextClass;
 use floem_test::prelude::*;
 use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
 
@@ -856,4 +857,255 @@ fn an_empty_preedit_where_there_is_none_goes_on_to_the_parent() {
         }));
         assert_eq!(heard.get_untracked(), expected, "{text:?}");
     }
+}
+
+#[test]
+fn the_caret_stays_in_an_input_that_the_app_changes() {
+    #[track_caller]
+    fn is_inside(harness: &mut HeadlessHarness, id: ViewId, width: f64, what: &str) {
+        // Behind the last letter it begins at the edge.
+        let at = caret(harness, id);
+        assert!((0.0..=width + 1.0).contains(&at), "{what}: {at} of {width}");
+    }
+    type Answer = fn(String) -> String;
+    let answers: [(&str, Answer); 3] = [
+        ("capitals", |text| text.to_uppercase()),
+        ("groups of three", |text| {
+            let letters: Vec<char> = text.chars().filter(|c| *c != '-').collect();
+            let groups: Vec<String> = letters.chunks(3).map(|c| c.iter().collect()).collect();
+            groups.join("-")
+        }),
+        ("wide letters", |text| text.replace('i', "W")),
+    ];
+    for (what, answer) in answers {
+        let held = RwSignal::new(String::new());
+        let make =
+            || TextInput::new(move || held.get()).on_change(move |text| held.set(answer(text)));
+        let mut input = Shown::new(make);
+        for _ in 0..30 {
+            input.type_text("i");
+            is_inside(&mut input.harness, input.id, 200.0, what);
+        }
+    }
+
+    let look = RwSignal::new((200.0, 20.0));
+    let text = "some letters";
+    let (mut harness, id, held) = input(text, move |s| {
+        let (width, size) = look.get();
+        s.width(width).font_size(size)
+    });
+    harness.click(199.0, 20.0);
+    held.set(format!("{} {text}", "W".repeat(35)));
+    harness.rebuild();
+    is_inside(&mut harness, id, 200.0, "a text set");
+    look.set((200.0, 32.0));
+    harness.rebuild();
+    is_inside(&mut harness, id, 200.0, "a larger font");
+    look.set((90.0, 32.0));
+    harness.rebuild();
+    is_inside(&mut harness, id, 90.0, "a narrower input");
+
+    // Without the focus there is no caret to show.
+    let (mut harness, id, held) = input("a", |s| s);
+    harness.click(199.0, 20.0);
+    id.clear_focus();
+    harness.rebuild();
+    held.set(format!("{}a", "W".repeat(35)));
+    harness.rebuild();
+    assert_eq!(glyphs(&mut harness, id)[0], 0.0);
+}
+
+/// The boxes that `id` fills with a color.
+fn filled(harness: &mut HeadlessHarness, id: ViewId, color: Color) -> Vec<Rect> {
+    let record = harness.paint_record();
+    record
+        .draws_of(id)
+        .filter_map(|entry| match entry {
+            PaintEntry::Fill { path, brush, .. } if *brush == Brush::Solid(color) => {
+                Some(path.bounding_box())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+const INK: Color = Color::from_rgb8(4, 5, 6);
+
+fn preedit(text: &str, cursor: Option<(usize, usize)>) -> Event {
+    Event::Ime(ImeEvent::Preedit {
+        text: text.into(),
+        cursor,
+    })
+}
+
+#[test]
+fn the_line_under_a_preedit_is_below_the_feet_of_its_letters() {
+    for size in [10.0, 14.0, 20.0, 32.0] {
+        let (mut harness, id, _) = input("", move |s| {
+            s.font_size(size)
+                .color(INK)
+                .line_height(LineHeightValue::Normal(1.5))
+        });
+        harness.click(10.0, 20.0);
+        harness.dispatch_event(preedit("ni", None));
+        let record = harness.paint_record();
+        let feet = record.draws_of(id).find_map(|entry| match entry {
+            PaintEntry::Glyphs { glyphs, .. } => glyphs.first().map(|glyph| glyph.baseline.y),
+            _ => None,
+        });
+        let feet = feet.expect("letters");
+        let line = filled(&mut harness, id, INK)[0];
+        assert!(line.y0 > feet, "{size}: {feet} and {line:?}");
+    }
+}
+
+#[test]
+fn the_line_under_a_preedit_is_inside_of_an_input_as_tall_as_its_text() {
+    for size in [10.0, 12.0, 13.0, 14.0, 16.0, 20.0, 21.5, 32.0] {
+        let root = TestRoot::new();
+        let input = TextInput::new("")
+            .style(plain)
+            .style(move |s| s.font_size(size).color(INK).height(floem::unit::Auto));
+        let id = input.view_id();
+        let view = Stack::vertical()
+            .children((input,))
+            .style(|s| s.size(200.0, 100.0));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
+        harness.rebuild();
+        harness.click(10.0, 2.0);
+        harness.dispatch_event(preedit("ni", None));
+        let line = filled(&mut harness, id, INK)[0];
+        let height = harness.size(id).unwrap().height;
+        assert!(
+            line.y0 > 0.0 && line.y1 <= height,
+            "{size}: {line:?} in {height}"
+        );
+    }
+}
+
+#[test]
+fn what_is_marked_is_at_its_letters_in_an_input_with_a_padding() {
+    const MARKED: Color = Color::from_rgb8(7, 8, 9);
+    let (mut harness, id, _) = input("one", |s| {
+        s.padding_left(30.0)
+            .color(INK)
+            .set(SelectionColor, Brush::Solid(MARKED))
+    });
+    harness.click(199.0, 20.0);
+    harness.dispatch_event(preedit("two", Some((0, 3))));
+    let begins = glyphs(&mut harness, id)[3];
+    assert!(begins > 50.0, "{begins}");
+    for color in [MARKED, INK] {
+        let marked = filled(&mut harness, id, color)[0];
+        assert!((marked.x0 - begins).abs() < 1.5, "{marked:?} at {begins}");
+    }
+    harness.dispatch_event(preedit("", None));
+    shortcut(&mut harness, "a", Code::KeyA);
+    let marked = filled(&mut harness, id, MARKED)[0];
+    assert!((marked.x0 - 30.0).abs() < 1.5, "{marked:?}");
+}
+
+#[test]
+fn a_font_size_or_a_color_alone_shows() {
+    let look = RwSignal::new((14.0, INK, INK));
+    let root = TestRoot::new();
+    let held = RwSignal::new("one two".to_string());
+    let input = TextInput::new_rw(held)
+        .placeholder("a name")
+        .style(plain)
+        .style(move |s| {
+            let (size, color, hint) = look.get();
+            s.font_size(size)
+                .color(color)
+                .class(PlaceholderTextClass, move |s| s.color(hint))
+        });
+    let id = input.view_id();
+    let mut harness = HeadlessHarness::new_with_size(root, input, 200.0, 40.0);
+    harness.rebuild();
+    let end = |harness: &mut HeadlessHarness| *glyphs(harness, id).last().unwrap();
+    let small = end(&mut harness);
+    look.set((20.0, INK, INK));
+    harness.rebuild();
+    assert!(end(&mut harness) > small * 1.2);
+
+    let letters = |harness: &mut HeadlessHarness| {
+        let record = harness.paint_record();
+        record.draws_of(id).find_map(|entry| match entry {
+            PaintEntry::Glyphs { brush, .. } => Some(brush.clone()),
+            _ => None,
+        })
+    };
+    const NEW: Color = Color::from_rgb8(10, 11, 12);
+    for (text, new) in [("one two", (20.0, NEW, INK)), ("", (20.0, INK, NEW))] {
+        held.set(text.into());
+        look.set((20.0, INK, INK));
+        harness.rebuild();
+        harness.paint();
+        harness.clear_paint_request();
+        look.set(new);
+        harness.process_update_no_paint();
+        assert!(harness.paint_requested(), "{text:?}");
+        assert_eq!(letters(&mut harness), Some(Brush::Solid(NEW)), "{text:?}");
+    }
+}
+
+#[test]
+fn a_caret_moved_by_a_key_keeps_away_from_the_edge() {
+    let text = "a text that is a good deal wider than its input";
+    let (mut harness, id, _) = input(text, |s| s);
+    harness.click(199.0, 20.0);
+    press(&mut harness, NamedKey::End, Code::End);
+    for _ in 0..text.len() - 4 {
+        press(&mut harness, NamedKey::ArrowLeft, Code::ArrowLeft);
+        let at = caret(&mut harness, id);
+        assert!(at >= 10.0, "{at}");
+    }
+}
+
+#[test]
+fn a_finger_lifted_is_no_tap_of_another() {
+    use ui_events::pointer::{
+        PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerState, PointerType,
+    };
+    let info = |id| PointerInfo {
+        pointer_id: PointerId::new(id),
+        persistent_device_id: None,
+        pointer_type: PointerType::Touch,
+    };
+    let finger = |id, x: f64, down| {
+        let mut state = PointerState {
+            count: 1,
+            ..Default::default()
+        };
+        (state.position.x, state.position.y) = (x, 20.0);
+        let event = PointerButtonEvent {
+            button: None,
+            pointer: info(id),
+            state,
+        };
+        Event::Pointer(match down {
+            true => PointerEvent::Down(event),
+            false => PointerEvent::Up(event),
+        })
+    };
+    let (mut harness, id, held) = input("one two", |s| s);
+    let at = letters(&mut harness, id);
+    click(&mut harness, at[0]);
+    harness.advance_clock(std::time::Duration::from_secs(1));
+    harness.dispatch_event(finger(5, at[2], true));
+    harness.dispatch_event(finger(6, at[5], true));
+    harness.dispatch_event(finger(5, at[2], false));
+    type_x(&mut harness);
+    assert_eq!(held.get_untracked(), "xone two");
+    harness.dispatch_event(finger(6, at[5], false));
+    type_x(&mut harness);
+    assert_eq!(held.get_untracked(), "xone xtwo");
+
+    // Nor is one that the system takes away the end of another.
+    harness.dispatch_event(finger(8, 90.0, true));
+    harness.dispatch_event(finger(7, 1.0, true));
+    harness.dispatch_event(Event::Pointer(PointerEvent::Cancel(info(8))));
+    harness.dispatch_event(finger(7, 1.0, false));
+    type_x(&mut harness);
+    assert_eq!(held.get_untracked(), "xxone xtwo");
 }

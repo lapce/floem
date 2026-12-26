@@ -1477,4 +1477,42 @@ pub(super) mod tests {
             assert!(worst <= most, "{worst} nodes of {count} lines");
         }
     }
+
+    #[test]
+    fn the_letter_under_a_point_is_a_whole_one_in_its_row() {
+        // A flag, a family, accents, Hebrew with points, and two that the layout takes apart.
+        let text = "one \u{1f1ec}\u{1f1e7} two \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} \
+                    e\u{301}\u{323} \u{5e9}\u{5c1}\u{5b8}\u{5dc} x\u{903} a\u{e33} three four";
+        for center_edge in [TextBoxEdge::LineBox, TextBoxEdge::XHeight] {
+            let mut style = sized(14.0, 3.0);
+            style.center_edge = center_edge;
+            let lines = TextLines::new(&Rope::from(text), style, Some(60.0));
+            assert!(lines.row_count() > 3);
+            for (start, letter) in text.grapheme_indices(true) {
+                let of_letter = start..start + letter.len();
+                let mut boxes = Vec::new();
+                lines.selection_boxes(of_letter, 0.0..f64::INFINITY, |rect| boxes.push(rect));
+                // A space at a row's end has no box in the row.
+                for rect in boxes.iter().filter(|rect| rect.width() > 1.0) {
+                    for share in [0.2, 0.5, 0.8] {
+                        let x = rect.x0 + rect.width() * share;
+                        let found = lines.letter_at(Point::new(x, rect.center().y));
+                        assert_eq!(found, start, "{letter:?} at {share}, {center_edge:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_letter_behind_a_row_is_its_last_and_not_its_break() {
+        for text in ["one\ntwo", "one\u{2028}two"] {
+            let lines = TextLines::new(&Rope::from(text), style(None), None);
+            for (row, letter) in [(0, 2), (1, text.len() - 1)] {
+                let row = lines.row(row);
+                let behind = Point::new(500.0, (row.top + row.bottom) / 2.0);
+                assert_eq!(lines.letter_at(behind), letter, "{text:?}");
+            }
+        }
+    }
 }

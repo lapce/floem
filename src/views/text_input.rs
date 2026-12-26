@@ -241,6 +241,23 @@ impl TextInput {
         );
         self.lay_out_again();
     }
+
+    fn show_caret(&self) {
+        self.scroll_to_caret();
+        let origin = self.origin();
+        self.edit.borrow_mut().place_input_window(origin);
+    }
+}
+
+/// The caret of an input with the focus may have left its view. Comes once all is laid out.
+struct CaretMoved;
+
+impl CaretMoved {
+    fn tell(edit: &TextEdit, id: ViewId) {
+        if edit.is_focused() {
+            id.update_state_deferred(Self);
+        }
+    }
 }
 
 /// Aligns the text within `width` if it fits, and has it in one row if not. Returns whether it
@@ -257,6 +274,7 @@ fn fit(edit: &mut TextEdit, width: f32) -> bool {
 fn add_text_node(id: ViewId, edit: Rc<RefCell<TextEdit>>) -> taffy::NodeId {
     let measured = edit.clone();
     let overflows = Cell::new(None);
+    let width = Cell::new(0.0);
     let context = LayoutNodeCx::Custom {
         measure: Box::new(move |known, available, node, _style, cx| {
             cx.needs_finalization(node);
@@ -274,7 +292,11 @@ fn add_text_node(id: ViewId, edit: Rc<RefCell<TextEdit>>) -> taffy::NodeId {
             }
         }),
         finalize: Some(Box::new(move |_node, layout| {
-            let overflow = !fit(&mut edit.borrow_mut(), layout.content_box_width());
+            let content = layout.content_box_width();
+            if width.replace(content) != content {
+                CaretMoved::tell(&edit.borrow(), id);
+            }
+            let overflow = !fit(&mut edit.borrow_mut(), content);
             if overflows.replace(Some(overflow)) != Some(overflow) {
                 id.route_event(
                     Event::new_custom(TextOverflowChanged {
@@ -326,11 +348,16 @@ impl View for TextInput {
     }
 
     fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn Any>) {
+        if state.is::<CaretMoved>() {
+            self.show_caret();
+            self.id.request_paint();
+            return;
+        }
         let updated = self.edit.borrow_mut().update(state);
         match updated {
             Ok(true) => {
                 self.refresh();
-                self.scroll_to(self.scrolled.get());
+                CaretMoved::tell(&self.edit.borrow(), self.id);
             }
             Ok(false) => {}
             Err(_) => eprintln!("downcast failed"),
@@ -369,9 +396,7 @@ impl View for TextInput {
             return EventPropagation::Continue;
         };
         self.refresh();
-        self.scroll_to_caret();
-        let origin = self.origin();
-        self.edit.borrow_mut().place_input_window(origin);
+        self.show_caret();
         propagation
     }
 
@@ -379,6 +404,7 @@ impl View for TextInput {
         let reshaped = self.edit.borrow_mut().read_style(cx);
         if reshaped {
             self.refresh();
+            CaretMoved::tell(&self.edit.borrow(), self.id);
         }
     }
 
@@ -887,7 +913,13 @@ mod tests {
 
         let root = crate::ViewId::new_root();
         crate::window::current::set_current_root(root);
-        let input = TextInput::new("").style(|s| s.size(200.0, 40.0).padding_left(7.0).border(0.0));
+        let (text, size) = (RwSignal::new(String::new()), RwSignal::new(20.0));
+        let input = TextInput::new_rw(text).style(move |s| {
+            s.size(200.0, 40.0)
+                .padding_left(7.0)
+                .border(0.0)
+                .font_size(size.get())
+        });
         let id = input.view_id();
         let mut handle = WindowHandle::new_headless(root, input, Size::new(200.0, 40.0), 1.0);
         let window = std::sync::Arc::new(MockWindow::with_ime_cursor_area_refused());
@@ -931,10 +963,37 @@ mod tests {
         };
         assert!(last.0 > 7.0 && last.1 == 0.0, "{last:?}");
 
+        // As wide behind another letter.
+        for (text, place) in [("ni", (last.0 + width, width)), ("", last)] {
+            handle.event(ime(ImeEvent::Preedit {
+                text: text.into(),
+                cursor: None,
+            }));
+            handle.process_update();
+            let [found] = places()[..] else {
+                panic!("one place for {text:?}")
+            };
+            assert!((found.0 - place.0).abs() < 1.0 && (found.1 - place.1).abs() < 1.0);
+        }
+
         id.clear_focus();
         handle.process_update();
         id.request_focus();
         handle.process_update();
         assert_eq!(places(), [last], "asked again with the focus");
+
+        // The app sets a text, and then a look, that moves the caret.
+        text.set("wx".into());
+        handle.process_update();
+        let [longer] = places()[..] else {
+            panic!("one place for the text set")
+        };
+        assert!(longer.0 > last.0, "{longer:?}");
+        size.set(40.0);
+        handle.process_update();
+        let [larger] = places()[..] else {
+            panic!("one place for the larger font")
+        };
+        assert!(larger.0 > longer.0, "{larger:?}");
     }
 }

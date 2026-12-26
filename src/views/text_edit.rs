@@ -69,6 +69,9 @@ const CARET_WIDTH: f64 = 1.5;
 const DRAG_DISTANCE: f64 = 4.0;
 /// How far a finger that taps may slip.
 const TAP_DISTANCE: f64 = 8.0;
+/// How far below the baseline the line under a preedit is, by the size of the font. The feet of
+/// Chinese letters are below the baseline too.
+const PREEDIT_LINE: f64 = 0.12;
 const TAB_WIDTH: usize = 8;
 
 /// Where the text is in the view that has the focus.
@@ -205,6 +208,10 @@ impl TextEdit {
     /// caret in view takes the letter from under it.
     pub fn is_dragging(&self) -> bool {
         self.drag.is_some()
+    }
+
+    pub fn is_focused(&self) -> bool {
+        self.focused
     }
 
     // -- What is shown --
@@ -408,7 +415,10 @@ impl TextEdit {
                 .field
                 .lines()
                 .caret(preedit.start, Affinity::Downstream);
-            let below = caret.baseline - caret.top;
+            let feet = caret.baseline + (self.font.size() * PREEDIT_LINE).ceil();
+            // A view may be no taller than its text, and a row's height is rounded up.
+            let bottom = caret.bottom.min(self.field.lines().size().height);
+            let below = feet.min(bottom - 1.0) - caret.top;
             self.field.lines().selection_boxes(preedit, shown, |rect| {
                 let y = rect.y0 + below;
                 let line = Rect::new(rect.x0, y, rect.x1, y + 1.0) + at;
@@ -562,7 +572,9 @@ impl TextEdit {
             Event::Pointer(PointerEvent::Up(PointerButtonEvent { state, pointer, .. }))
                 if pointer.pointer_type == PointerType::Touch =>
             {
-                if let Some(finger) = &mut self.finger {
+                if let Some(finger) = &mut self.finger
+                    && finger.pointer == pointer.pointer_id
+                {
                     finger.lifted = Some(state.count);
                 }
                 None
@@ -576,12 +588,13 @@ impl TextEdit {
                 None
             }
             Event::Pointer(PointerEvent::Cancel(pointer)) => {
-                self.finger = None;
+                self.finger
+                    .take_if(|finger| finger.pointer == pointer.pointer_id);
                 self.release(pointer);
                 None
             }
             Event::Interaction(InteractionEvent::Click) => {
-                let finger = self.finger.take()?;
+                let finger = self.finger.take_if(|finger| finger.lifted.is_some())?;
                 self.press(in_text(finger.from), finger.lifted?, false);
                 Some(EventPropagation::Continue)
             }
