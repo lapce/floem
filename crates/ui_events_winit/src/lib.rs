@@ -40,14 +40,15 @@ use ui_events::{
     ScrollDelta,
     keyboard::KeyboardEvent,
     pointer::{
-        PointerButton, PointerButtonEvent, PointerEvent, PointerGesture, PointerGestureEvent,
-        PointerId, PointerInfo, PointerScrollEvent, PointerState, PointerType, PointerUpdate,
+        PointerButton, PointerButtonEvent, PointerButtons, PointerEvent, PointerGesture,
+        PointerGestureEvent, PointerId, PointerInfo, PointerOrientation, PointerScrollEvent,
+        PointerState, PointerType, PointerUpdate,
     },
 };
 use winit::{
     event::{
         ButtonSource, ElementState, FingerId, Force, MouseScrollDelta, PointerKind, PointerSource,
-        WindowEvent,
+        TabletToolData, WindowEvent,
     },
     keyboard::ModifiersState,
 };
@@ -59,6 +60,16 @@ fn finger(finger_id: FingerId) -> PointerInfo {
         // TODO: Maybe transmute device.
         persistent_device_id: None,
         pointer_type: PointerType::Touch,
+    }
+}
+
+/// The pointer of every pen and other tool of a tablet, as winit tells none from another. No finger
+/// has a number this high.
+fn pen() -> PointerInfo {
+    PointerInfo {
+        pointer_id: PointerId::new(u64::MAX),
+        persistent_device_id: None,
+        pointer_type: PointerType::Pen,
     }
 }
 
@@ -84,6 +95,8 @@ pub struct WindowEventReducer {
     modifiers: ModifiersState,
     /// State of the primary mouse pointer.
     primary_state: PointerState,
+    /// The buttons of a pen that are down, its tip among them.
+    pen_buttons: PointerButtons,
     /// Click and tap counter.
     counter: TapCounter,
     /// First time an event was received..
@@ -138,8 +151,12 @@ impl WindowEventReducer {
                 if let PointerKind::Mouse = kind {
                     self.primary_state.position = PhysicalPosition::new(position.x, position.y);
                 }
+                let pointer = match kind {
+                    PointerKind::TabletTool(_) => pen(),
+                    _ => PRIMARY_MOUSE,
+                };
                 Some(WindowEventTranslation::Pointer(PointerEvent::Enter(
-                    PRIMARY_MOUSE,
+                    pointer,
                 )))
             }
             WindowEvent::PointerLeft { kind, .. } => {
@@ -148,6 +165,14 @@ impl WindowEventReducer {
                     // with no release before it.
                     PointerKind::Touch(finger_id) if self.counter.is_held(&finger(*finger_id)) => {
                         PointerEvent::Cancel(finger(*finger_id))
+                    }
+                    PointerKind::TabletTool(_) => {
+                        self.pen_buttons.clear();
+                        if self.counter.is_held(&pen()) {
+                            PointerEvent::Cancel(pen())
+                        } else {
+                            PointerEvent::Leave(pen())
+                        }
                     }
                     _ => PointerEvent::Leave(PRIMARY_MOUSE),
                 };
@@ -203,6 +228,57 @@ impl WindowEventReducer {
                 )))
             }
 
+            WindowEvent::PointerMoved {
+                position,
+                source: PointerSource::TabletTool { data, .. },
+                ..
+            } => Some(WindowEventTranslation::Pointer(self.counter.attach_count(
+                scale_factor,
+                PointerEvent::Move(PointerUpdate {
+                    pointer: pen(),
+                    current: self.pen_state(*position, data),
+                    coalesced: vec![],
+                    predicted: vec![],
+                }),
+            ))),
+
+            WindowEvent::PointerButton {
+                state,
+                button: button @ ButtonSource::TabletTool { data, .. },
+                position,
+                ..
+            } => {
+                let button = pointer::try_from_winit_button(button.clone().mouse_button()?)?;
+                let is_press = *state == ElementState::Pressed;
+                let button = if is_press {
+                    self.pen_buttons.insert(button);
+                    button
+                } else {
+                    // On Windows winit takes the button of a release from what changed in the
+                    // pen's flags since the press. With the barrel's button held over the whole
+                    // of it, or pressed in between, that is not the one it told as pressed.
+                    let button = [button, PointerButton::Primary, PointerButton::Secondary]
+                        .into_iter()
+                        .find(|button| self.pen_buttons.contains(*button))
+                        .unwrap_or(button);
+                    self.pen_buttons.remove(button);
+                    button
+                };
+                let event = PointerButtonEvent {
+                    pointer: pen(),
+                    button: Some(button),
+                    state: self.pen_state(*position, data),
+                };
+                Some(WindowEventTranslation::Pointer(self.counter.attach_count(
+                    scale_factor,
+                    if is_press {
+                        PointerEvent::Down(event)
+                    } else {
+                        PointerEvent::Up(event)
+                    },
+                )))
+            }
+
             WindowEvent::PointerButton {
                 state,
                 button: ButtonSource::Touch { finger_id, force },
@@ -222,6 +298,7 @@ impl WindowEventReducer {
                             _ => 0.5,
                         }
                     },
+                    scale_factor,
                     ..Default::default()
                 };
 
@@ -313,6 +390,28 @@ impl WindowEventReducer {
             }
 
             _ => None,
+        }
+    }
+
+    fn pen_state(&self, position: PhysicalPosition<f64>, data: &TabletToolData) -> PointerState {
+        let angle = data.clone().angle();
+        PointerState {
+            time: self.primary_state.time,
+            position,
+            buttons: self.pen_buttons,
+            modifiers: self.primary_state.modifiers,
+            orientation: angle.map_or_else(Default::default, |angle| PointerOrientation {
+                altitude: angle.altitude as f32,
+                azimuth: angle.azimuth as f32,
+            }),
+            pressure: match data.force {
+                Some(force) => force.normalized(angle) as f32,
+                None if self.pen_buttons.is_empty() => 0.0,
+                None => 0.5,
+            },
+            tangential_pressure: data.tangential_force.unwrap_or_default(),
+            scale_factor: self.primary_state.scale_factor,
+            ..Default::default()
         }
     }
 }
@@ -473,19 +572,23 @@ impl TapCounter {
 
 #[cfg(test)]
 mod tests {
+    use alloc::{vec, vec::Vec};
     use core::time::Duration;
 
     use ui_events::pointer::{
-        PointerButton, PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerState,
-        PointerType,
+        PointerButton, PointerButtonEvent, PointerButtons, PointerEvent, PointerId, PointerInfo,
+        PointerState, PointerType,
     };
     use winit::event::{
         ButtonSource,
         ElementState::{self, Pressed, Released},
-        FingerId,
+        FingerId, Force,
         MouseButton::{self, Left, Middle, Right},
-        PointerKind, PointerSource, WindowEvent,
+        MouseScrollDelta, PointerKind, PointerSource, ScrollSource, TabletToolAngle,
+        TabletToolButton::{self, Barrel, Contact, Other},
+        TabletToolData, TabletToolKind, TouchPhase, WindowEvent,
     };
+    use winit::keyboard::ModifiersState;
 
     use super::{Instant, TapCounter, WindowEventReducer, WindowEventTranslation};
 
@@ -1035,7 +1138,268 @@ mod tests {
         assert_eq!(hand.finger(20, Pressed, 1, 10.0), 1, "a tap after clicks");
     }
 
-    /// The reducer gives no pen events, so this asks the counter itself.
+    fn pen_event(
+        hand: &mut Hand,
+        at: u64,
+        x: f64,
+        button: Option<(ElementState, TabletToolButton)>,
+        data: TabletToolData,
+    ) -> Option<PointerEvent> {
+        let position = (x, 10.0).into();
+        let kind = TabletToolKind::Pen;
+        let event = match button {
+            Some((state, button)) => WindowEvent::PointerButton {
+                device_id: None,
+                state,
+                position,
+                primary: true,
+                button: ButtonSource::TabletTool { kind, button, data },
+                is_macos_activation_click: false,
+            },
+            None => WindowEvent::PointerMoved {
+                device_id: None,
+                position,
+                primary: true,
+                source: PointerSource::TabletTool { kind, data },
+            },
+        };
+        let at = hand.start + Duration::from_millis(at);
+        match hand.reducer.reduce_at(1.0, &event, at) {
+            Some(WindowEventTranslation::Pointer(event)) => Some(event),
+            other => {
+                assert!(other.is_none(), "{other:?}");
+                None
+            }
+        }
+    }
+
+    /// What a press or a release with `button` is told as: whether it is a press, the button, the
+    /// buttons held, the place and the count.
+    fn pen(
+        hand: &mut Hand,
+        at: u64,
+        x: f64,
+        state: ElementState,
+        button: TabletToolButton,
+    ) -> Option<(bool, PointerButton, Vec<PointerButton>, f64, u8)> {
+        let event = pen_event(
+            hand,
+            at,
+            x,
+            Some((state, button)),
+            TabletToolData::default(),
+        )?;
+        let (is_press, event) = match event {
+            PointerEvent::Down(event) => (true, event),
+            PointerEvent::Up(event) => (false, event),
+            other => panic!("not a press or a release: {other:?}"),
+        };
+        assert_eq!(event.pointer.pointer_type, PointerType::Pen);
+        let held = [PointerButton::Primary, PointerButton::Secondary]
+            .into_iter()
+            .filter(|button| event.state.buttons.contains(*button))
+            .collect();
+        let state = event.state;
+        Some((is_press, event.button?, held, state.position.x, state.count))
+    }
+
+    #[test]
+    fn the_tip_of_a_pen_is_the_first_button_and_its_barrel_the_second() {
+        use PointerButton::{Primary, Secondary};
+        let mut hand = Hand::new();
+        for (button, is) in [(Contact, Primary), (Barrel, Secondary)] {
+            let down = pen(&mut hand, 0, 10.0, Pressed, button);
+            assert_eq!(down, Some((true, is, vec![is], 10.0, 1)));
+            let up = pen(&mut hand, 10, 11.0, Released, button);
+            assert_eq!(up, Some((false, is, vec![], 11.0, 1)));
+        }
+        assert_eq!(pen(&mut hand, 20, 10.0, Pressed, Other(9)), None);
+        assert_eq!(pen(&mut hand, 20, 10.0, Released, Other(9)), None);
+    }
+
+    #[test]
+    fn each_button_of_a_pen_has_its_own_release_while_both_are_down() {
+        use PointerButton::{Primary, Secondary};
+        for (first, second) in [
+            ((Contact, Primary), (Barrel, Secondary)),
+            ((Barrel, Secondary), (Contact, Primary)),
+        ] {
+            let mut hand = Hand::new();
+            pen(&mut hand, 0, 10.0, Pressed, first.0);
+            pen(&mut hand, 10, 10.0, Pressed, second.0);
+            let up = pen(&mut hand, 20, 10.0, Released, second.0).expect("a release");
+            assert_eq!((up.1, up.2), (second.1, vec![first.1]));
+            let up = pen(&mut hand, 30, 10.0, Released, first.0).expect("a release");
+            assert_eq!((up.1, up.2), (first.1, vec![]));
+        }
+    }
+
+    /// Windows sends a pen's enter before each press and its leave after each release.
+    #[test]
+    fn two_taps_of_a_pen_count_up_in_time_alone() {
+        let kind = PointerKind::TabletTool(TabletToolKind::Pen);
+        for (again, count) in [(300, 2), (700, 1)] {
+            let mut hand = Hand::new();
+            let mut tap = |at: u64| {
+                hand.does(
+                    at,
+                    &WindowEvent::PointerEntered {
+                        device_id: None,
+                        primary: true,
+                        position: (10.0, 10.0).into(),
+                        kind,
+                    },
+                );
+                let down = pen(&mut hand, at, 10.0, Pressed, Contact).expect("a press");
+                let up = pen(&mut hand, at + 50, 10.0, Released, Contact).expect("a release");
+                hand.does(
+                    at + 50,
+                    &WindowEvent::PointerLeft {
+                        device_id: None,
+                        primary: true,
+                        position: None,
+                        kind,
+                    },
+                );
+                (down.4, up.4)
+            };
+            assert_eq!(tap(0), (1, 1));
+            assert_eq!(tap(again), (count, count), "after {again} ms");
+        }
+    }
+
+    #[test]
+    fn a_pen_has_the_keyboards_modifiers() {
+        let mut hand = Hand::new();
+        let shift = winit::event::Modifiers::new(ModifiersState::SHIFT, Default::default());
+        let changed = WindowEvent::ModifiersChanged(shift);
+        assert!(hand.reducer.reduce(1.0, &changed).is_none());
+        let moved = pen_event(&mut hand, 0, 10.0, None, TabletToolData::default());
+        let Some(PointerEvent::Move(update)) = moved else {
+            panic!("no move")
+        };
+        assert!(update.current.modifiers.shift());
+    }
+
+    #[test]
+    fn a_pen_that_is_lifted_releases_what_it_pressed() {
+        // The barrel's button held from before the tip came down until after it went up, and
+        // pressed in between.
+        for (pressed, released) in [(Barrel, Contact), (Contact, Barrel)] {
+            let mut hand = Hand::new();
+            let down = pen(&mut hand, 0, 10.0, Pressed, pressed).expect("a press");
+            let up = pen(&mut hand, 10, 10.0, Released, released).expect("a release");
+            assert_eq!((up.1, up.2, up.4), (down.1, vec![], 1), "{pressed:?}");
+        }
+    }
+
+    #[test]
+    fn a_pen_moves_as_itself_and_leaves_the_mouse_where_it_is() {
+        let mut hand = Hand::new();
+        hand.does(0, &move_to(500.0));
+        hand.mouse(0, Pressed, Left);
+        let data = TabletToolData {
+            force: Some(Force::Normalized(0.25)),
+            tangential_force: Some(0.5),
+            angle: Some(TabletToolAngle {
+                altitude: 1.0,
+                azimuth: 2.0,
+            }),
+            ..Default::default()
+        };
+        let Some(PointerEvent::Move(update)) = pen_event(&mut hand, 10, 20.0, None, data) else {
+            panic!("no move");
+        };
+        assert_eq!(update.pointer.pointer_type, PointerType::Pen);
+        let state = update.current;
+        assert_eq!((state.position.x, state.count), (20.0, 0));
+        assert_eq!(
+            state.buttons,
+            PointerButtons::new(),
+            "the mouse's is not its"
+        );
+        assert_eq!((state.pressure, state.tangential_pressure), (0.25, 0.5));
+        let orientation = state.orientation;
+        assert_eq!((orientation.altitude, orientation.azimuth), (1.0, 2.0));
+
+        let wheel = WindowEvent::MouseWheel {
+            device_id: None,
+            delta: MouseScrollDelta::LineDelta(0.0, 1.0),
+            phase: TouchPhase::Moved,
+            source: ScrollSource::Wheel,
+        };
+        match hand.reducer.reduce(1.0, &wheel) {
+            Some(WindowEventTranslation::Pointer(PointerEvent::Scroll(event))) => {
+                assert_eq!(event.state.position.x, 500.0);
+            }
+            other => panic!("no scroll: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_pen_that_tells_no_force_presses_with_half_of_it() {
+        let mut hand = Hand::new();
+        let mut force =
+            |button| match pen_event(&mut hand, 0, 10.0, button, TabletToolData::default()) {
+                Some(PointerEvent::Down(event) | PointerEvent::Up(event)) => event.state.pressure,
+                Some(PointerEvent::Move(update)) => update.current.pressure,
+                other => panic!("{other:?}"),
+            };
+        assert_eq!(force(None), 0.0);
+        assert_eq!(force(Some((Pressed, Contact))), 0.5);
+        assert_eq!(force(None), 0.5);
+        assert_eq!(force(Some((Released, Contact))), 0.0);
+    }
+
+    #[test]
+    fn a_pen_has_an_id_of_its_own_and_is_cancelled_when_it_leaves_while_it_is_down() {
+        let enters = WindowEvent::PointerEntered {
+            device_id: None,
+            primary: true,
+            position: (10.0, 10.0).into(),
+            kind: PointerKind::TabletTool(TabletToolKind::Pen),
+        };
+        let leaves = WindowEvent::PointerLeft {
+            device_id: None,
+            primary: true,
+            position: None,
+            kind: PointerKind::TabletTool(TabletToolKind::Pen),
+        };
+        let mut hand = Hand::new();
+        let mut told = |event| match hand.reducer.reduce(1.0, event) {
+            Some(WindowEventTranslation::Pointer(event)) => event,
+            other => panic!("not of a pointer: {other:?}"),
+        };
+        let PointerEvent::Enter(info) = told(&enters) else {
+            panic!("no enter")
+        };
+        assert_eq!(info.pointer_type, PointerType::Pen);
+        assert_ne!(info.pointer_id, Some(PointerId::PRIMARY));
+        for finger in [0, 1, 1 << 32] {
+            assert_ne!(
+                info.pointer_id,
+                super::finger(FingerId::from_raw(finger)).pointer_id
+            );
+        }
+        assert!(matches!(told(&leaves), PointerEvent::Leave(left) if left == info));
+
+        pen(&mut hand, 0, 10.0, Pressed, Contact);
+        let mut told = |event| hand.reducer.reduce(1.0, event);
+        let cancelled = told(&leaves);
+        assert!(
+            matches!(
+                cancelled,
+                Some(WindowEventTranslation::Pointer(PointerEvent::Cancel(left))) if left == info
+            ),
+            "{cancelled:?}"
+        );
+        let after = pen_event(&mut hand, 10, 10.0, None, TabletToolData::default());
+        let Some(PointerEvent::Move(update)) = after else {
+            panic!("no move")
+        };
+        assert_eq!(update.current.buttons, PointerButtons::new());
+    }
+
     #[test]
     fn a_pen_counts_as_a_mouse_does_with_more_room() {
         let mut counter = TapCounter::default();
