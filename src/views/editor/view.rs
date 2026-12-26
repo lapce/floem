@@ -1125,7 +1125,8 @@ impl EditorView {
         let style = ed.style;
         let lines = ed.screen_lines;
         Effect::new(move |_| {
-            doc.track();
+            // The spaces at a line's end widen it, and change none of the lines on screen.
+            doc.get().cache_rev().track();
             style.track();
             lines.track();
             // This will cause the editor to set the taffy style and request layout.
@@ -1589,7 +1590,7 @@ mod tests {
             Decorators, Empty, Label, Stack, TextEditor,
             editor::{
                 Editor, ScrollBeyondLastLine,
-                text::SimpleStyling,
+                text::{SimpleStyling, WrapMethod},
                 text_document::TextDocument,
                 view::{EditorView, LineInfo},
                 visual_line::{RVLine, VLineInfo},
@@ -1743,6 +1744,61 @@ mod tests {
                 alone > 2,
                 "{indent:?} is a row of its own at {alone} widths"
             );
+        }
+    }
+
+    #[test]
+    fn the_view_follows_spaces_typed_past_its_edge() {
+        let wraps = [WrapMethod::None, WrapMethod::EditorWidth];
+        let below = ["", "\nmore"];
+        for (wrap, below) in wraps.into_iter().flat_map(|wrap| below.map(|b| (wrap, b))) {
+            let root = TestRoot::new();
+            let view = TextEditor::new(format!("some words{below}"))
+                .editor_style(move |s| s.wrap_method(wrap))
+                .style(|s| s.size_full());
+            let ed = view.editor().clone();
+            let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+            let at = "some words".len();
+            let caret = Selection::caret(at, CursorAffinity::Backward);
+            ed.cursor.update(|cursor| cursor.set_insert(caret));
+            harness.settle().unwrap();
+            for n in 1..=80 {
+                ed.receive_char(" ");
+                harness.settle().unwrap();
+                let (offset, affinity) = ed.cursor.with_untracked(|c| (c.offset(), c.affinity()));
+                assert_eq!(offset, at + n);
+                let x = ed.line_point_of_offset(offset, affinity).x;
+                let view = ed.viewport.get_untracked();
+                let shows = (view.x0..=view.x1).contains(&x);
+                assert!(
+                    shows,
+                    "{wrap}, {below:?} below, {n} spaces: the caret at {x}, the view {view:?}"
+                );
+            }
+            assert!(
+                ed.viewport.get_untracked().x0 > 100.0,
+                "{wrap}: it has scrolled"
+            );
+        }
+    }
+
+    #[test]
+    fn a_letter_brings_one_layout() {
+        for wrap in [WrapMethod::None, WrapMethod::EditorWidth] {
+            let root = TestRoot::new();
+            let view = TextEditor::new("some words\n".repeat(50))
+                .editor_style(move |s| s.wrap_method(wrap))
+                .style(|s| s.size_full());
+            let ed = view.editor().clone();
+            let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+            harness.settle().unwrap();
+            // Each read starts a new count.
+            harness.counts();
+            for letter in ["x", " ", "y"] {
+                ed.receive_char(letter);
+                harness.settle().unwrap();
+                assert_eq!(harness.counts().layouts, 1, "{wrap}, {letter:?}");
+            }
         }
     }
 
