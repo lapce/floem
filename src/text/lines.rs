@@ -336,7 +336,6 @@ impl TextLines {
     }
 
     /// The width that the lines are wrapped to.
-    #[cfg(test)]
     pub fn width(&self) -> Option<f32> {
         self.width
     }

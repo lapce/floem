@@ -49,8 +49,17 @@ pub struct TextAreaEnter(String);
 
 custom_event!(TextAreaEnter for TextArea, String, |entered| &entered.0);
 
-/// Says that the caret can be out of view.
+/// Says that the caret can be out of view. Comes once all is laid out.
 struct ShowCaret;
+
+impl ShowCaret {
+    /// For what the user did not do in the area.
+    fn tell(edit: &TextEdit, area: ViewId) {
+        if edit.is_focused() {
+            area.update_state_deferred(Self);
+        }
+    }
+}
 
 /// Says that the caret is in the area's view, and can be out of a scroll view's around it.
 struct ShowCaretAround;
@@ -128,6 +137,7 @@ impl TextArea {
         let shown = ViewId::new();
         let text = ShownText {
             id: shown,
+            area: id,
             edit: edit.clone(),
             rows: rows.clone(),
             bar: bar.clone(),
@@ -300,14 +310,20 @@ impl View for TextArea {
         } else if state.is::<ShowCaretAround>() {
             let caret = self.edit.borrow().caret_rect(self.origin());
             self.id.scroll_to(Some(caret));
-        } else if let Ok(true) = self.edit.borrow_mut().update(state) {
-            self.lay_out();
+        } else {
+            let mut edit = self.edit.borrow_mut();
+            if let Ok(true) = edit.update(state) {
+                self.lay_out();
+                ShowCaret::tell(&edit, self.id);
+            }
         }
     }
 
     fn style_pass(&mut self, cx: &mut StyleCx<'_>) {
-        if self.edit.borrow_mut().read_style(cx) {
+        let mut edit = self.edit.borrow_mut();
+        if edit.read_style(cx) {
             self.lay_out();
+            ShowCaret::tell(&edit, self.id);
         }
     }
 
@@ -346,7 +362,6 @@ impl View for TextArea {
         if done.is_some() {
             self.lay_out();
             if scrolls {
-                // The caret's place is known once the text is laid out.
                 self.id.update_state_deferred(ShowCaret);
             }
         }
@@ -363,6 +378,7 @@ impl View for TextArea {
 /// The text inside of an area's scroll view: it has the size of the text, and paints what shows.
 struct ShownText {
     id: ViewId,
+    area: ViewId,
     edit: Rc<RefCell<TextEdit>>,
     rows: Rc<Cell<usize>>,
     /// The room that the scroll bar takes.
@@ -393,10 +409,12 @@ impl View for ShownText {
         // not to be wrapped to that and back.
         if cx.available_width() != AvailableSpace::MinContent && width > taken {
             let width = Some((width - taken) as f32);
-            #[cfg(test)]
-            tests::WRAPS
-                .with(|wraps| wraps.set(wraps.get() + (edit.lines().width() != width) as usize));
-            edit.set_width(width);
+            if edit.lines().width() != width {
+                #[cfg(test)]
+                tests::WRAPS.with(|wraps| wraps.set(wraps.get() + 1));
+                edit.set_width(width);
+                ShowCaret::tell(&edit, self.area);
+            }
         }
         let least = edit.lines().row_height() * self.rows.get() as f64;
         Some(Size::new(width, edit.lines().size().height.max(least)))
@@ -983,6 +1001,45 @@ mod tests {
         a.key(NamedKey::Tab);
         assert!(a.harness.is_focused(a.id));
         a.assert_caret_in_view("the focus came by a key");
+    }
+
+    #[test]
+    fn the_caret_stays_in_view_when_the_app_changes_the_text_its_look_or_the_width() {
+        let (width, size) = (RwSignal::new(WIDTH), RwSignal::new(14.0));
+        let set_up = |a: &mut Area| {
+            width.set(WIDTH);
+            size.set(14.0);
+            a.text.set("some words ".repeat(20));
+            a.harness.rebuild();
+            a.focus().go_to_end();
+            a.assert_caret_in_view("before");
+        };
+        let mut a = area("", |area| {
+            area.style(move |s| s.max_height(80.0).width(width.get()).font_size(size.get()))
+        });
+        let change = |a: &Area, what| match what {
+            "a longer text" => {
+                let longer = "more ".repeat(100) + &a.shown_text();
+                a.text.set(longer);
+            }
+            "another width" => width.set(120.0),
+            _ => size.set(28.0),
+        };
+        for what in ["a longer text", "another width", "a larger font"] {
+            set_up(&mut a);
+            change(&a, what);
+            a.harness.rebuild();
+            a.assert_caret_in_view(what);
+
+            // Without the focus the view stays.
+            set_up(&mut a);
+            a.id.clear_focus();
+            a.harness.rebuild();
+            a.harness.scroll_up(50.0, 30.0, 5000.0);
+            change(&a, what);
+            a.harness.rebuild();
+            assert_eq!(a.scrolled(), 0.0, "{what}");
+        }
     }
 
     #[test]
