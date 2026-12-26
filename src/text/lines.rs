@@ -336,6 +336,12 @@ impl TextLines {
     }
 
     /// The text's length.
+    /// The width that the lines are wrapped to.
+    #[cfg(test)]
+    pub fn width(&self) -> Option<f32> {
+        self.width
+    }
+
     pub fn len(&self) -> usize {
         self.tree.info().bytes
     }
@@ -716,7 +722,7 @@ fn pieces(delta: &RopeDelta) -> Vec<(Range<usize>, Range<usize>)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use floem_renderer::text::{Attrs, FamilyOwned, LineHeightValue};
     use floem_rope::DeltaBuilder;
 
@@ -728,7 +734,7 @@ mod tests {
 
     const FIRA_SANS: &[u8] = include_bytes!("../../examples/webgpu/fonts/FiraSans-Medium.ttf");
 
-    fn style(align: Option<Alignment>) -> LineStyle {
+    pub(crate) fn style(align: Option<Alignment>) -> LineStyle {
         // Each time it is registered it is one font more.
         static REGISTERED: std::sync::Once = std::sync::Once::new();
         REGISTERED.call_once(|| {
@@ -1045,21 +1051,21 @@ mod tests {
             .is_none_or(|next| text.prev_grapheme_offset(next) == Some(offset))
     }
 
-    struct Random(u64);
+    pub(crate) struct Random(pub u64);
 
     impl Random {
-        fn below(&mut self, end: usize) -> usize {
+        pub fn below(&mut self, end: usize) -> usize {
             self.0 ^= self.0 << 13;
             self.0 ^= self.0 >> 7;
             self.0 ^= self.0 << 17;
             (self.0 >> 11) as usize % end
         }
 
-        fn boundary(&mut self, text: &str) -> usize {
+        pub fn boundary(&mut self, text: &str) -> usize {
             text.floor_char_boundary(self.below(text.len() + 1))
         }
 
-        fn text(&mut self, pieces: usize) -> String {
+        pub fn text(&mut self, pieces: usize) -> String {
             const PIECES: &[&str] = &[
                 "a",
                 "word ",
@@ -1102,7 +1108,7 @@ mod tests {
             }
         }
 
-        fn width(&mut self) -> Option<f32> {
+        pub fn width(&mut self) -> Option<f32> {
             [None, Some(60.0), Some(133.3), Some(320.0)][self.below(4)]
         }
     }
