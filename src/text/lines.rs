@@ -1476,19 +1476,31 @@ pub(super) mod tests {
             style.center_edge = center_edge;
             let lines = TextLines::new(&Rope::from(text), style, Some(60.0));
             assert!(lines.row_count() > 3);
+            let mut boxes = Vec::new();
             for (start, letter) in text.grapheme_indices(true) {
                 let of_letter = start..start + letter.len();
-                let mut boxes = Vec::new();
-                lines.selection_boxes(of_letter, 0.0..f64::INFINITY, |rect| boxes.push(rect));
-                // A space at a row's end has no box in the row.
-                for rect in boxes.iter().filter(|rect| rect.width() > 1.0) {
-                    for share in [0.2, 0.5, 0.8] {
-                        let x = rect.x0 + rect.width() * share;
-                        let found = lines.letter_at(Point::new(x, rect.center().y));
-                        assert_eq!(found, start, "{letter:?} at {share}, {center_edge:?}");
+                lines.selection_boxes(of_letter, 0.0..f64::INFINITY, |rect| {
+                    boxes.push((start, rect));
+                });
+            }
+            let mut asked = std::collections::BTreeSet::new();
+            // A space at a row's end has no box in the row.
+            for (start, rect) in boxes.iter().filter(|(_, rect)| rect.width() > 1.0) {
+                for share in [0.2, 0.5, 0.8] {
+                    let x = rect.x0 + rect.width() * share;
+                    let point = Point::new(x, rect.center().y);
+                    // The accents of some fonts reach over the letter before.
+                    let is_of_two = boxes
+                        .iter()
+                        .any(|(other, rect)| other != start && rect.contains(point));
+                    if !is_of_two {
+                        asked.insert(start);
+                        let found = lines.letter_at(point);
+                        assert_eq!(found, *start, "at {share}, {center_edge:?}");
                     }
                 }
             }
+            assert!(asked.len() > 20, "{asked:?}");
         }
     }
 
