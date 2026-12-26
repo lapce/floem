@@ -1939,6 +1939,7 @@ dependencies = [
  "floem_index",
  "floem_reactive",
  "floem_renderer",
+ "floem_rope",
  "floem_skia_renderer",
  "floem_style",
  "floem_tiny_skia_renderer",
@@ -1951,7 +1952,6 @@ dependencies = [
  "image 0.25.9",
  "imbl",
  "indexmap",
- "lapce-xi-rope",
  "muda",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -1996,9 +1996,9 @@ name = "floem-editor-core"
 version = "0.3.0"
 dependencies = [
  "bitflags 2.11.0",
+ "floem_rope",
  "floem_style",
  "itertools 0.14.0",
- "lapce-xi-rope",
  "memchr",
  "serde",
  "strum",
@@ -2103,6 +2103,19 @@ dependencies = [
  "wasm-bindgen-futures",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "floem_rope"
+version = "0.3.0"
+dependencies = [
+ "bytecount",
+ "memchr",
+ "regex",
+ "serde",
+ "serde_json",
+ "serde_test",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -3591,19 +3604,6 @@ dependencies = [
  "polycool",
  "serde",
  "smallvec",
-]
-
-[[package]]
-name = "lapce-xi-rope"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edc91b8df26aaa2700656a7c1a5b0aeb587aca512a44618974f79673dbe793ba"
-dependencies = [
- "bytecount",
- "memchr",
- "regex",
- "serde",
- "unicode-segmentation",
 ]
 
 [[package]]
@@ -6164,6 +6164,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "serde_test"
+version = "1.0.177"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f901ee573cab6b3060453d2d5f0bae4e6d628c23c0a962ff9b5f1d7c8d4f1ed"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

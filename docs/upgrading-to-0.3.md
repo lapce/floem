@@ -36,7 +36,7 @@ If the app names one of these crates itself, because it hands their types to Flo
 | `wgpu` | 22 | 27 |
 | `im` | 15 | `imbl` 7, as `floem::imbl` |
 | `floem-winit` | 0.29 | `winit` 0.31.0-beta.5 |
-| `lapce-xi-rope` | 0.3 | 0.4 |
+| `lapce-xi-rope` | 0.3 | `floem_rope` 0.3, as `floem::views::editor::core::rope` |
 | `strum`, whose traits the editor's commands have | 0.26 | 0.28 |
 | `cosmic-text`, for text layout | 0.12 | `parley` 0.14 |
 
@@ -921,6 +921,7 @@ Every public name of 0.2 that is not in 0.3, by its module. A name that `floem::
 | 0.2 | 0.3 |
 |---|---|
 | `Cursor::affinity`, the field | the affinity of each selection region and of `CursorMode::Normal` |
+| `xi_rope`, for `lapce-xi-rope` | `rope`, for `floem_rope`, with the same types. Its module `find` needs the crate's feature `find`. The modules `engine`, `compare`, `breaks` and `diff` are gone; `buffer::diff` of `floem-editor-core` has `rope_diff`. |
 
 ### `floem_renderer`
 

@@ -1,4 +1,4 @@
-use lapce_xi_rope::{Cursor, Rope, RopeInfo};
+use floem_rope::{Cursor, Rope, RopeInfo};
 
 use crate::{
     mode::Mode,
@@ -70,7 +70,7 @@ impl<'a> WordCursor<'a> {
     /// ```rust
     /// # use floem_editor_core::word::WordCursor;
     /// # use floem_editor_core::mode::Mode;
-    /// # use lapce_xi_rope::Rope;
+    /// # use floem_rope::Rope;
     /// let rope = Rope::from("Hello world");
     /// let mut cursor = WordCursor::new(&rope, 4);
     /// let boundary = cursor.prev_boundary(Mode::Insert);
@@ -109,7 +109,7 @@ impl<'a> WordCursor<'a> {
     ///
     /// ```rust
     /// # use floem_editor_core::word::WordCursor;
-    /// # use lapce_xi_rope::Rope;
+    /// # use floem_rope::Rope;
     /// let text = "violet are blue";
     /// let rope = Rope::from(text);
     /// let mut cursor = WordCursor::new(&rope, 9);
@@ -172,7 +172,7 @@ impl<'a> WordCursor<'a> {
     ///
     /// ```rust
     /// # use floem_editor_core::word::WordCursor;
-    /// # use lapce_xi_rope::Rope;
+    /// # use floem_rope::Rope;
     /// let rope = Rope::from("    world");
     /// let mut cursor = WordCursor::new(&rope, 0);
     /// let char_position = cursor.next_non_blank_char();
@@ -196,7 +196,7 @@ impl<'a> WordCursor<'a> {
     ///
     /// ```rust
     /// # use floem_editor_core::word::WordCursor;
-    /// # use lapce_xi_rope::Rope;
+    /// # use floem_rope::Rope;
     /// let rope = Rope::from("Hello world");
     /// let mut cursor = WordCursor::new(&rope, 0);
     /// let boundary = cursor.next_boundary();
@@ -225,7 +225,7 @@ impl<'a> WordCursor<'a> {
     ///
     /// ```rust
     /// # use floem_editor_core::word::WordCursor;
-    /// # use lapce_xi_rope::Rope;
+    /// # use floem_rope::Rope;
     /// let rope = Rope::from("Hello world");
     /// let mut cursor = WordCursor::new(&rope, 3);
     /// let end_boundary = cursor.end_boundary();
@@ -255,7 +255,7 @@ impl<'a> WordCursor<'a> {
     ///
     /// ```rust
     /// # use floem_editor_core::word::WordCursor;
-    /// # use lapce_xi_rope::Rope;
+    /// # use floem_rope::Rope;
     /// let text = "violet, are\n blue";
     /// let rope = Rope::from(text);
     /// let mut cursor = WordCursor::new(&rope, 11);
@@ -279,7 +279,7 @@ impl<'a> WordCursor<'a> {
     ///
     /// ```rust
     /// # use floem_editor_core::word::WordCursor;
-    /// # use lapce_xi_rope::Rope;
+    /// # use floem_rope::Rope;
     /// let text = "violet, are\n blue";
     /// let rope = Rope::from(text);
     /// let mut cursor = WordCursor::new(&rope, 11);
@@ -306,7 +306,7 @@ impl<'a> WordCursor<'a> {
     ///
     /// ```rust
     /// # use floem_editor_core::word::WordCursor;
-    /// # use lapce_xi_rope::Rope;
+    /// # use floem_rope::Rope;
     /// let text = "{ }";
     /// let rope = Rope::from(text);
     /// let mut cursor = WordCursor::new(&rope, 2);
@@ -331,7 +331,7 @@ impl<'a> WordCursor<'a> {
     ///
     /// **Example**:
     /// ```rust
-    /// # use lapce_xi_rope::Rope;
+    /// # use floem_rope::Rope;
     /// # use floem_editor_core::word::WordCursor;
     /// let rope = Rope::from("outer {inner}} world");
     /// let mut cursor = WordCursor::new(&rope, 0);
@@ -360,7 +360,7 @@ impl<'a> WordCursor<'a> {
     /// **Example**:
     ///
     /// ```rust
-    /// # use lapce_xi_rope::Rope;
+    /// # use floem_rope::Rope;
     /// # use floem_editor_core::word::WordCursor;
     /// let rope = Rope::from("outer {{inner} world");
     /// let mut cursor = WordCursor::new(&rope, 15);
@@ -389,7 +389,7 @@ impl<'a> WordCursor<'a> {
     ///
     ///```rust
     /// # use floem_editor_core::word::WordCursor;
-    /// # use lapce_xi_rope::Rope;
+    /// # use floem_rope::Rope;
     /// let text = "violet are blue";
     /// let rope = Rope::from(text);
     /// let mut cursor = WordCursor::new(&rope, 9);
@@ -410,7 +410,7 @@ impl<'a> WordCursor<'a> {
     ///
     ///```rust
     /// # use floem_editor_core::word::WordCursor;
-    /// # use lapce_xi_rope::Rope;
+    /// # use floem_rope::Rope;
     /// let text = "outer {{inner} world";
     /// let rope = Rope::from(text);
     /// let mut cursor = WordCursor::new(&rope, 10);
@@ -481,7 +481,7 @@ fn classify_boundary(prev: CharClassification, next: CharClassification) -> Word
 
 #[cfg(test)]
 mod test {
-    use lapce_xi_rope::Rope;
+    use floem_rope::Rope;
 
     use super::WordCursor;
     use crate::mode::Mode;

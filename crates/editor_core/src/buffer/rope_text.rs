@@ -1,6 +1,6 @@
 use std::{borrow::Cow, ops::Range};
 
-use lapce_xi_rope::{Cursor, Rope, interval::IntervalBounds, rope::ChunkIter};
+use floem_rope::{Cursor, Rope, interval::IntervalBounds, rope::ChunkIter};
 
 use crate::{mode::Mode, paragraph::ParagraphCursor, word::WordCursor};
 
@@ -60,7 +60,7 @@ pub trait RopeText {
     /// This should be preferred over simply adding the column to the line offset, because it
     /// validates better and avoids returning newlines.
     /// ```rust
-    /// # use floem_editor_core::xi_rope::Rope;
+    /// # use floem_editor_core::rope::Rope;
     /// # use floem_editor_core::buffer::rope_text::{RopeText, RopeTextRef};
     /// let text = Rope::from("hello\nworld");
     /// let text = RopeTextRef::new(&text);
@@ -111,7 +111,7 @@ pub trait RopeText {
     /// If the line is out of bounds, then the last offset (the len) is returned.
     ///
     /// ```rust
-    /// # use floem_editor_core::xi_rope::Rope;
+    /// # use floem_editor_core::rope::Rope;
     /// # use floem_editor_core::buffer::rope_text::{RopeText, RopeTextRef};
     /// let text = Rope::from("hello\nworld");
     /// let text = RopeTextRef::new(&text);
@@ -477,7 +477,7 @@ impl<I: Iterator<Item = (usize, char)>, O: Iterator<Item = I>> Iterator for Char
 
 #[cfg(test)]
 mod tests {
-    use lapce_xi_rope::Rope;
+    use floem_rope::Rope;
 
     use super::RopeText;
     use crate::buffer::rope_text::RopeTextVal;

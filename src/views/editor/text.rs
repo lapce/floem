@@ -18,7 +18,7 @@ use floem_editor_core::{
     word::WordCursor,
 };
 use floem_reactive::SignalGet;
-use lapce_xi_rope::Rope;
+use floem_rope::Rope;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use ui_events::keyboard::Modifiers;

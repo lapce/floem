@@ -284,10 +284,17 @@ impl ApplicationHandle {
         }
 
         let start = Instant::now();
-        let mut any_work_remaining =
-            self.handle_updates_for_all_windows_budgeted(start, Self::UPDATE_BUDGET);
+        // Each pass of a headless window takes in the styles of its next frame, at a time that
+        // stands still, so asking for another pass because of the time taken would never end.
+        let is_headless = self.window_handles.values().any(|handle| handle.headless);
+        let budget = if is_headless {
+            Duration::MAX
+        } else {
+            Self::UPDATE_BUDGET
+        };
+        let mut any_work_remaining = self.handle_updates_for_all_windows_budgeted(start, budget);
 
-        if start.elapsed() < Self::UPDATE_BUDGET && Runtime::has_pending_work() {
+        if start.elapsed() < budget && Runtime::has_pending_work() {
             Runtime::drain_pending_work();
             if Runtime::has_pending_work() {
                 any_work_remaining = true;

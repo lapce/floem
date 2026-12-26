@@ -8,7 +8,7 @@ use std::{
     },
 };
 
-use lapce_xi_rope::{DeltaBuilder, Rope, RopeDelta};
+use floem_rope::{DeltaBuilder, Rope, RopeDelta};
 use memchr::{memchr, memrchr};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -574,7 +574,7 @@ fn joined(edits: &[TextEdit], longest: usize) -> impl Iterator<Item = TextEdit> 
 
 #[cfg(test)]
 mod tests {
-    use lapce_xi_rope::DeltaElement;
+    use floem_rope::DeltaElement;
 
     use super::*;
     use crate::buffer::{Buffer, rope_text::RopeText};
@@ -998,7 +998,7 @@ mod tests {
     /// Where each line of `old` starts, and what is there after the delta to `new`.
     fn lines_moved(old: &str, new: &str) -> Vec<(String, String)> {
         let delta = reload(old, new);
-        let mut transformer = lapce_xi_rope::Transformer::new(&delta);
+        let mut transformer = floem_rope::Transformer::new(&delta);
         let mut at = 0;
         let mut moved = Vec::new();
         for line in old.split_inclusive('\n') {
@@ -1130,7 +1130,7 @@ mod tests {
                 buffer.reload(new.clone(), true);
             });
             let marks = time(&mut || {
-                let mut transformer = lapce_xi_rope::Transformer::new(&delta);
+                let mut transformer = floem_rope::Transformer::new(&delta);
                 for mark in 0..10_000 {
                     let at = mark * (old.len() / 10_000);
                     std::hint::black_box(transformer.transform(at, true));

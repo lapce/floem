@@ -10,6 +10,7 @@ members = [
   "crates/reactive",
   "crates/style",
   "crates/editor_core",
+  "crates/rope",
   "examples/*",
   "crates/ui_events_winit",
   "crates/test",
@@ -32,6 +33,7 @@ default-members = [
   "crates/reactive",
   "crates/style",
   "crates/editor_core",
+  "crates/rope",
   "crates/ui_events_winit",
   "crates/test",
   "crates/mcp",
@@ -78,6 +80,7 @@ floem_tiny_skia_renderer = { path = "crates/tiny_skia_renderer", version = "0.3.
 floem_reactive = { path = "crates/reactive", version = "0.3.0" }
 floem_style = { path = "crates/style", version = "0.3.0" }
 floem-editor-core = { path = "crates/editor_core", version = "0.3.0" }
+floem_rope = { path = "crates/rope", version = "0.3.0" }
 floem_store = { path = "crates/store", version = "0.3.0" }
 floem_store_derive = { path = "crates/store_derive", version = "0.3.0" }
 ui-events-winit = { package = "floem_ui_events_winit", path = "crates/ui_events_winit", version = "0.3.0" }
@@ -93,7 +96,6 @@ parley = { version = "0.14.0", features = ["bytemuck"] }
 fontique = { version = "0.14.0" }
 serde = { version = "1.0" }
 serde_json = { version = "1.0" }
-lapce-xi-rope = "0.4.0"
 strum = { version = "0.28", features = ["derive"] }
 strum_macros = { version = "0.28" }
 # Image format features are defined via new features
@@ -138,7 +140,7 @@ swash = { workspace = true }
 bytemuck = { workspace = true }
 read-fonts = { workspace = true }
 serde = { workspace = true, optional = true }
-lapce-xi-rope = { workspace = true, optional = true }
+floem_rope = { workspace = true, optional = true }
 strum = { workspace = true, optional = true }
 strum_macros = { workspace = true, optional = true }
 floem_renderer.workspace = true
@@ -225,13 +227,13 @@ serde = [
   "dep:serde",
   "winit/serde",
   "peniko/serde",
-  "lapce-xi-rope/serde",
+  "floem_rope?/serde",
   "smallvec/serde",
   "floem-editor-core?/serde",
 ]
 editor = [
   "floem-editor-core",
-  "dep:lapce-xi-rope",
+  "dep:floem_rope",
   "dep:strum",
   "dep:strum_macros",
 ]
