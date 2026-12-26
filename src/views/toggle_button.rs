@@ -124,6 +124,11 @@ impl Handle {
                         .set_pointer_capture(pointer_id, self.element_id);
                 }
             }
+            Event::Pointer(PointerEvent::Cancel(_)) => {
+                self.forget_press();
+                self.snap(*state, toggle_size, radius, inset);
+                cx.window_state.request_paint(self.parent_id);
+            }
             Event::PointerCapture(PointerCaptureEvent::Gained(drag)) => {
                 self.dragged = false;
                 self.captured = true;
@@ -614,6 +619,32 @@ mod tests {
         frame(&mut harness);
         assert!(state.get_untracked(), "the drag turned it on");
         assert_eq!(handle_x(id), on_x(40.0, 2.0));
+    }
+
+    #[test]
+    fn a_touch_that_the_system_ends_turns_nothing() {
+        let state = RwSignal::new(false);
+        let (mut harness, id) = toggle(state, RwSignal::new(100.0), RwSignal::new(2.0));
+        harness.touch_down(80.0, HEIGHT / 2.0);
+        frame(&mut harness);
+        harness.send(winit::event::WindowEvent::PointerLeft {
+            device_id: None,
+            primary: true,
+            position: None,
+            // The finger that the harness touches with.
+            kind: winit::event::PointerKind::Touch(winit::event::FingerId::from_raw(1)),
+        });
+        frame(&mut harness);
+        assert!(!state.get_untracked(), "it turned on");
+        assert_eq!(
+            handle_x(id),
+            off_x(2.0),
+            "the handle stayed where the finger was"
+        );
+        harness.tap(80.0, HEIGHT / 2.0);
+        frame(&mut harness);
+        assert!(state.get_untracked(), "the next tap");
+        assert_eq!(handle_x(id), on_x(100.0, 2.0));
     }
 
     #[test]

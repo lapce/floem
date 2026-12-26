@@ -949,6 +949,15 @@ mod tests {
     }
 
     #[test]
+    fn a_finger_that_is_released_only_leaves_while_another_is_down() {
+        let mut hand = Hand::new();
+        hand.finger(0, Pressed, 2, 10.0);
+        hand.finger(0, Pressed, 3, 200.0);
+        hand.finger(10, Released, 2, 10.0);
+        assert_eq!(left(&mut hand, 10, 2), None);
+    }
+
+    #[test]
     fn one_finger_of_two_is_cancelled() {
         let mut hand = Hand::new();
         hand.finger(0, Pressed, 2, 10.0);
