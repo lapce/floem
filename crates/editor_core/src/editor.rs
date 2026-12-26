@@ -318,7 +318,7 @@ impl Action {
 
                 let (text, delta, inval_lines) = buffer.edit(&edits, EditType::InsertChars);
 
-                buffer.set_cursor_before(CursorMode::Insert(selection.clone()));
+                buffer.set_cursor_before(cursor.mode.clone());
 
                 // Each region on its own: two that meet are one in a selection, and the late edits
                 // tell the regions by their number.
@@ -2094,7 +2094,7 @@ mod test {
     }
 
     /// Types `typed` with `selected`, added in that order, and gives the text and the regions it
-    /// leaves. An undo and a redo lead to the same regions.
+    /// leaves. An undo leads back to those before, and a redo to the same again.
     fn typed_over(
         text: &str,
         selected: &[(usize, usize)],
@@ -2106,9 +2106,10 @@ mod test {
             selection.add_region(SelRegion::new(*start, *end, CursorAffinity::Backward, None));
         }
         let mut cursor = Cursor::new(CursorMode::Insert(selection), None, None);
+        let before = places_of(&cursor);
         Action::insert(&mut cursor, &mut buffer, typed, &prev_unmatched, true, true);
         let left = (buffer.to_string(), places_of(&cursor));
-        for command in [EditCommand::Undo, EditCommand::Redo] {
+        let mut over = |command| {
             let (clipboard, register) = (&mut NoClipboard, &mut Register::default());
             let conf = EditConf {
                 modal: false,
@@ -2122,9 +2123,12 @@ mod test {
                 register,
                 conf,
             );
-        }
-        let redone = (buffer.to_string(), places_of(&cursor));
-        assert_eq!(redone, left, "{typed} in {text:?} at {selected:?}, redone");
+            (buffer.to_string(), places_of(&cursor))
+        };
+        let what = format!("{typed} in {text:?} at {selected:?}");
+        let undone = over(EditCommand::Undo);
+        assert_eq!(undone, (text.to_string(), before), "{what}, undone");
+        assert_eq!(over(EditCommand::Redo), left, "{what}, redone");
         left
     }
 
