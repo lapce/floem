@@ -2652,7 +2652,7 @@ mod tests {
         let counts = view.harness.counts();
         assert_eq!((counts.restyles, counts.layouts, counts.paints), (0, 0, 0));
         assert!(!waits(&view.harness));
-        assert_eq!(*view.told.borrow(), []);
+        assert_eq!(*view.told.borrow(), [0.0; 0]);
         // The next one sets out anew.
         view.turn(100.0);
         let first = view.offsets(Duration::from_nanos(1));
@@ -2768,7 +2768,7 @@ mod tests {
         assert!((1.0..400.0).contains(&at));
         view.touch(10.0);
         assert_eq!(view.offset(), at + 10.0, "a touchpad");
-        assert_eq!(view.offsets(Duration::from_secs(1)), []);
+        assert_eq!(view.offsets(Duration::from_secs(1)), [0.0; 0]);
 
         let to = RwSignal::new(None);
         let root = TestRoot::new();
@@ -2863,7 +2863,7 @@ mod tests {
         let at = view.frame();
         let handle = view.bars.rect(view.bars.v_handle);
         view.harness.pointer_down(95.0, handle.center().y);
-        assert_eq!(view.offsets(Duration::from_secs(1)), []);
+        assert_eq!(view.offsets(Duration::from_secs(1)), [0.0; 0]);
         view.harness.pointer_move(95.0, handle.center().y + 1.0);
         assert!((view.offset() - at - 100.0).abs() < 1e-6);
     }
@@ -3181,7 +3181,7 @@ mod tests {
         view.frame();
         view.harness.scroll_lines(50.0, 50.0, 0.0, -3.0);
         assert_eq!(view.offset(), 340.0);
-        assert_eq!(view.offsets(Duration::from_secs(1)), []);
+        assert_eq!(view.offsets(Duration::from_secs(1)), [0.0; 0]);
         view.turn(100.0);
         assert!(view.frame() < 440.0, "the next one glides");
     }

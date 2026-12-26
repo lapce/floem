@@ -3319,6 +3319,7 @@ mod tests {
         sets_all_rows_in_a_pass(Pass::Paint);
     }
 
+    #[cfg(feature = "editor")]
     #[test]
     fn a_line_first_laid_out_in_a_measure_can_change_the_rows_in_view() {
         use crate::headless::{HeadlessHarness, TestRoot};

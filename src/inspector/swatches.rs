@@ -203,7 +203,6 @@ mod tests {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use floem_editor_core::indent::IndentStyle;
     use peniko::kurbo::{Affine, Stroke};
     use peniko::{Brush, Color};
     use smallvec::{SmallVec, smallvec};
@@ -227,7 +226,6 @@ mod tests {
     use crate::text::{Alignment, FontStyle, FontWeight, LineHeightValue};
     use crate::unit::{AnchorAbout, Angle, Length, LengthAuto, Pct, Pt};
     use crate::views::Empty;
-    use crate::views::editor::text::{RenderWhitespace, WrapMethod};
 
     use super::*;
 
@@ -317,6 +315,15 @@ mod tests {
             Duration::from_millis(250) => false,
             7_usize => false,
             blue => true,
+        }
+    }
+
+    #[cfg(feature = "editor")]
+    #[test]
+    fn value_types_of_the_editors_props_keep_their_swatches() {
+        use crate::views::editor::text::{RenderWhitespace, WrapMethod};
+        use floem_editor_core::indent::IndentStyle;
+        check_swatches! {
             WrapMethod::None => true,
             RenderWhitespace::All => true,
             IndentStyle::Tabs => true,

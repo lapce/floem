@@ -1680,7 +1680,7 @@ impl Drop for HeadlessHarness {
 #[cfg(test)]
 mod tests {
     use crate::Application;
-    use crate::window::{Window, WindowConfig};
+    use crate::window::Window;
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
@@ -1696,8 +1696,7 @@ mod tests {
     use crate::event::{EventCx, EventPropagation, listener};
     use crate::reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
     use crate::style::Style;
-    use crate::style::StyleThemeExt;
-    use crate::view::{HasViewId, IntoView, ParentView, View};
+    use crate::view::{HasViewId, ParentView, View};
     use crate::views::{Decorators, Empty, Label, Stack};
     use crate::window::current::{current_root, open_roots};
     use crate::{HeadlessApp, ViewId};
@@ -3442,6 +3441,7 @@ mod tests {
         assert_eq!(first_pixel(&mut harness), [0, 0, 255, 255]);
     }
 
+    #[cfg(feature = "editor")]
     /// What a window shows and did once a view that asks for much has been built in it.
     #[derive(Debug, PartialEq)]
     struct Shown {
@@ -3456,9 +3456,13 @@ mod tests {
         style: Option<peniko::Brush>,
     }
 
+    #[cfg(feature = "editor")]
     #[test]
     fn open_gives_the_harness_the_long_form_gives() {
+        use crate::style::StyleThemeExt;
+        use crate::view::IntoView;
         use crate::views::{Button, TextEditor};
+        use crate::window::WindowConfig;
 
         type Parts = Rc<RefCell<Option<(ViewId, ViewId, crate::prelude::editor::Editor)>>>;
 

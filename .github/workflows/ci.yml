@@ -71,6 +71,10 @@ jobs:
         if: startsWith(matrix.os, 'ubuntu')
         run: cargo test --doc --no-fail-fast
 
+      - name: Test floem without its editor
+        if: startsWith(matrix.os, 'ubuntu')
+        run: cargo test -p floem --lib --no-default-features --features vger
+
       - name: Test floem_rope with all its features
         # No member of the workspace turns `find` on.
         if: startsWith(matrix.os, 'ubuntu')
