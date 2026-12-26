@@ -82,6 +82,7 @@ mod taffy_layout_pins;
 mod text_box_edge;
 mod text_center_edge;
 mod text_editor;
+mod text_input_behaviour;
 mod text_placement;
 mod theme_class_inheritance;
 mod theme_inherited_props;
