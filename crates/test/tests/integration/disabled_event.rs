@@ -176,7 +176,7 @@ fn with_switch<V: IntoView + 'static>(
 fn a_disabled_press_gives_a_text_input_neither_the_caret_nor_the_focus() {
     let mut input = None;
     let (mut harness, disabled) = with_switch(|disabled| {
-        let text = TextInput::new(RwSignal::new("some words".to_string()))
+        let text = TextInput::new_rw(RwSignal::new("some words".to_string()))
             .disable_default_event(listener::PointerDown, move || disabled.get())
             .style(|s| s.width(150.0));
         input = Some(text.view_id());
@@ -468,7 +468,7 @@ fn a_text_that_is_edited_by_a_double_click_is_not_by_one_click() {
         |_| {
             let (selected, active) = (RwSignal::new(false), RwSignal::new(false));
             made = Some((selected, active));
-            let input = TextInput::new(RwSignal::new("buy milk".to_string())).into_view();
+            let input = TextInput::new_rw(RwSignal::new("buy milk".to_string())).into_view();
             let input_id = input.view_id();
             let input = input
                 .disable_default_event(listener::PointerDown, move || !active.get())

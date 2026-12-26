@@ -544,7 +544,7 @@ pub(crate) mod tests {
                 .on_click(move |_| shown.set(false))
                 .style(|s| s.hover(|s| s.color(palette::css::RED)))
                 .animation(|a| a.duration(Duration::from_millis(5))),
-            TextInput::new(text).placeholder("name"),
+            TextInput::new_rw(text).placeholder("name"),
             #[cfg(feature = "editor")]
             TextEditor::new("fn main() {}\n"),
             Checkbox::new(move || shown.get()),

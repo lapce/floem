@@ -92,7 +92,7 @@ fn main_view() -> impl IntoView {
             Slider::new_rw(volume)
                 .accessible_label("Volume")
                 .style(|s| s.width(200.0)),
-            TextInput::new(text).style(|s| s.width(200.0)),
+            TextInput::new_rw(text).style(|s| s.width(200.0)),
             plain("First plain"),
             plain("Second plain"),
             ticker,

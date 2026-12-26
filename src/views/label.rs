@@ -26,11 +26,12 @@ use peniko::{
     kurbo::{Point, Rect, Vec2},
 };
 use ui_events::{
-    keyboard::{Key, KeyState, KeyboardEvent},
+    keyboard::{KeyState, KeyboardEvent},
     pointer::{PointerButtonEvent, PointerEvent},
 };
 
-use super::{Decorators, TextCommand};
+use super::Decorators;
+use crate::text::keys::{KeyCommand, System, command};
 
 prop_extractor! {
     LabelProps {
@@ -362,31 +363,19 @@ impl Label {
         }
     }
 
-    fn handle_modifier_cmd(&mut self, command: &TextCommand) -> bool {
-        match command {
-            TextCommand::Copy => {
-                if let Some(selection) = self.selection() {
-                    let layout_data = self.layout_data.borrow();
-                    if let Some(text_layout) = layout_data.get_effective_text_layout() {
-                        let range = text_layout.selection_text_range(&selection);
-                        let selection_txt = self.label[range].into();
-                        let _ = Clipboard::set_contents(selection_txt);
-                    }
-                }
-                true
-            }
-            _ => false,
-        }
-    }
+    /// Copies what is selected if `event` asks for that. Returns whether it does.
     fn handle_key_down(&mut self, event: &KeyboardEvent) -> bool {
-        if event.modifiers.is_empty() {
+        if command(System::HERE, event, None) != Some(KeyCommand::Copy) {
             return false;
         }
-        if !matches!(event.key, Key::Character(_)) {
-            return false;
+        if let Some(selection) = self.selection() {
+            let layout_data = self.layout_data.borrow();
+            if let Some(text_layout) = layout_data.get_effective_text_layout() {
+                let range = text_layout.selection_text_range(&selection);
+                let _ = Clipboard::set_contents(self.label[range].into());
+            }
         }
-
-        self.handle_modifier_cmd(&event.into())
+        true
     }
 
     fn paint_selection(&self, text_loc: Point, paint_cx: &mut PaintCx) {

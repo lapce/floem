@@ -141,7 +141,7 @@ fn an_empty_text_inputs_caret_is_its_font_size_high_centred_in_its_content_box()
     register_font();
     const CARET: Color = Color::from_rgb8(0x12, 0x34, 0x56);
     let root = TestRoot::new();
-    let input = TextInput::new(RwSignal::new(String::new())).style(|s| {
+    let input = TextInput::new_rw(RwSignal::new(String::new())).style(|s| {
         fira(s)
             .border(0.0)
             .width(100.0)

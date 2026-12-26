@@ -210,13 +210,15 @@ fn a_scroll_tells_of_the_part_that_shows() {
 fn a_text_input_tells_of_enter() {
     let input = |to: &Told| {
         let (short, full) = (into(&to.short, "enter"), into(&to.full, "enter"));
-        TextInput::new(RwSignal::new(String::new()))
-            .on_enter(move || short(()))
-            .on_event_stop(TextInputEnter::listener(), move |_, _| full(()))
+        TextInput::new_rw(RwSignal::new(String::new()))
+            .on_enter(short)
+            .on_event_stop(TextInputEnter::listener(), move |_, text| {
+                full(text.clone())
+            })
             .into_any()
     };
     let steps = [Do::Click(5.0, 5.0), Do::Space, ENTER];
-    assert_eq!(told(input, &[], &steps), ["enter ()"]);
+    assert_eq!(told(input, &[], &steps), ["enter \" \""]);
 }
 
 #[test]

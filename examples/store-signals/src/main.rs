@@ -50,7 +50,7 @@ fn app_view(app: Store<App>) -> impl IntoView {
     });
 
     Stack::vertical().children((
-        TextInput::new(search),      // bound to a signal
+        TextInput::new_rw(search),   // bound to a signal
         Checkbox::new_rw(hide_done), // bound to a signal
         Stack::vertical().keyed_children(
             move || visible.get(),

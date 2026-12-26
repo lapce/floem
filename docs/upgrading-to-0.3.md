@@ -324,7 +324,7 @@ fn field(name: RwSignal<String>, locked: RwSignal<bool>) -> impl IntoView {
     Stack::new()
         .children(
             Stack::vertical()
-                .children((Label::new("Name"), TextInput::new(name)))
+                .children((Label::new("Name"), TextInput::new_rw(name)))
                 .style(|s| s.gap(5)),
         )
         .style(move |s| s.set_disabled(locked.get()).keyboard_navigable())
@@ -356,6 +356,23 @@ Every view has a constructor. One that shows a value takes the value or a closur
 | `ImageStyle`, `ObjectFit`, `ObjectPosition` of `floem::views` | the styles `object_fit(ObjectFit::Cover)` and `object_position(..)`, with the types in `floem::style` |
 
 A `Checkbox` and a `RadioButton` are types of their own. Code that names `ValueContainer<bool>` for one names `Checkbox`.
+
+### Text inputs
+
+`text_input(signal)` still works, with a warning. `TextInput::new_rw(signal)` is the same: it shows the signal and writes what is typed to it. `TextInput::new` takes a text or a closure, as the other views do, and tells of each change:
+
+```rust
+use floem::prelude::*;
+
+fn code(code: RwSignal<String>) -> impl IntoView {
+    TextInput::new(move || code.get())
+        .placeholder("Code")
+        .on_change(move |text| code.set(text.to_uppercase()))
+        .on_enter(|text| println!("{text}"))
+}
+```
+
+An app that kept Enter by listening for the key uses `on_enter`, which has the text. `TextInput` acts differently in a few things too: see [below](#text-inputs-1).
 
 ### Lists
 
@@ -742,6 +759,17 @@ impl IntoView for Note {
 - With Shift held the wheel goes sideways on every system. It did on macOS only.
 - `Application::quit()` closes the windows: each hears `WindowClosed`, and the `on_cleanup` of its views runs. An app that forgets a window on `WindowClosed` can tell a quit by `AppEvent::WillTerminate`, which comes before.
 
+### Text inputs
+
+- Ctrl+Z, or Cmd+Z on macOS, undoes. The letters typed on end are one step. A text that the app sets empties the history, unless it is set in answer to a change that the input just told of: then the two are undone in one.
+- A line break inside a text that is pasted or set is a space. It used to be dropped, or shown. Breaks at the ends are dropped.
+- When the app changes the text, the caret stays with the letters around it. It used to stay at its number of bytes, which could be inside of a letter.
+- On macOS, Option with a letter types what the keyboard has there, such as ß or, on a German keyboard, @. It used to type nothing.
+- Shift with a click selects up to the click. It used to put the caret there.
+- Ctrl+Right with no word left goes to the end of the text, and Ctrl+Delete deletes up to there. They used to do nothing.
+- A finger puts the caret where it taps, and one that moves leaves it.
+- What a key does goes by the keys held with it. Alt with an arrow does nothing in an input on Linux and Windows and goes on to the views around it. It used to act as the arrow alone.
+
 ### The editor
 
 - Every editor on a document moves its cursors when the text changes, whoever changes it. An app that moved them itself takes that out.
@@ -887,7 +915,7 @@ Every public name of 0.2 that is not in 0.3, by its module. A name that `floem::
 | `virtual_list`, `VirtualList`, `VirtualDirection`, `VirtualItemSize` | `VirtualStack` |
 | `ImageStyle`, `ObjectFit`, `ObjectPosition`, `HorizPosition`, `VertPosition` | `Style::object_fit`, `Style::object_position` |
 | `BorderColor`, the prop | `BorderTopColor` and one for each other side |
-| `Diff`, `Movement` | nothing. They were floem's own. |
+| `Diff`, `Movement`, `TextInput::get_text_attrs`, `TextInput::get_placeholder_text_attrs` | nothing. They were floem's own. |
 | `ToggleButtonBehavior`, `ToggleHandleBehavior`, `ToggleButtonCustomStyle::behavior` | nothing. The handle follows the pointer. |
 | `Direction`, the enum | `floem::taffy::FlexDirection` |
 | `Label::on_text_overflow` | `listener::TextOverflowChanged` |
@@ -1017,7 +1045,7 @@ These still work and will go in a later version. The warning says the same. Func
 | `svg` | `Svg::new(..)` |
 | `tab` | `Tab::new(..)` |
 | `text_editor` | `TextEditor::new(..)` |
-| `text_input` | `TextInput::new(buffer)` |
+| `text_input` | `TextInput::new_rw(buffer)`, or `TextInput::new` as in [Text inputs](#text-inputs) |
 | `TimerToken` | `Timer` |
 | `toggle_button` | `ToggleButton::new(..)` |
 | `toggle_window_maximized` | `Window::toggle_maximized`, as in `Window::current()` |

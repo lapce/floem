@@ -67,6 +67,8 @@ const BLINK: Duration = Duration::from_millis(500);
 const CARET_WIDTH: f64 = 1.5;
 /// How far a pointer goes after a double click before it selects letter by letter.
 const DRAG_DISTANCE: f64 = 4.0;
+/// How far a finger that taps may slip.
+const TAP_DISTANCE: f64 = 8.0;
 const TAB_WIDTH: usize = 8;
 
 /// Where the text is in the view that has the focus.
@@ -93,6 +95,14 @@ struct Drag {
     count: u8,
 }
 
+/// A finger that is down, or was lifted and may have tapped.
+struct Finger {
+    pointer: Option<PointerId>,
+    from: Point,
+    /// How many taps on end it makes, once it is lifted.
+    lifted: Option<u8>,
+}
+
 pub(crate) struct TextEdit {
     /// The view that has the focus.
     id: ViewId,
@@ -116,8 +126,7 @@ pub(crate) struct TextEdit {
 
     focused: bool,
     drag: Option<Drag>,
-    /// Where a finger was lifted, until it is known whether that is a tap.
-    lifted: Option<(Point, u8)>,
+    finger: Option<Finger>,
     acted_at: Instant,
     blink: Option<Timer>,
     input_window: Option<(Point, Size)>,
@@ -156,7 +165,7 @@ impl TextEdit {
             selection: SelectionStyle::default(),
             focused: false,
             drag: None,
-            lifted: None,
+            finger: None,
             acted_at: now_here(),
             blink: None,
             input_window: None,
@@ -184,6 +193,12 @@ impl TextEdit {
     /// Whether an input method shows text here that it has not committed: Enter is its key then.
     pub fn is_composing(&self) -> bool {
         self.field.preedit().is_some()
+    }
+
+    /// Whether a pointer is down that selects. A view that scrolls for more than to have the
+    /// caret in view takes the letter from under it.
+    pub fn is_dragging(&self) -> bool {
+        self.drag.is_some()
     }
 
     // -- What is shown --
@@ -435,6 +450,7 @@ impl TextEdit {
     }
 
     /// Puts in a line break, as [`event`](Self::event) would.
+    #[expect(dead_code, reason = "the text of many lines comes next")]
     pub fn insert_break(&mut self, cx: &mut EventCx<'_>) -> Option<EventPropagation> {
         self.act(cx, |edit, _| {
             edit.commit_preedit();
@@ -477,16 +493,23 @@ impl TextEdit {
         }
         let in_text = |point: Point| point - place.origin.to_vec2();
         match &cx.event {
+            // A finger may be about to scroll, so its press counts once it is a tap.
+            Event::Pointer(PointerEvent::Down(PointerButtonEvent { state, pointer, .. }))
+                if pointer.pointer_type == PointerType::Touch =>
+            {
+                self.finger = Some(Finger {
+                    pointer: pointer.pointer_id,
+                    from: state.logical_point(),
+                    lifted: None,
+                });
+                None
+            }
             Event::Pointer(PointerEvent::Down(PointerButtonEvent {
                 button: Some(PointerButton::Primary),
                 state,
                 pointer,
                 ..
             })) => {
-                self.lifted = None;
-                if pointer.pointer_type == PointerType::Touch {
-                    return None;
-                }
                 if let Some(pointer) = pointer.pointer_id {
                     cx.window_state.set_pointer_capture(pointer, self.id);
                 }
@@ -501,6 +524,11 @@ impl TextEdit {
                 Some(EventPropagation::Stop)
             }
             Event::Pointer(PointerEvent::Move(moved)) => {
+                self.finger.take_if(|finger| {
+                    let to = moved.current.logical_point();
+                    finger.pointer == moved.pointer.pointer_id
+                        && finger.from.distance(to) > TAP_DISTANCE
+                });
                 let drag = self.drag.as_mut()?;
                 if moved.pointer.pointer_id != drag.pointer || !cx.window_state.has_capture(self.id)
                 {
@@ -519,27 +547,30 @@ impl TextEdit {
                 (before != (self.field.selected(), self.caret()))
                     .then_some(EventPropagation::Continue)
             }
+            Event::Pointer(PointerEvent::Up(PointerButtonEvent { state, pointer, .. }))
+                if pointer.pointer_type == PointerType::Touch =>
+            {
+                if let Some(finger) = &mut self.finger {
+                    finger.lifted = Some(state.count);
+                }
+                None
+            }
             Event::Pointer(PointerEvent::Up(PointerButtonEvent {
                 button: Some(PointerButton::Primary),
-                state,
                 pointer,
                 ..
             })) => {
-                if pointer.pointer_type == PointerType::Touch {
-                    self.lifted = Some((state.logical_point(), state.count));
-                }
                 self.release(pointer);
                 None
             }
             Event::Pointer(PointerEvent::Cancel(pointer)) => {
-                self.lifted = None;
+                self.finger = None;
                 self.release(pointer);
                 None
             }
-            // A finger may be about to scroll, so its press counts once it is a tap.
             Event::Interaction(InteractionEvent::Click) => {
-                let (point, count) = self.lifted.take()?;
-                self.press(in_text(point), count, false);
+                let finger = self.finger.take()?;
+                self.press(in_text(finger.from), finger.lifted?, false);
                 Some(EventPropagation::Continue)
             }
             Event::Key(KeyEvent {

@@ -774,7 +774,7 @@ fn value_of(harness: &HeadlessHarness, role: Role) -> Option<String> {
 fn typing_into_a_text_input_reaches_the_tree() {
     let root = TestRoot::new();
     let text = RwSignal::new(String::new());
-    let input = TextInput::new(text).style(|s| s.width(200.0));
+    let input = TextInput::new_rw(text).style(|s| s.width(200.0));
     let mut harness = HeadlessHarness::new_with_size(root, input, 300.0, 300.0);
     assert_eq!(value_of(&harness, Role::TextInput).as_deref(), Some(""));
 
@@ -783,6 +783,13 @@ fn typing_into_a_text_input_reaches_the_tree() {
     harness.type_text("Ada");
     harness.rebuild();
     assert_eq!(value_of(&harness, Role::TextInput).as_deref(), Some("Ada"));
+
+    text.set("Grace".into());
+    harness.rebuild();
+    assert_eq!(
+        value_of(&harness, Role::TextInput).as_deref(),
+        Some("Grace")
+    );
 }
 
 #[test]
@@ -978,7 +985,7 @@ fn every_built_in_views_composed_bounds_are_its_window_rect_scrolled_and_at_scal
             Slider::new_ranged(|| 30.0, 0.0..=100.0)
                 .style(|s| s.width(100.0))
                 .into_any(),
-            TextInput::new(RwSignal::new("text".to_string())).into_any(),
+            TextInput::new_rw(RwSignal::new("text".to_string())).into_any(),
             TextEditor::new("one\ntwo")
                 .style(|s| s.size(100.0, 40.0))
                 .into_any(),

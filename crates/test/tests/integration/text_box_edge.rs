@@ -124,7 +124,7 @@ fn text_input(edge: TextBoxEdge, height: Option<f64>) -> (Rect, f64, Rect) {
     register_font();
     const CARET: Color = Color::from_rgb8(0x12, 0x34, 0x56);
     let root = TestRoot::new();
-    let input = TextInput::new(RwSignal::new("Hello".to_string())).style(move |s| {
+    let input = TextInput::new_rw(RwSignal::new("Hello".to_string())).style(move |s| {
         let s = low_cap(s)
             .border(0.0)
             .width(100.0)

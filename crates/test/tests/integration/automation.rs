@@ -293,7 +293,7 @@ fn a_space_key_press_activates_the_focused_view() {
 fn text_reaches_the_focused_text_input() {
     let root = TestRoot::new();
     let text = RwSignal::new(String::new());
-    let input = TextInput::new(text).style(|s| s.width(100.0));
+    let input = TextInput::new_rw(text).style(|s| s.width(100.0));
     let input_id = input.id();
     let mut harness = HeadlessHarness::new_with_size(root, input, 300.0, 200.0);
     input_id.request_focus();
@@ -639,7 +639,7 @@ fn a_text_input_gets_the_character_a_dead_key_composes_on_every_os() {
         for through_automation in [false, true] {
             let root = TestRoot::new();
             let text = RwSignal::new(String::new());
-            let input = TextInput::new(text).style(|s| s.width(100.0));
+            let input = TextInput::new_rw(text).style(|s| s.width(100.0));
             let input_id = input.id();
             let mut harness = HeadlessHarness::new_with_size(root, input, 300.0, 200.0);
             input_id.request_focus();

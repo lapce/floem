@@ -31,7 +31,9 @@ use super::editor::{
     view::EditorViewClass,
 };
 
-/// A text editor view built on top of [Editor]. See [`TextEditor::new`].
+/// A code editor, built on top of [Editor]. See [`TextEditor::new`].
+///
+/// A line of text in a form is a [`TextInput`](super::TextInput).
 ///
 /// Note: this requires that the document underlying it is a [`TextDocument`] for the use of some
 /// logic.

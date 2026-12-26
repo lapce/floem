@@ -93,7 +93,7 @@ pub fn app_view(app: Store<App>) -> impl IntoView {
     let draft = RwSignal::new(String::new());
     let add_row = Stack::new()
         .children((
-            TextInput::new(draft)
+            TextInput::new_rw(draft)
                 .accessible_label("New todo")
                 .style(|s| s.width(200)),
             Button::new().children("Add").on_click(move |_| {
@@ -194,7 +194,7 @@ fn detail(app: Store<App>) -> impl IntoView {
                             Some(t) => t.title,
                             None => String::new(),
                         }),
-                        TextInput::new(draft).accessible_label("Title"),
+                        TextInput::new_rw(draft).accessible_label("Title"),
                         Stack::new()
                             .children((
                                 Button::new()

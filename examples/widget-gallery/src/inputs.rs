@@ -24,13 +24,13 @@ pub fn text_input_view() -> impl IntoView {
     form([
         form_item(
             "Simple Input:",
-            TextInput::new(text)
+            TextInput::new_rw(text)
                 .placeholder("Placeholder text")
                 .style(|s| s.width(250.)),
         ),
         form_item(
             "Styled Input:",
-            TextInput::new(text)
+            TextInput::new_rw(text)
                 .placeholder("Placeholder text")
                 .style(|s| {
                     s.border(Stroke::new(1.5).with_dashes(0., [5., 5.]))
@@ -59,7 +59,7 @@ pub fn text_input_view() -> impl IntoView {
         ),
         form_item(
             "Disabled Input:",
-            TextInput::new(text)
+            TextInput::new_rw(text)
                 .placeholder("Disabled input")
                 .style(|s| s.set_disabled(true).width(250.0)),
         ),

@@ -3668,7 +3668,7 @@ pub(crate) mod tests {
         let mut app = app()
             .open_window(
                 move |_| {
-                    let input = crate::views::TextInput::new(buffer);
+                    let input = crate::views::TextInput::new_rw(buffer);
                     input.view_id().request_focus();
                     input
                 },
@@ -3702,8 +3702,8 @@ pub(crate) mod tests {
                 {
                     let to_id = to_id.clone();
                     move |_| {
-                        let from_input = crate::views::TextInput::new(from);
-                        let to_input = crate::views::TextInput::new(to);
+                        let from_input = crate::views::TextInput::new_rw(from);
+                        let to_input = crate::views::TextInput::new_rw(to);
                         from_input.view_id().request_focus();
                         to_id.set(Some(to_input.view_id()));
                         crate::views::Stack::vertical().children((from_input, to_input))

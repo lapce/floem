@@ -972,7 +972,7 @@ fn button_and_input(app: Application) -> Application {
                 .children("Add")
                 .on_click(move |_| clicks.update(|clicks| *clicks += 1)),
             Label::new(move || format!("clicks {}", clicks.get())),
-            TextInput::new(text)
+            TextInput::new_rw(text)
                 .accessible_label("Name")
                 .style(|s| s.width(200.0)),
         ))
@@ -1493,7 +1493,7 @@ fn form() -> impl IntoView {
             .children("Add")
             .on_click(move |_| clicks.update(|clicks| *clicks += 1)),
         Label::new(move || format!("clicks {}", clicks.get())),
-        TextInput::new(text)
+        TextInput::new_rw(text)
             .accessible_label("Name")
             .style(|s| s.width(200.0)),
         Button::new().children("open").on_click(|_| {

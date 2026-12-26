@@ -659,7 +659,7 @@ fn press_key_rejects_a_bad_code_layout_os_or_mix() {
 fn focus_and_type_text_reach_a_text_input() {
     let root = TestRoot::new();
     let text = RwSignal::new(String::new());
-    let input = TextInput::new(text).style(|s| s.width(200.0));
+    let input = TextInput::new_rw(text).style(|s| s.width(200.0));
     let input_id = input.id();
     let mut harness = HeadlessHarness::new_with_size(root, input, 300.0, 200.0);
     let (_server, endpoint) = serve(&harness);
@@ -693,7 +693,7 @@ fn focus_and_type_text_reach_a_text_input() {
 fn set_value_sends_a_string_as_text_and_a_number_as_a_number() {
     let root = TestRoot::new();
     let text = RwSignal::new(String::new());
-    let input = TextInput::new(text).style(|s| s.width(200.0));
+    let input = TextInput::new_rw(text).style(|s| s.width(200.0));
     let input_id = input.id();
     let percent = RwSignal::new(Pct(20.0));
     let slider = Slider::new_rw(percent).style(|s| s.width(200.0));

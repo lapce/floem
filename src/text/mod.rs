@@ -15,7 +15,6 @@ pub(crate) mod field;
 pub(crate) mod keys;
 mod layout;
 mod layout_state;
-#[expect(dead_code, reason = "the text views come next")]
 pub(crate) mod lines;
 mod placement;
 

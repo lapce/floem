@@ -23,7 +23,7 @@ fn input(
 ) -> (HeadlessHarness, ViewId, RwSignal<String>) {
     let root = TestRoot::new();
     let held = RwSignal::new(text.to_string());
-    let input = TextInput::new(held).style(plain).style(style);
+    let input = TextInput::new_rw(held).style(plain).style(style);
     let id = input.view_id();
     let mut harness = HeadlessHarness::new_with_size(root, input, 200.0, 40.0);
     harness.rebuild();
@@ -151,7 +151,7 @@ fn two_inputs() -> (
 ) {
     let root = TestRoot::new();
     let held = ["one", "two"].map(|text| RwSignal::new(text.to_string()));
-    let inputs = held.map(|held| TextInput::new(held).style(plain));
+    let inputs = held.map(|held| TextInput::new_rw(held).style(plain));
     let ids = [inputs[0].view_id(), inputs[1].view_id()];
     let keys = Rc::new(RefCell::new(Vec::new()));
     let view = Stack::vertical()
@@ -258,4 +258,575 @@ fn an_input_method_deletes_around_the_caret() {
     assert_eq!(held.get_untracked(), "é");
     harness.dispatch_event(delete(9, 9));
     assert_eq!(held.get_untracked(), "");
+}
+
+/// What the system's shortcuts are held with.
+const SHORTCUT: Modifiers = if cfg!(target_os = "macos") {
+    Modifiers::META
+} else {
+    Modifiers::CONTROL
+};
+
+fn shortcut(harness: &mut HeadlessHarness, letter: &str, code: Code) {
+    harness.key_press(Key::Character(letter.into()), code, SHORTCUT);
+}
+
+fn undo(harness: &mut HeadlessHarness) {
+    shortcut(harness, "z", Code::KeyZ);
+}
+
+/// An input that is made by `make`, has the focus and tells its text by Enter.
+struct Shown {
+    harness: HeadlessHarness,
+    id: ViewId,
+    entered: RwSignal<Option<String>>,
+}
+
+impl Shown {
+    fn new(make: impl FnOnce() -> TextInput) -> Self {
+        let root = TestRoot::new();
+        let entered = RwSignal::new(None);
+        let input = make()
+            .on_enter(move |text| entered.set(Some(text)))
+            .style(plain);
+        let id = input.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, input, 200.0, 40.0);
+        harness.rebuild();
+        harness.click(199.0, 20.0);
+        Self {
+            harness,
+            id,
+            entered,
+        }
+    }
+
+    fn type_text(&mut self, text: &str) {
+        for letter in text.chars() {
+            let key = Key::Character(letter.to_string());
+            self.harness.key_press(key, Code::Unidentified, NONE);
+        }
+    }
+
+    #[track_caller]
+    fn shows(&mut self, text: &str) {
+        press(&mut self.harness, NamedKey::Enter, Code::Enter);
+        assert_eq!(self.entered.get_untracked().as_deref(), Some(text));
+    }
+
+    fn preedit(&mut self, text: &str) {
+        self.harness.dispatch_event(Event::Ime(ImeEvent::Preedit {
+            text: text.into(),
+            cursor: None,
+        }));
+    }
+}
+
+#[test]
+fn a_text_that_the_app_does_nothing_with_stays_as_typed() {
+    let held = RwSignal::new("a".to_string());
+    let mut input = Shown::new(|| TextInput::new(move || held.get()));
+    input.type_text("bc");
+    input.shows("abc");
+    assert_eq!(held.get_untracked(), "a");
+
+    let mut input = Shown::new(|| TextInput::new("fixed"));
+    input.type_text("!");
+    input.shows("fixed!");
+}
+
+#[test]
+fn an_app_refuses_a_change_by_setting_the_text_it_has() {
+    let held = RwSignal::new("12".to_string());
+    let mut input = Shown::new(|| {
+        TextInput::new(move || held.get()).on_change(move |text| {
+            let digits = text.chars().all(|c| c.is_ascii_digit());
+            let text = if digits { text } else { held.get_untracked() };
+            held.set(text);
+        })
+    });
+    input.type_text("a3b");
+    input.shows("123");
+    press(&mut input.harness, NamedKey::Backspace, Code::Backspace);
+    input.shows("12");
+}
+
+#[test]
+fn a_text_changed_in_answer_is_undone_with_what_it_answers() {
+    let held = RwSignal::new(String::new());
+    let mut input = Shown::new(|| {
+        TextInput::new(move || held.get()).on_change(move |text| held.set(text.to_uppercase()))
+    });
+    input.type_text("hello");
+    input.shows("HELLO");
+    undo(&mut input.harness);
+    input.shows("");
+    input.harness.key_press(
+        Key::Character("z".into()),
+        Code::KeyZ,
+        SHORTCUT | Modifiers::SHIFT,
+    );
+    input.shows("HELLO");
+}
+
+#[test]
+fn a_text_that_no_change_asked_for_empties_the_history() {
+    let held = RwSignal::new(String::new());
+    let mut input = Shown::new(|| TextInput::new_rw(held));
+    input.type_text("one");
+    held.set("another record".into());
+    input.harness.rebuild();
+    input.shows("another record");
+    undo(&mut input.harness);
+    input.shows("another record");
+
+    // An answer that comes later is none.
+    input.type_text("!");
+    floem::Timer::after(std::time::Duration::from_millis(5), move || {
+        held.set("from a server".into())
+    });
+    input
+        .harness
+        .advance_clock(std::time::Duration::from_millis(10));
+    input.harness.rebuild();
+    input.shows("from a server");
+    undo(&mut input.harness);
+    input.shows("from a server");
+}
+
+#[test]
+fn a_text_set_by_the_app_is_not_told_as_a_change() {
+    let held = RwSignal::new("a".to_string());
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let log = told.clone();
+    let mut input = Shown::new(|| {
+        TextInput::new(move || held.get()).on_change(move |text| log.borrow_mut().push(text))
+    });
+    held.set("b".into());
+    input.harness.rebuild();
+    assert_eq!(*told.borrow(), [""; 0]);
+    input.type_text("c");
+    assert_eq!(*told.borrow(), ["bc"]);
+}
+
+#[test]
+fn a_preedit_is_told_once_it_is_committed_and_stays_when_the_app_sets_the_text() {
+    let held = RwSignal::new("one".to_string());
+    let mut input = Shown::new(|| TextInput::new_rw(held));
+    input.preedit("ni");
+    assert_eq!(held.get_untracked(), "one");
+    held.set("one, two".into());
+    input.harness.rebuild();
+    assert_eq!(
+        glyphs(&mut input.harness, input.id).len(),
+        "oneni, two".len()
+    );
+    input
+        .harness
+        .dispatch_event(Event::Ime(ImeEvent::Commit("你".into())));
+    assert_eq!(held.get_untracked(), "one你, two");
+}
+
+#[test]
+fn enter_in_a_preedit_is_the_input_methods() {
+    let mut input = Shown::new(|| TextInput::new("one"));
+    input.preedit("ni");
+    press(&mut input.harness, NamedKey::Enter, Code::Enter);
+    assert_eq!(input.entered.get_untracked(), None);
+}
+
+#[test]
+fn a_preedit_is_committed_where_the_input_loses_the_focus() {
+    let (mut harness, ids, held, _) = two_inputs();
+    harness.click(199.0, 20.0);
+    harness.dispatch_event(Event::Ime(ImeEvent::Preedit {
+        text: "ni".into(),
+        cursor: None,
+    }));
+    harness.click(199.0, 60.0);
+    assert!(harness.is_focused(ids[1]));
+    assert_eq!(held[0].get_untracked(), "oneni");
+}
+
+#[test]
+fn a_letter_typed_over_a_selection_takes_its_place() {
+    // A space did not on 0.2: the letter behind the selection went ahead of it.
+    for (key, expected) in [(" ", "one   three"), ("x", "one x three")] {
+        let (mut harness, _, held) = input("one two three", |s| s);
+        harness.click(199.0, 20.0);
+        for _ in 0..6 {
+            press(&mut harness, NamedKey::ArrowLeft, Code::ArrowLeft);
+        }
+        for _ in 0..3 {
+            harness.key_press(
+                Key::Named(NamedKey::ArrowLeft),
+                Code::ArrowLeft,
+                Modifiers::SHIFT,
+            );
+        }
+        harness.key_press(Key::Character(key.into()), Code::Unidentified, NONE);
+        assert_eq!(held.get_untracked(), expected);
+        type_x(&mut harness);
+        assert_eq!(held.get_untracked(), expected.replace(" three", "x three"));
+    }
+}
+
+#[test]
+fn breaks_at_the_ends_of_a_text_go_and_each_between_is_a_space() {
+    let (mut harness, _, held) = input("", |s| s);
+    harness.click(5.0, 20.0);
+    floem::Clipboard::set_contents("\none\r\ntwo\n".into()).unwrap();
+    shortcut(&mut harness, "v", Code::KeyV);
+    assert_eq!(held.get_untracked(), "one two");
+
+    let mut input = Shown::new(|| TextInput::new("one\ntwo\n"));
+    input.shows("one two");
+}
+
+/// The x a quarter into each letter but the last.
+fn letters(harness: &mut HeadlessHarness, id: ViewId) -> Vec<f64> {
+    let starts = glyphs(harness, id);
+    let pairs = starts.windows(2);
+    pairs
+        .map(|pair| pair[0] + (pair[1] - pair[0]) / 4.0)
+        .collect()
+}
+
+#[test]
+fn a_tap_of_a_finger_does_what_a_click_does() {
+    for (taps, expected) in [(1, "one txwo"), (2, "one x"), (3, "x")] {
+        let (mut harness, id, held) = input("one two", |s| s);
+        let last = letters(&mut harness, id)[5];
+        for _ in 0..taps {
+            harness.touch_down(last, 20.0);
+            harness.touch_up(last, 20.0);
+        }
+        type_x(&mut harness);
+        assert_eq!(held.get_untracked(), expected, "{taps}");
+    }
+}
+
+#[test]
+fn a_finger_that_moves_selects_nothing_and_leaves_the_caret() {
+    let (mut harness, id, held) = input("one two", |s| s);
+    let at = letters(&mut harness, id);
+    click(&mut harness, at[3]);
+    harness.advance_clock(std::time::Duration::from_secs(1));
+    harness.touch_down(at[5], 20.0);
+    harness.touch_move(at[4], 20.0);
+    harness.touch_move(at[0], 20.0);
+    harness.touch_up(at[0], 20.0);
+    type_x(&mut harness);
+    assert_eq!(held.get_untracked(), "onex two");
+}
+
+#[test]
+fn a_drag_beyond_the_edge_scrolls_the_text() {
+    let text = "a text that is a good deal wider than its input";
+    let (mut harness, id, held) = input(text, |s| s);
+    let first = glyphs(&mut harness, id)[0];
+    harness.pointer_down(1.0, 20.0);
+    for _ in 0..text.len() {
+        harness.pointer_move(260.0, 20.0);
+    }
+    assert!(
+        glyphs(&mut harness, id)[0] < first - 100.0,
+        "it is scrolled"
+    );
+    harness.pointer_up(260.0, 20.0);
+    type_x(&mut harness);
+    assert_eq!(held.get_untracked(), "x");
+    assert_eq!(glyphs(&mut harness, id)[0], first, "it is scrolled back");
+}
+
+#[test]
+fn a_placeholder_follows_its_closure() {
+    let hint = RwSignal::new("Name".to_string());
+    let mut input = Shown::new(|| TextInput::new("").placeholder(move || hint.get()));
+    assert_eq!(glyphs(&mut input.harness, input.id).len(), 4);
+    hint.set("Surname".into());
+    input.harness.rebuild();
+    assert_eq!(glyphs(&mut input.harness, input.id).len(), 7);
+    input.type_text("ab");
+    assert_eq!(glyphs(&mut input.harness, input.id).len(), 2);
+}
+
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, end: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % end as u64) as usize
+    }
+
+    fn one<T: Copy>(&mut self, of: &[T]) -> T {
+        of[self.below(of.len())]
+    }
+}
+
+/// A text as a list of letters, with a selection: what the input is held against.
+#[derive(Default)]
+struct Plain {
+    letters: Vec<&'static str>,
+    anchor: usize,
+    head: usize,
+}
+
+impl Plain {
+    fn text(&self) -> String {
+        self.letters.concat()
+    }
+
+    fn replace(&mut self, new: &[&'static str]) {
+        let range = self.anchor.min(self.head)..self.anchor.max(self.head);
+        self.anchor = range.start + new.len();
+        self.head = self.anchor;
+        self.letters.splice(range, new.iter().copied());
+    }
+
+    fn go(&mut self, head: usize, select: bool) {
+        self.head = head;
+        if !select {
+            self.anchor = head;
+        }
+    }
+}
+
+#[test]
+fn an_input_does_what_a_plain_string_does_at_random() {
+    const LETTERS: [&str; 6] = ["a", " ", "é", "語", "👩‍👩‍👧", "w"];
+    let seeds = std::env::var("SEEDS").map_or(12, |seeds| seeds.parse().unwrap());
+    for seed in 1..=seeds {
+        let mut random = Random(0x9e37_79b9_7f4a_7c15_u64.wrapping_mul(seed));
+        let (mut harness, id, held) = input("", |s| s);
+        harness.click(5.0, 20.0);
+        let mut plain = Plain::default();
+        // Each text there was since the history was last emptied.
+        let mut past = vec![String::new()];
+        for step in 0..150 {
+            let select = random.below(3) == 0;
+            let modifiers = if select { Modifiers::SHIFT } else { NONE };
+            let go = |harness: &mut HeadlessHarness, key, code| {
+                harness.key_press(Key::Named(key), code, modifiers);
+            };
+            let did = random.below(13);
+            match did {
+                0..=4 => {
+                    let letter = random.one(&LETTERS);
+                    harness.key_press(Key::Character(letter.into()), Code::Unidentified, NONE);
+                    plain.replace(&[letter]);
+                }
+                5 | 6 => {
+                    let left = did == 5;
+                    let (low, high) = (plain.anchor.min(plain.head), plain.anchor.max(plain.head));
+                    let to = match (left, select || low == high) {
+                        (true, true) => plain.head.saturating_sub(1),
+                        (false, true) => (plain.head + 1).min(plain.letters.len()),
+                        (true, false) => low,
+                        (false, false) => high,
+                    };
+                    if left {
+                        go(&mut harness, NamedKey::ArrowLeft, Code::ArrowLeft);
+                    } else {
+                        go(&mut harness, NamedKey::ArrowRight, Code::ArrowRight);
+                    }
+                    plain.go(to, select);
+                }
+                7 => {
+                    go(&mut harness, NamedKey::Home, Code::Home);
+                    plain.go(0, select);
+                }
+                8 => {
+                    go(&mut harness, NamedKey::End, Code::End);
+                    plain.go(plain.letters.len(), select);
+                }
+                9 => {
+                    press(&mut harness, NamedKey::Backspace, Code::Backspace);
+                    if plain.anchor == plain.head {
+                        plain.anchor = plain.head.saturating_sub(1);
+                    }
+                    plain.replace(&[]);
+                }
+                10 => {
+                    let preedit = |text: &str| {
+                        Event::Ime(ImeEvent::Preedit {
+                            text: text.into(),
+                            cursor: None,
+                        })
+                    };
+                    harness.dispatch_event(preedit("ni"));
+                    plain.replace(&[]);
+                    past.push(plain.text());
+                    harness.dispatch_event(preedit(""));
+                    if random.below(2) == 0 {
+                        harness.dispatch_event(Event::Ime(ImeEvent::Commit("你".into())));
+                        plain.replace(&["你"]);
+                    }
+                }
+                11 => {
+                    // What the app sets: another end.
+                    if random.below(4) == 0 && !plain.text().is_empty() {
+                        plain.letters.push("!");
+                        held.set(plain.text());
+                        harness.rebuild();
+                        past = vec![plain.text()];
+                    }
+                }
+                _ => {
+                    // Lets go of Shift, which the click would have too.
+                    press(&mut harness, NamedKey::F5, Code::F5);
+                    click(&mut harness, 199.0);
+                    let scrolled = caret(&mut harness, id);
+                    assert!((0.0..=202.0).contains(&scrolled), "{seed}, {step}");
+                    // A click at the edge is behind the last letter that shows.
+                    press(&mut harness, NamedKey::End, Code::End);
+                    plain.go(plain.letters.len(), false);
+                }
+            }
+            let text = plain.text();
+            assert_eq!(held.get_untracked(), text, "{seed}, {step}: {did}");
+            if past.last() != Some(&text) {
+                past.push(text);
+            }
+            if plain.anchor == plain.head {
+                let x = caret(&mut harness, id);
+                assert!((0.0..=202.0).contains(&x), "{seed}, {step}: {x}");
+            }
+        }
+        for _ in 0..past.len() + 1 {
+            undo(&mut harness);
+            let text = held.get_untracked();
+            assert!(past.contains(&text), "{seed}: {text:?} never was");
+        }
+        assert_eq!(held.get_untracked(), past[0], "{seed}");
+    }
+}
+
+#[test]
+fn a_press_near_the_edge_leaves_the_letter_under_the_pointer() {
+    let text = "a text that is a good deal wider than its input";
+    let (mut harness, _, held) = input(text, |s| s);
+    harness.pointer_down(197.0, 20.0);
+    harness.pointer_move(197.5, 20.0);
+    harness.pointer_up(197.5, 20.0);
+    type_x(&mut harness);
+    assert_eq!(
+        held.get_untracked().len(),
+        text.len() + 1,
+        "nothing was selected"
+    );
+}
+
+#[test]
+fn a_click_with_shift_selects_up_to_it() {
+    let (mut harness, id, held) = input("one two", |s| s);
+    let at = letters(&mut harness, id);
+    click(&mut harness, at[1]);
+    harness.advance_clock(std::time::Duration::from_secs(1));
+    harness.key_down(
+        Key::Named(NamedKey::Shift),
+        Code::ShiftLeft,
+        Modifiers::SHIFT,
+    );
+    harness.click(at[5], 20.0);
+    harness.key_up(Key::Named(NamedKey::Shift), Code::ShiftLeft, NONE);
+    type_x(&mut harness);
+    assert_eq!(held.get_untracked(), "oxwo");
+}
+
+#[test]
+fn a_view_around_an_input_hears_the_pointer_that_selects_in_it() {
+    let root = TestRoot::new();
+    let moves = RwSignal::new(0);
+    let view = Stack::vertical()
+        .children((TextInput::new("one two").style(plain),))
+        .on_event_cont(listener::PointerMove, move |_, _| moves.update(|n| *n += 1));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 40.0);
+    harness.rebuild();
+    harness.pointer_down(1.0, 20.0);
+    let before = moves.get_untracked();
+    harness.pointer_move(50.0, 20.0);
+    harness.pointer_move(90.0, 20.0);
+    assert_eq!(moves.get_untracked(), before + 2);
+}
+
+#[test]
+fn an_input_that_grows_shows_the_start_of_its_text_again() {
+    let width = RwSignal::new(100.0);
+    let (mut harness, id, _) = input("a text wider than that", move |s| s.width(width.get()));
+    let start = glyphs(&mut harness, id)[0];
+    harness.click(50.0, 20.0);
+    press(&mut harness, NamedKey::End, Code::End);
+    assert!(glyphs(&mut harness, id)[0] < start - 50.0, "it is scrolled");
+    width.set(400.0);
+    harness.rebuild();
+    assert_eq!(glyphs(&mut harness, id)[0], start);
+}
+
+#[test]
+fn right_to_left_text_with_no_alignment_starts_at_the_left() {
+    let (mut harness, id, _) = input(HEBREW, |s| s);
+    assert_eq!(glyphs(&mut harness, id)[0], 0.0);
+    let (mut harness, id, _) = input(HEBREW, |s| s.text_align(Alignment::Start));
+    assert!(glyphs(&mut harness, id)[0] > 100.0);
+}
+
+#[test]
+fn a_placeholder_has_an_alignment_of_its_own() {
+    let end = |s: Style| s.class(PlaceholderTextClass, |s| s.text_align(Alignment::End));
+    let first = |text: &'static str| {
+        let root = TestRoot::new();
+        let input = TextInput::new(text)
+            .placeholder("Name")
+            .style(plain)
+            .style(end);
+        let id = input.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, input, 200.0, 40.0);
+        harness.rebuild();
+        glyphs(&mut harness, id)[0]
+    };
+    assert!(first("") > 100.0);
+    assert_eq!(first("Ada"), 0.0);
+}
+
+#[test]
+fn an_input_tells_when_its_text_stops_fitting() {
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let log = told.clone();
+    let root = TestRoot::new();
+    let input = TextInput::new("")
+        .style(plain)
+        .on_event_cont(listener::TextOverflowChanged, move |_, event| {
+            log.borrow_mut().push(event.is_overflowing)
+        });
+    let mut harness = HeadlessHarness::new_with_size(root, input, 200.0, 40.0);
+    harness.rebuild();
+    harness.click(5.0, 20.0);
+    for _ in 0..40 {
+        type_x(&mut harness);
+    }
+    for _ in 0..40 {
+        press(&mut harness, NamedKey::Backspace, Code::Backspace);
+    }
+    assert_eq!(*told.borrow(), [false, true, false]);
+}
+
+#[test]
+fn an_empty_preedit_where_there_is_none_goes_on_to_the_parent() {
+    let root = TestRoot::new();
+    let heard = RwSignal::new(0);
+    let view = Stack::vertical()
+        .children((TextInput::new("one").style(plain),))
+        .on_event_cont(listener::ImePreedit, move |_, _| heard.update(|n| *n += 1));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 40.0);
+    harness.rebuild();
+    harness.click(5.0, 20.0);
+    for (text, expected) in [("", 1), ("ni", 1), ("", 1), ("", 2)] {
+        harness.dispatch_event(Event::Ime(ImeEvent::Preedit {
+            text: text.into(),
+            cursor: None,
+        }));
+        assert_eq!(heard.get_untracked(), expected, "{text:?}");
+    }
 }
