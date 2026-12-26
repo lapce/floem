@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixes
+- `InsertsValueIter` gives two inserts at one place of the old text the same `old_offset`. The second had that of the first plus its length
+
 ## [0.3.0] - 2026-12-25
 
 [What changed](https://github.com/lapce/floem/compare/v0.2.0...v0.3.0)
