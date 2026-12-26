@@ -46,11 +46,21 @@ use ui_events::{
 };
 use winit::{
     event::{
-        ButtonSource, ElementState, Force, MouseScrollDelta, PointerKind, PointerSource,
+        ButtonSource, ElementState, FingerId, Force, MouseScrollDelta, PointerKind, PointerSource,
         WindowEvent,
     },
     keyboard::ModifiersState,
 };
+
+/// A system can count its fingers from 0, which is no [`PointerId`], and 1 is the mouse's.
+fn finger(finger_id: FingerId) -> PointerInfo {
+    PointerInfo {
+        pointer_id: PointerId::new((finger_id.into_raw() as u64).saturating_add(2)),
+        // TODO: Maybe transmute device.
+        persistent_device_id: None,
+        pointer_type: PointerType::Touch,
+    }
+}
 
 /// Manages stateful transformations of winit [`WindowEvent`].
 ///
@@ -132,9 +142,19 @@ impl WindowEventReducer {
                     PRIMARY_MOUSE,
                 )))
             }
-            WindowEvent::PointerLeft { .. } => Some(WindowEventTranslation::Pointer(
-                PointerEvent::Leave(PRIMARY_MOUSE),
-            )),
+            WindowEvent::PointerLeft { kind, .. } => {
+                let event = match kind {
+                    // Winit has no event for a touch that the system ends. The finger leaves
+                    // with no release before it.
+                    PointerKind::Touch(finger_id) if self.counter.is_held(&finger(*finger_id)) => {
+                        PointerEvent::Cancel(finger(*finger_id))
+                    }
+                    _ => PointerEvent::Leave(PRIMARY_MOUSE),
+                };
+                Some(WindowEventTranslation::Pointer(
+                    self.counter.attach_count(scale_factor, event),
+                ))
+            }
             WindowEvent::PointerMoved {
                 position,
                 source: PointerSource::Mouse,
@@ -170,12 +190,7 @@ impl WindowEventReducer {
                     }
                 };
 
-                let info = PointerInfo {
-                    pointer_id: PointerId::new(finger_id.into_raw() as u64),
-                    // TODO: Maybe transmute device.
-                    persistent_device_id: None,
-                    pointer_type: PointerType::Touch,
-                };
+                let info = finger(*finger_id);
 
                 Some(WindowEventTranslation::Pointer(self.counter.attach_count(
                     scale_factor,
@@ -194,12 +209,7 @@ impl WindowEventReducer {
                 position,
                 ..
             } => {
-                let info = PointerInfo {
-                    pointer_id: PointerId::new(finger_id.into_raw() as u64),
-                    // TODO: Maybe transmute device.
-                    persistent_device_id: None,
-                    pointer_type: PointerType::Touch,
-                };
+                let info = finger(*finger_id);
 
                 let pointer_state = PointerState {
                     time,
@@ -334,7 +344,6 @@ struct Tap {
 }
 
 impl Tap {
-    /// The ids of a finger and of the mouse can be the same.
     fn is_of(&self, pointer: &PointerInfo) -> bool {
         self.pointer_id == pointer.pointer_id && self.pointer_type == pointer.pointer_type
     }
@@ -371,6 +380,10 @@ struct TapCounter {
 }
 
 impl TapCounter {
+    fn is_held(&self, pointer: &PointerInfo) -> bool {
+        self.taps.iter().any(|tap| tap.held && tap.is_of(pointer))
+    }
+
     /// Enhance a [`PointerEvent`] with a `count`.
     fn attach_count(&mut self, scale_factor: f64, mut e: PointerEvent) -> PointerEvent {
         match &mut e {
@@ -883,31 +896,87 @@ mod tests {
         }
     }
 
-    /// The reducer gives no cancelled pointer, so this tells the counter itself.
+    fn finger_leaves(finger: usize) -> WindowEvent {
+        WindowEvent::PointerLeft {
+            device_id: None,
+            primary: true,
+            position: Some((10.0, 10.0).into()),
+            kind: PointerKind::Touch(FingerId::from_raw(finger)),
+        }
+    }
+
+    /// The fingers that a cancel is of, and `None` for each leave.
+    fn left(hand: &mut Hand, at: u64, finger: usize) -> Option<PointerInfo> {
+        let at = hand.start + Duration::from_millis(at);
+        match hand.reducer.reduce_at(1.0, &finger_leaves(finger), at) {
+            Some(WindowEventTranslation::Pointer(PointerEvent::Cancel(pointer))) => Some(pointer),
+            Some(WindowEventTranslation::Pointer(PointerEvent::Leave(_))) => None,
+            other => panic!("neither a cancel nor a leave: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_finger_that_leaves_while_it_is_down_is_cancelled() {
+        let mut hand = Hand::new();
+        assert_eq!(left(&mut hand, 0, 2), None, "never down");
+        hand.finger(0, Pressed, 2, 10.0);
+        hand.finger_moves(10, 2, 20.0);
+        let cancelled = left(&mut hand, 20, 2).expect("a cancel");
+        assert_eq!(cancelled.pointer_type, PointerType::Touch);
+        assert_eq!(cancelled.pointer_id, PointerId::new(4));
+        assert_eq!(left(&mut hand, 30, 2), None, "again");
+    }
+
+    #[test]
+    fn a_finger_that_leaves_after_its_release_only_leaves() {
+        let mut hand = Hand::new();
+        hand.finger(0, Pressed, 2, 10.0);
+        hand.finger(10, Released, 2, 10.0);
+        assert_eq!(left(&mut hand, 10, 2), None);
+        assert_eq!(hand.finger(20, Pressed, 3, 10.0), 2, "the next tap");
+    }
+
+    #[test]
+    fn every_finger_has_an_id_that_is_not_the_mouses() {
+        let mut hand = Hand::new();
+        let ids = [0, 1, 2, usize::MAX].map(|finger| {
+            hand.finger(0, Pressed, finger, 10.0);
+            let cancelled = left(&mut hand, 0, finger).expect("a cancel");
+            cancelled.pointer_id.expect("an id")
+        });
+        assert!(ids.is_sorted_by(|a, b| a < b), "{ids:?}");
+        assert!(ids[0] > PointerId::PRIMARY, "{ids:?}");
+    }
+
+    #[test]
+    fn a_finger_that_is_released_only_leaves_while_another_is_down() {
+        let mut hand = Hand::new();
+        hand.finger(0, Pressed, 2, 10.0);
+        hand.finger(0, Pressed, 3, 200.0);
+        hand.finger(10, Released, 2, 10.0);
+        assert_eq!(left(&mut hand, 10, 2), None);
+    }
+
+    #[test]
+    fn one_finger_of_two_is_cancelled() {
+        let mut hand = Hand::new();
+        hand.finger(0, Pressed, 2, 10.0);
+        hand.finger(0, Pressed, 3, 200.0);
+        let cancelled = left(&mut hand, 10, 2).expect("a cancel");
+        assert_eq!(cancelled.pointer_id, PointerId::new(4));
+        assert_eq!(hand.finger_moves(20, 3, 210.0), 1, "still down");
+        hand.finger(30, Released, 3, 210.0);
+        assert_eq!(left(&mut hand, 30, 3), None);
+    }
+
     #[test]
     fn a_cancelled_finger_loses_its_count_and_the_others_keep_theirs() {
         let mut hand = Hand::new();
         hand.finger(0, Pressed, 1, 10.0);
         hand.finger(10, Released, 1, 10.0);
-        let at = hand.start + Duration::from_millis(20);
-        let press = WindowEvent::PointerButton {
-            device_id: None,
-            state: Pressed,
-            position: (200.0, 10.0).into(),
-            primary: true,
-            button: ButtonSource::Touch {
-                finger_id: FingerId::from_raw(2),
-                force: None,
-            },
-            is_macos_activation_click: false,
-        };
-        let down = match hand.reducer.reduce_at(1.0, &press, at) {
-            Some(WindowEventTranslation::Pointer(PointerEvent::Down(down))) => down,
-            other => panic!("not a pointer down: {other:?}"),
-        };
+        hand.finger(20, Pressed, 2, 200.0);
         assert_eq!(hand.finger_moves(30, 2, 200.0), 1);
-        let cancel = PointerEvent::Cancel(down.pointer);
-        hand.reducer.counter.attach_count(1.0, cancel);
+        hand.does(30, &finger_leaves(2));
         assert_eq!(hand.finger_moves(40, 2, 200.0), 0);
         assert_eq!(hand.finger(50, Pressed, 3, 10.0), 2);
     }
@@ -955,7 +1024,6 @@ mod tests {
     #[test]
     fn a_tap_and_a_click_do_not_count_up() {
         let mut hand = Hand::new();
-        // The mouse's own id is 1.
         assert_eq!(hand.finger(0, Pressed, 1, 10.0), 1);
         assert_eq!(hand.finger(10, Released, 1, 10.0), 1);
         assert_eq!(hand.clicks(20, 10.0, Left), nth(1));
