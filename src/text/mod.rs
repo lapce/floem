@@ -11,14 +11,12 @@
 
 use std::ops::Range;
 
-#[expect(dead_code, reason = "the text views come next")]
-mod field;
-#[expect(dead_code, reason = "the text views come next")]
-mod keys;
+pub(crate) mod field;
+pub(crate) mod keys;
 mod layout;
 mod layout_state;
 #[expect(dead_code, reason = "the text views come next")]
-mod lines;
+pub(crate) mod lines;
 mod placement;
 
 pub use floem_renderer::text::{

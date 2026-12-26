@@ -335,13 +335,18 @@ impl TextLines {
         });
     }
 
-    /// The text's length.
     /// The width that the lines are wrapped to.
     #[cfg(test)]
     pub fn width(&self) -> Option<f32> {
         self.width
     }
 
+    #[cfg(test)]
+    pub fn with_layout<O>(&self, line: usize, with: impl FnOnce(&TextLayout) -> O) -> O {
+        with(&self.found(line).line.layout.borrow())
+    }
+
+    /// The text's length.
     pub fn len(&self) -> usize {
         self.tree.info().bytes
     }
@@ -357,6 +362,14 @@ impl TextLines {
     pub fn size(&self) -> Size {
         let sums = self.tree.info();
         Size::new(sums.width, sums.height)
+    }
+
+    /// The top and height of the box that `edge` gives, from the first line to the last.
+    pub fn text_box_at(&self, edge: TextBoxEdge) -> (f32, f32) {
+        let (first, last) = (self.found(0), self.found(self.line_count() - 1));
+        let top = first.line.layout.borrow().text_box_at(edge).0;
+        let (last_top, height) = last.line.layout.borrow().text_box_at(edge);
+        (top, last.top() as f32 + last_top + height - top)
     }
 
     /// The line `offset` is in, by its number. The text's end is in the last one.

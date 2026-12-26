@@ -121,6 +121,8 @@ pub use overlay::*;
 mod stack;
 pub use stack::*;
 
+#[expect(dead_code, reason = "the text views come next")]
+mod text_edit;
 mod text_input;
 pub use text_input::*;
 

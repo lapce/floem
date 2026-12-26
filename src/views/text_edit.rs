@@ -1,0 +1,697 @@
+//! What a view of an edited text does whether it shows one line or many: the pointer, the keys,
+//! an input method, the focus and its caret, whose value wins, and painting.
+//!
+//! It neither scrolls nor lays out: the view around it does, and says where the text stands.
+
+use std::any::Any;
+use std::cell::RefCell;
+use std::ops::Range;
+use std::rc::Rc;
+
+use floem_editor_core::editor::EditType;
+use floem_renderer::Renderer;
+use peniko::color::palette;
+use peniko::kurbo::{Point, Rect, Size};
+use peniko::{Brush, Color};
+use ui_events::keyboard::{Key, KeyState, KeyboardEvent, Modifiers, NamedKey};
+use ui_events::pointer::{
+    PointerButton, PointerButtonEvent, PointerEvent, PointerId, PointerInfo, PointerType,
+};
+
+use crate::app::headless::now_here;
+use crate::context::{EventCx, PaintCx, StyleCx};
+use crate::event::{
+    AccessibilityAction, Event, EventPropagation, FocusEvent, ImeEvent, InteractionEvent, KeyEvent,
+    Phases, RouteKind,
+};
+use crate::platform::{Duration, Instant};
+use crate::style::{
+    FontFamily, FontProps, FontStyle, FontWeight, LineHeight, PropExtractorExt, SelectionStyle,
+    Style, StyleClass, TextAlignProp, TextBoxEdgeProp, TextCenterEdgeProp, TextColor,
+};
+use crate::text::field::{Preedit, TextField};
+use crate::text::keys::{KeyCommand, System, command};
+use crate::text::lines::{Caret, LineStyle, TextLines};
+use crate::text::{Affinity, Attrs, AttrsList, FamilyOwned, TextBoxEdge};
+use crate::timer::Timer;
+use crate::view::{ValueSource, ViewId};
+use crate::{Clipboard, prop_extractor};
+
+use super::PlaceholderTextClass;
+
+prop_extractor! {
+    Look {
+        text_align: TextAlignProp,
+        text_center_edge: TextCenterEdgeProp,
+        text_box_edge: TextBoxEdgeProp,
+        line_height: LineHeight,
+    }
+}
+
+prop_extractor! {
+    Ink {
+        color: TextColor,
+    }
+}
+
+prop_extractor! {
+    PlaceholderLook {
+        font_weight: FontWeight,
+        font_style: FontStyle,
+        font_family: FontFamily,
+        text_align: TextAlignProp,
+    }
+}
+
+const BLINK: Duration = Duration::from_millis(500);
+const CARET_WIDTH: f64 = 1.5;
+/// How far a pointer goes after a double click before it selects letter by letter.
+const DRAG_DISTANCE: f64 = 4.0;
+const TAB_WIDTH: usize = 8;
+
+/// Where the text is in the view that has the focus.
+#[derive(Clone, Copy)]
+pub(crate) struct Place {
+    /// Where the first line's top left stands, with what is scrolled taken off.
+    pub origin: Point,
+    /// The height that Page Up and Page Down go by, in a text of many lines.
+    pub page: Option<f64>,
+}
+
+enum Message {
+    Value(String),
+    Placeholder(String),
+    /// The messages of the turn in which a change was told are through.
+    TurnEnds,
+    Blink(Timer),
+}
+
+/// A press that is held.
+struct Drag {
+    pointer: Option<PointerId>,
+    from: Point,
+    count: u8,
+}
+
+pub(crate) struct TextEdit {
+    /// The view that has the focus.
+    id: ViewId,
+    field: TextField,
+    one_line: bool,
+    /// The event that tells of a change, with the text.
+    changed_event: fn(String) -> Event,
+    /// Set while an event is handled that changes the text.
+    changed: bool,
+    /// The changes told in this turn: a value that comes before their end answers them.
+    told: usize,
+    placeholder: Option<(String, TextLines)>,
+    width: Option<f32>,
+
+    font: FontProps,
+    look: Look,
+    ink: Ink,
+    placeholder_look: PlaceholderLook,
+    placeholder_ink: Ink,
+    selection: SelectionStyle,
+
+    focused: bool,
+    drag: Option<Drag>,
+    /// Where a finger was lifted, until it is known whether that is a tap.
+    lifted: Option<(Point, u8)>,
+    acted_at: Instant,
+    blink: Option<Timer>,
+    input_window: Option<(Point, Size)>,
+}
+
+impl TextEdit {
+    /// An edited text in the view `id`, which holds `value` and takes it over each time it is set.
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn new(
+        id: ViewId,
+        one_line: bool,
+        value: ValueSource<String>,
+        changed_event: fn(String) -> Event,
+    ) -> Rc<RefCell<Self>> {
+        let text = value.follow(move |value| id.update_state(Message::Value(value)));
+        let style = LineStyle {
+            attrs: AttrsList::new(Attrs::new()),
+            align: None,
+            tab_width: TAB_WIDTH,
+            center_edge: TextBoxEdge::default(),
+        };
+        Rc::new(RefCell::new(Self {
+            id,
+            field: TextField::new(&text, one_line, style, None),
+            one_line,
+            changed_event,
+            changed: false,
+            told: 0,
+            placeholder: None,
+            width: None,
+            font: FontProps::default(),
+            look: Look::default(),
+            ink: Ink::default(),
+            placeholder_look: PlaceholderLook::default(),
+            placeholder_ink: Ink::default(),
+            selection: SelectionStyle::default(),
+            focused: false,
+            drag: None,
+            lifted: None,
+            acted_at: now_here(),
+            blink: None,
+            input_window: None,
+        }))
+    }
+
+    pub fn text(&self) -> String {
+        self.field.text()
+    }
+
+    /// Shows `text` while there is no text of its own.
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn follow_placeholder(&mut self, text: ValueSource<String>) {
+        let id = self.id;
+        let text = text.follow(move |text| id.update_state(Message::Placeholder(text)));
+        self.set_placeholder(text);
+    }
+
+    fn set_placeholder(&mut self, text: String) {
+        let lines = TextLines::new(&text.as_str().into(), self.placeholder_style(), self.width);
+        self.placeholder = Some((text, lines));
+        self.id.request_semantics();
+    }
+
+    /// Whether an input method shows text here that it has not committed: Enter is its key then.
+    pub fn is_composing(&self) -> bool {
+        self.field.preedit().is_some()
+    }
+
+    // -- What is shown --
+
+    /// The lines that are shown: the placeholder's while there is no text.
+    pub fn lines(&self) -> &TextLines {
+        match &self.placeholder {
+            Some((_, lines)) if self.shows_placeholder() => lines,
+            _ => self.field.lines(),
+        }
+    }
+
+    pub fn shows_placeholder(&self) -> bool {
+        self.placeholder.is_some() && self.field.is_empty() && self.field.preedit().is_none()
+    }
+
+    /// The width that the lines are wrapped to and aligned in.
+    pub fn set_width(&mut self, width: Option<f32>) {
+        if self.width == width {
+            return;
+        }
+        self.width = width;
+        self.field.set_width(width);
+        if let Some((_, lines)) = &mut self.placeholder {
+            lines.set_width(width);
+        }
+    }
+
+    pub fn is_aligned(&self) -> bool {
+        if self.shows_placeholder() {
+            self.placeholder_look.text_align().is_some()
+        } else {
+            self.look.text_align().is_some()
+        }
+    }
+
+    pub fn text_box_edge(&self) -> TextBoxEdge {
+        self.look.text_box_edge()
+    }
+
+    fn caret(&self) -> Caret {
+        if self.shows_placeholder() {
+            self.lines().caret(0, Affinity::Upstream)
+        } else {
+            self.field.caret()
+        }
+    }
+
+    /// Where the caret is drawn in the view that `origin` is a place in.
+    pub fn caret_rect(&self, origin: Point) -> Rect {
+        let caret = self.caret();
+        Rect::new(caret.x, caret.top, caret.x + CARET_WIDTH, caret.bottom) + origin.to_vec2()
+    }
+
+    /// Puts the input method's window at the caret.
+    pub fn place_input_window(&mut self, origin: Point) {
+        if !self.focused {
+            return;
+        }
+        let caret = self.caret_rect(origin);
+        let width = self.field.preedit_range().map_or(0.0, |range| {
+            let start = self.field.lines().caret(range.start, Affinity::Upstream);
+            let end = self.field.lines().caret(range.end, Affinity::Upstream);
+            if start.row == end.row {
+                (end.x - start.x).abs()
+            } else {
+                0.0
+            }
+        });
+        let at = self.id.visual_origin() + caret.origin().to_vec2();
+        let window = (at, Size::new(width, caret.height()));
+        if self.input_window != Some(window) {
+            self.id.window().set_ime_cursor_area(window.0, window.1);
+            self.input_window = Some(window);
+        }
+    }
+
+    // -- The view's passes --
+
+    /// Takes a message to the view. Returns whether the text is to be laid out again, or the
+    /// message if it is another's.
+    pub fn update(&mut self, state: Box<dyn Any>) -> Result<bool, Box<dyn Any>> {
+        match *state.downcast::<Message>()? {
+            Message::Value(value) => {
+                let differs = self.field.set_value(&value, self.told > 0);
+                if differs {
+                    self.id.request_semantics();
+                }
+                return Ok(differs);
+            }
+            Message::Placeholder(text) => {
+                self.set_placeholder(text);
+                return Ok(true);
+            }
+            Message::TurnEnds => self.told -= 1,
+            Message::Blink(timer) if self.blink == Some(timer) => self.blink = None,
+            Message::Blink(_) => {}
+        }
+        Ok(false)
+    }
+
+    /// Reads the view's style. Returns whether the text is to be laid out again.
+    pub fn read_style(&mut self, cx: &mut StyleCx<'_>) -> bool {
+        let style = cx.style();
+        let placeholder =
+            cx.resolve_nested_maps(Style::new(), &[PlaceholderTextClass::class_ref()], self.id);
+
+        let font = self.font.read(cx);
+        let look = self.look.read(cx) || font;
+        let placeholder_look = self.placeholder_look.read_style(cx, &placeholder) || look;
+        if look {
+            self.field.set_style(LineStyle {
+                attrs: self.attrs(None),
+                align: self.look.text_align(),
+                tab_width: TAB_WIDTH,
+                center_edge: self.look.text_center_edge(),
+            });
+        }
+        if placeholder_look {
+            let style = self.placeholder_style();
+            if let Some((_, lines)) = &mut self.placeholder {
+                lines.set_style(style);
+            }
+        }
+
+        // Each is read, so no `||`.
+        let ink = self.ink.read(cx)
+            | self.placeholder_ink.read_style(cx, &placeholder)
+            | self.selection.read_style(cx, &style);
+        if ink {
+            cx.window_state.request_paint(self.id);
+        }
+        look || placeholder_look
+    }
+
+    fn placeholder_style(&self) -> LineStyle {
+        LineStyle {
+            attrs: self.attrs(Some(&self.placeholder_look)),
+            align: self.placeholder_look.text_align(),
+            tab_width: TAB_WIDTH,
+            center_edge: self.look.text_center_edge(),
+        }
+    }
+
+    /// What the text is written in, where the placeholder's own look does not say otherwise.
+    fn attrs(&self, placeholder: Option<&PlaceholderLook>) -> AttrsList {
+        let mut attrs = Attrs::new().font_size(self.font.size() as f32);
+        if !self.one_line {
+            attrs = attrs.line_height(self.look.line_height());
+        }
+        let style = placeholder.and_then(|look| look.font_style());
+        if let Some(style) = style.or(self.font.style()) {
+            attrs = attrs.font_style(style);
+        }
+        let weight = placeholder.and_then(|look| look.font_weight());
+        if let Some(weight) = weight.or(self.font.weight()) {
+            attrs = attrs.weight(weight);
+        }
+        let family = placeholder.and_then(|look| look.font_family().clone());
+        let family: Option<Vec<FamilyOwned>> = family
+            .or(self.font.family().clone())
+            .map(|family| FamilyOwned::parse_list(&family).collect());
+        if let Some(family) = &family {
+            attrs = attrs.family(family);
+        }
+        AttrsList::new(attrs)
+    }
+
+    /// Paints what is in the heights `shown` of the text, with its top left at `origin`.
+    pub fn paint(&mut self, cx: &mut PaintCx<'_>, origin: Point, shown: Range<f64>) {
+        let focused = cx.window_state.is_focused(self.id);
+        let selects = match self.field.preedit() {
+            Some(preedit) => preedit.cursor.is_some_and(|(start, end)| start != end),
+            None => !self.field.selected().is_caret(),
+        };
+        let at = origin.to_vec2();
+        if focused && selects {
+            let color = self.selection.selection_color();
+            let radius = self.selection.corner_radius();
+            self.field.selection_boxes(shown.clone(), |rect| {
+                cx.fill(&(rect + at).to_rounded_rect(radius), &color, 0.0);
+            });
+        }
+
+        let color = self.ink.color().unwrap_or(palette::css::BLACK);
+        let shown_color: Color = if self.shows_placeholder() {
+            self.placeholder_ink.color().unwrap_or(palette::css::BLACK)
+        } else {
+            color
+        };
+        self.lines().draw(cx, origin, shown.clone(), shown_color);
+
+        if let Some(preedit) = self.field.preedit_range() {
+            let caret = self
+                .field
+                .lines()
+                .caret(preedit.start, Affinity::Downstream);
+            let below = caret.baseline - caret.top;
+            self.field.lines().selection_boxes(preedit, shown, |rect| {
+                let y = rect.y0 + below;
+                let line = Rect::new(rect.x0, y, rect.x1, y + 1.0) + at;
+                cx.fill(&line, &Brush::Solid(color), 0.0);
+            });
+        }
+    }
+
+    /// Paints the caret, and paints again when it is to go or to come back.
+    pub fn paint_caret(&mut self, cx: &mut PaintCx<'_>, origin: Point) {
+        let selects = match self.field.preedit() {
+            Some(preedit) => preedit.cursor.is_some_and(|(start, end)| start != end),
+            None => !self.field.selected().is_caret(),
+        };
+        if selects || !cx.window_state.is_focused(self.id) {
+            return;
+        }
+        let since = now_here().saturating_duration_since(self.acted_at);
+        if (since.as_millis() / BLINK.as_millis()).is_multiple_of(2) {
+            let state = self.id.state();
+            let color = state.borrow().combined_style.builtin().cursor_color();
+            cx.fill(&self.caret_rect(origin), &color, 0.0);
+        }
+        if self.blink.is_none() {
+            let id = self.id;
+            self.blink = Some(Timer::after_with_itself(BLINK, move |timer| {
+                id.update_state(Message::Blink(timer));
+                id.request_paint();
+            }));
+        }
+    }
+
+    pub fn semantics(&self, node: &mut accesskit::Node) {
+        node.set_value(self.text());
+        if let Some((placeholder, _)) = &self.placeholder {
+            node.set_placeholder(placeholder.as_str());
+        }
+        node.add_action(accesskit::Action::SetValue);
+        node.add_action(accesskit::Action::ReplaceSelectedText);
+    }
+
+    // -- Events --
+
+    /// Handles an event of the view that has the focus. Enter is that view's own.
+    ///
+    /// Returns `None` where the event does nothing here. Else the text, the caret or the
+    /// selection may have changed: the view lays out, brings the caret into view and calls
+    /// [`place_input_window`](Self::place_input_window), and then returns what this returns.
+    pub fn event(&mut self, cx: &mut EventCx<'_>, place: &Place) -> Option<EventPropagation> {
+        self.act(cx, |edit, cx| edit.handle(cx, place))
+    }
+
+    /// Puts in a line break, as [`event`](Self::event) would.
+    pub fn insert_break(&mut self, cx: &mut EventCx<'_>) -> Option<EventPropagation> {
+        self.act(cx, |edit, _| {
+            edit.commit_preedit();
+            edit.changed |= edit.field.insert_break();
+            Some(EventPropagation::Stop)
+        })
+    }
+
+    /// Runs `handle`, and tells of the text if that changed it.
+    fn act(
+        &mut self,
+        cx: &mut EventCx<'_>,
+        handle: impl FnOnce(&mut Self, &mut EventCx<'_>) -> Option<EventPropagation>,
+    ) -> Option<EventPropagation> {
+        let mut done = handle(self, cx);
+        if std::mem::take(&mut self.changed) {
+            self.id.route_event_with_caused_by(
+                (self.changed_event)(self.text()),
+                RouteKind::Directed {
+                    target: self.id.element_id(),
+                    phases: Phases::TARGET,
+                },
+                Some(cx.event.clone()),
+            );
+            self.told += 1;
+            // Comes after all that the change sets off in this turn.
+            self.id.update_state_deferred(Message::TurnEnds);
+            self.id.request_semantics();
+            done = done.or(Some(EventPropagation::Stop));
+        }
+        if done.is_some() {
+            self.acted_at = now_here();
+        }
+        done
+    }
+
+    fn handle(&mut self, cx: &mut EventCx<'_>, place: &Place) -> Option<EventPropagation> {
+        if let Some(action) = AccessibilityAction::extract(&cx.event) {
+            return self.perform(&action.request);
+        }
+        let in_text = |point: Point| point - place.origin.to_vec2();
+        match &cx.event {
+            Event::Pointer(PointerEvent::Down(PointerButtonEvent {
+                button: Some(PointerButton::Primary),
+                state,
+                pointer,
+                ..
+            })) => {
+                self.lifted = None;
+                if pointer.pointer_type == PointerType::Touch {
+                    return None;
+                }
+                if let Some(pointer) = pointer.pointer_id {
+                    cx.window_state.set_pointer_capture(pointer, self.id);
+                }
+                let point = state.logical_point();
+                self.drag = Some(Drag {
+                    pointer: pointer.pointer_id,
+                    from: point,
+                    count: state.count,
+                });
+                let select = state.modifiers.contains(Modifiers::SHIFT);
+                self.press(in_text(point), state.count, select);
+                Some(EventPropagation::Stop)
+            }
+            Event::Pointer(PointerEvent::Move(moved)) => {
+                let drag = self.drag.as_mut()?;
+                if moved.pointer.pointer_id != drag.pointer || !cx.window_state.has_capture(self.id)
+                {
+                    return None;
+                }
+                let point = moved.current.logical_point();
+                if drag.count > 1 {
+                    if drag.from.distance(point) < DRAG_DISTANCE {
+                        return None;
+                    }
+                    drag.count = 1;
+                }
+                let before = (self.field.selected(), self.caret());
+                self.commit_preedit();
+                self.field.drag(in_text(point));
+                (before != (self.field.selected(), self.caret()))
+                    .then_some(EventPropagation::Continue)
+            }
+            Event::Pointer(PointerEvent::Up(PointerButtonEvent {
+                button: Some(PointerButton::Primary),
+                state,
+                pointer,
+                ..
+            })) => {
+                if pointer.pointer_type == PointerType::Touch {
+                    self.lifted = Some((state.logical_point(), state.count));
+                }
+                self.release(pointer);
+                None
+            }
+            Event::Pointer(PointerEvent::Cancel(pointer)) => {
+                self.lifted = None;
+                self.release(pointer);
+                None
+            }
+            // A finger may be about to scroll, so its press counts once it is a tap.
+            Event::Interaction(InteractionEvent::Click) => {
+                let (point, count) = self.lifted.take()?;
+                self.press(in_text(point), count, false);
+                Some(EventPropagation::Continue)
+            }
+            Event::Key(KeyEvent {
+                event:
+                    event @ KeyboardEvent {
+                        state: KeyState::Down,
+                        ..
+                    },
+                ..
+            }) => {
+                if !cx.window_state.is_focused(self.id) {
+                    return None;
+                }
+                if event.key == Key::Named(NamedKey::Escape) {
+                    self.id.clear_focus();
+                    return Some(EventPropagation::Stop);
+                }
+                let command = command(System::HERE, event, place.page)?;
+                self.run(command).then_some(EventPropagation::Stop)
+            }
+            Event::Ime(event) if self.focused => self.compose(event),
+            Event::Focus(event) => {
+                self.input_window = None;
+                match event {
+                    FocusEvent::Gained(by_keyboard) => {
+                        self.id.window().set_ime_allowed(true);
+                        self.focused = true;
+                        // For what is typed next to take its place.
+                        if *by_keyboard && self.one_line {
+                            self.field.select_all();
+                        }
+                    }
+                    FocusEvent::Lost => {
+                        self.id.window().set_ime_allowed(false);
+                        self.focused = false;
+                        self.commit_preedit();
+                        self.field.end_undo_step();
+                        self.drag = None;
+                        if let Some(timer) = self.blink.take() {
+                            timer.cancel();
+                        }
+                    }
+                }
+                Some(EventPropagation::Stop)
+            }
+            _ => None,
+        }
+    }
+
+    fn press(&mut self, point: Point, count: u8, select: bool) {
+        self.commit_preedit();
+        self.field.press(point, count, select);
+    }
+
+    fn release(&mut self, pointer: &PointerInfo) {
+        self.drag.take_if(|drag| drag.pointer == pointer.pointer_id);
+    }
+
+    /// Does what a key asks. Returns whether the key is used up.
+    fn run(&mut self, command: KeyCommand) -> bool {
+        self.commit_preedit();
+        match command {
+            KeyCommand::Go { motion, select } => {
+                let before = (self.field.selected(), self.caret());
+                self.field.go(motion, select);
+                return before != (self.field.selected(), self.caret());
+            }
+            KeyCommand::SelectAll => self.field.select_all(),
+            KeyCommand::Copy => self.copy(),
+            KeyCommand::Cut => {
+                self.copy();
+                self.changed |= self.field.delete_selected(EditType::Cut);
+            }
+            KeyCommand::Paste => {
+                let Ok(text) = Clipboard::get_contents() else {
+                    return false;
+                };
+                return self.edit(|field| !text.is_empty() && field.paste(&text));
+            }
+            KeyCommand::Type(text) => return self.edit(|field| field.type_text(&text)),
+            KeyCommand::Delete(motion) => return self.edit(|field| field.delete(motion)),
+            KeyCommand::Undo => return self.edit(TextField::undo),
+            KeyCommand::Redo => return self.edit(TextField::redo),
+        }
+        true
+    }
+
+    fn edit(&mut self, edit: impl FnOnce(&mut TextField) -> bool) -> bool {
+        let changed = edit(&mut self.field);
+        self.changed |= changed;
+        changed
+    }
+
+    fn copy(&self) {
+        if !self.field.selected().is_caret() {
+            let _ = Clipboard::set_contents(self.field.selected_text());
+        }
+    }
+
+    fn compose(&mut self, event: &ImeEvent) -> Option<EventPropagation> {
+        match event {
+            ImeEvent::Preedit { text, cursor } => {
+                let had = self.field.preedit().is_some();
+                let preedit = Preedit {
+                    text: text.clone(),
+                    cursor: *cursor,
+                };
+                self.changed |= self.field.set_preedit(Some(preedit));
+                if !had && self.field.preedit().is_none() {
+                    return None;
+                }
+            }
+            ImeEvent::Commit(text) => self.changed |= self.field.commit(text),
+            ImeEvent::DeleteSurrounding {
+                before_bytes,
+                after_bytes,
+            } => self.changed |= self.field.delete_around(*before_bytes, *after_bytes),
+            _ => return None,
+        }
+        Some(EventPropagation::Stop)
+    }
+
+    /// Makes what an input method shows part of the text, before something else than the input
+    /// method changes it.
+    fn commit_preedit(&mut self) {
+        if self.field.preedit().is_none() {
+            return;
+        }
+        self.changed |= self.field.commit_preedit();
+        if self.focused {
+            // Has the input method drop what it still shows.
+            self.id.window().set_ime_allowed(false);
+            self.id.window().set_ime_allowed(true);
+        }
+    }
+
+    fn perform(&mut self, request: &accesskit::ActionRequest) -> Option<EventPropagation> {
+        let Some(accesskit::ActionData::Value(text)) = &request.data else {
+            return None;
+        };
+        if !matches!(
+            request.action,
+            accesskit::Action::SetValue | accesskit::Action::ReplaceSelectedText
+        ) {
+            return None;
+        }
+        self.commit_preedit();
+        self.changed |= if request.action == accesskit::Action::SetValue {
+            self.field.replace_all(text)
+        } else {
+            self.field.paste(text)
+        };
+        Some(EventPropagation::Stop)
+    }
+}
