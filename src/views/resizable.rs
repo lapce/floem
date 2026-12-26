@@ -191,7 +191,7 @@ impl Handle {
                 before.update_state(PaneMessage::ClearBasis);
                 after.update_state(PaneMessage::ClearBasis);
             }
-            Event::Pointer(PointerEvent::Down(e)) if crate::event::is_first_button(e.button) => {
+            Event::Pointer(PointerEvent::Down(e)) if crate::event::is_first_button(e) => {
                 if let Some(pointer_id) = e.pointer.pointer_id {
                     cx.window_state
                         .set_pointer_capture(pointer_id, self.element_id);

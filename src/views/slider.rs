@@ -8,7 +8,7 @@ use peniko::Brush;
 use peniko::color::palette;
 use peniko::kurbo::{Circle, Point, RoundedRect, RoundedRectRadii};
 use ui_events::keyboard::{Key, KeyState, KeyboardEvent, NamedKey};
-use ui_events::pointer::{PointerButtonEvent, PointerEvent};
+use ui_events::pointer::PointerEvent;
 
 use crate::custom_event;
 use crate::event::CustomEvent;
@@ -327,22 +327,18 @@ impl View for Slider {
             self.perform_accessibility_action(&action.request)
         } else {
             match &cx.event {
-                Event::Pointer(PointerEvent::Down(PointerButtonEvent {
-                    button,
-                    state,
-                    pointer,
-                })) if is_first_button(*button) => {
-                    if let Some(pointer_id) = pointer.pointer_id {
+                Event::Pointer(PointerEvent::Down(press)) if is_first_button(press) => {
+                    if let Some(pointer_id) = press.pointer.pointer_id {
                         cx.window_state.set_pointer_capture(pointer_id, self.id);
                     }
                     self.held = true;
-                    self.update_state_from_mouse_pos(state.logical_point().x);
+                    self.update_state_from_mouse_pos(press.state.logical_point().x);
                     true
                 }
-                Event::Pointer(PointerEvent::Up(PointerButtonEvent { state, .. })) => {
+                Event::Pointer(PointerEvent::Up(release)) if is_first_button(release) => {
                     let changed = self.held;
                     if self.held {
-                        self.update_state_from_mouse_pos(state.logical_point().x);
+                        self.update_state_from_mouse_pos(release.state.logical_point().x);
                         self.clamp_percent();
                     }
                     self.held = false;

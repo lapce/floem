@@ -30,7 +30,7 @@ impl DragResizeWindowArea {
     pub fn new(direction: ResizeDirection) -> Self {
         DragResizeWindowArea { id: ViewId::new() }
             .on_event_stop(listener::PointerDown, move |_, press| {
-                if crate::event::is_first_button(press.button) {
+                if crate::event::is_first_button(press) {
                     Window::current().drag_resize(direction)
                 }
             })

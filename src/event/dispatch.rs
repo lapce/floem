@@ -1386,9 +1386,14 @@ impl RouteCx<'_, '_> {
             }
         }
 
-        // Pointer up — end drag and release capture.
+        // Pointer up — end drag and release capture. Another button that goes up while the first
+        // is still down ends neither.
         let pe = match &self.event {
-            Event::Pointer(PointerEvent::Up(pe)) => Some(pe.clone()),
+            Event::Pointer(PointerEvent::Up(pe))
+                if !pe.state.buttons.contains(PointerButton::Primary) =>
+            {
+                Some(pe.clone())
+            }
             _ => None,
         };
         if let Some(pe) = pe {

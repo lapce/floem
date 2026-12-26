@@ -118,7 +118,7 @@ impl Handle {
         inset: f64,
     ) {
         match &cx.event {
-            Event::Pointer(PointerEvent::Down(e)) if is_first_button(e.button) => {
+            Event::Pointer(PointerEvent::Down(e)) if is_first_button(e) => {
                 if let Some(pointer_id) = e.pointer.pointer_id {
                     cx.window_state
                         .set_pointer_capture(pointer_id, self.element_id);
@@ -399,7 +399,7 @@ impl View for ToggleButton {
         } else {
             // Click on the track — move handle to click position then capture
             if let Event::Pointer(PointerEvent::Down(pbe)) = &cx.event
-                && is_first_button(pbe.button)
+                && is_first_button(pbe)
             {
                 let old_state = self.state;
                 self.handle.position = pbe.state.logical_point().x;

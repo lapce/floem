@@ -32,7 +32,7 @@ use peniko::Brush;
 use taffy::Overflow;
 use ui_events::{
     keyboard::{Key, KeyboardEvent, Modifiers},
-    pointer::{PointerButton, PointerButtonEvent},
+    pointer::PointerButton,
 };
 use winit::keyboard::NamedKey;
 
@@ -1391,26 +1391,18 @@ fn editor_content(
             .on_event_cont(listener::FocusLost, move |_, _| {
                 editor.with_untracked(|ed| ed.editor_view_focus_lost.notify())
             })
-            .on_event_cont(
-                listener::PointerDown,
-                move |cx,
-                      PointerButtonEvent {
-                          button,
-                          state,
-                          pointer,
-                      }| {
-                    if let Some(pointer_id) = pointer.pointer_id {
-                        cx.request_pointer_capture(pointer_id);
-                    }
-                    id.request_focus();
-                    id.request_paint();
-                    if is_first_button(*button) {
-                        editor.get_untracked().pointer_down_primary(state);
-                    } else if *button == Some(PointerButton::Secondary) {
-                        editor.get_untracked().right_click(state);
-                    }
-                },
-            )
+            .on_event_cont(listener::PointerDown, move |cx, press| {
+                if let Some(pointer_id) = press.pointer.pointer_id {
+                    cx.request_pointer_capture(pointer_id);
+                }
+                id.request_focus();
+                id.request_paint();
+                if is_first_button(press) {
+                    editor.get_untracked().pointer_down_primary(&press.state);
+                } else if press.button == Some(PointerButton::Secondary) {
+                    editor.get_untracked().right_click(&press.state);
+                }
+            })
             .on_event_cont(listener::PointerMove, move |_cx, pu| {
                 let editor = editor.get_untracked();
                 if editor.active.get_untracked() {
@@ -1418,14 +1410,15 @@ fn editor_content(
                 }
                 editor.pointer_move(&pu.current);
             })
-            .on_event_cont(
-                listener::PointerUp,
-                move |_cx, PointerButtonEvent { button, state, .. }| {
-                    if is_first_button(*button) {
-                        editor.get_untracked().pointer_up(state);
-                    }
-                },
-            )
+            .on_event_cont(listener::PointerUp, move |_cx, release| {
+                if is_first_button(release) {
+                    editor.get_untracked().pointer_up(&release.state);
+                }
+            })
+            // A finger that the system takes away has no release.
+            .on_event_cont(listener::LostPointerCapture, move |_, _| {
+                editor.get_untracked().active.set(false);
+            })
             .on_event(
                 listener::KeyDown,
                 move |cx,

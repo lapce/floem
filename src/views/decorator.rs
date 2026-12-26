@@ -268,7 +268,7 @@ pub trait Decorators: IntoView {
     ) -> Self::Intermediate {
         self.on_event_stop(listener::PointerDown, |cx, pbe| {
             if let Some(pointer_id) = pbe.pointer.pointer_id
-                && crate::event::is_first_button(pbe.button)
+                && crate::event::is_first_button(pbe)
             {
                 cx.request_pointer_capture(pointer_id);
             }

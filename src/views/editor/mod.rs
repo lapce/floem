@@ -2122,6 +2122,42 @@ mod tests {
     }
 
     #[test]
+    fn a_release_outside_of_the_editor_ends_the_selection() {
+        use winit::event::{ElementState, MouseButton};
+        let (mut harness, editor, at) = pressed_editor("one two three four five");
+        let (x, y) = at(4);
+        harness.pointer_down(x, y);
+        for state in [ElementState::Pressed, ElementState::Released] {
+            harness.mouse_button(x, y, state, MouseButton::Middle);
+        }
+        harness.pointer_move(x, 500.0);
+        harness.pointer_up(x, 500.0);
+        let ended = selected(&editor);
+        harness.pointer_move(at(20).0, y);
+        assert_eq!(selected(&editor), ended);
+    }
+
+    #[test]
+    fn a_finger_that_the_system_takes_away_ends_the_selection() {
+        use ui_events::pointer::{PointerEvent, PointerId, PointerInfo, PointerType};
+        let (mut harness, editor, at) = pressed_editor("one two three four five");
+        let (x, y) = at(4);
+        harness.touch_down(x, y);
+        // Every id that the harness's finger can have.
+        for id in 1..4 {
+            harness.dispatch_event(crate::event::Event::Pointer(PointerEvent::Cancel(
+                PointerInfo {
+                    pointer_id: PointerId::new(id),
+                    persistent_device_id: None,
+                    pointer_type: PointerType::Touch,
+                },
+            )));
+        }
+        harness.pointer_move(at(20).0, y);
+        assert_eq!(selected(&editor), (4, 4));
+    }
+
+    #[test]
     fn a_tap_places_the_caret() {
         let (mut harness, editor, at) = pressed_editor("one two three four five");
         harness.tap(at(13).0, at(13).1);

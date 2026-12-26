@@ -5,7 +5,7 @@ use ui_events::{
     keyboard::{Code, KeyState, KeyboardEvent},
     pointer::{
         PointerButton, PointerButtonEvent, PointerEvent, PointerGestureEvent, PointerInfo,
-        PointerState, PointerUpdate,
+        PointerState, PointerType, PointerUpdate,
     },
 };
 use winit::window::Theme;
@@ -41,9 +41,13 @@ pub use dispatch::*;
 
 use crate::ElementId;
 
-/// Whether a press does what the mouse's first button does. A finger has no button.
-pub(crate) fn is_first_button(button: Option<PointerButton>) -> bool {
-    matches!(button, None | Some(PointerButton::Primary))
+/// Whether a press or a release is of the mouse's first button, or of a finger, which has none.
+pub(crate) fn is_first_button(press: &PointerButtonEvent) -> bool {
+    match press.button {
+        Some(button) => button == PointerButton::Primary,
+        // Some buttons of a mouse have no name either.
+        None => press.pointer.pointer_type != PointerType::Mouse,
+    }
 }
 
 use std::any::Any;
