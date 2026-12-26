@@ -1998,7 +1998,6 @@ dependencies = [
  "bitflags 2.11.0",
  "floem_rope",
  "floem_style",
- "itertools 0.14.0",
  "memchr",
  "serde",
  "strum",

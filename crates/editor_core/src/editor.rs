@@ -1,7 +1,6 @@
 use std::{borrow::Cow, collections::HashSet, iter, ops::Range};
 
 use floem_rope::{DeltaElement, Rope, RopeDelta};
-use itertools::Itertools;
 
 use crate::{
     buffer::{Buffer, InvalLines, rope_text::RopeText},
@@ -190,6 +189,8 @@ impl Action {
 
                 // "Late edits" - characters to be inserted after particular regions
                 let mut edits_after = vec![];
+                // The regions that a pair goes around.
+                let mut surrounded = vec![];
 
                 let mut selection = selection.clone();
                 for (idx, region) in selection.regions_mut().iter_mut().enumerate() {
@@ -209,6 +210,7 @@ impl Action {
                         && (matching_pair_type == Some(true) || c == '"' || c == '\'' || c == '`')
                     {
                         edits.push((Selection::imaginary_caret(region.min()), c.to_string()));
+                        surrounded.push(idx);
                         edits_after.push((
                             idx,
                             match c {
@@ -318,61 +320,51 @@ impl Action {
 
                 buffer.set_cursor_before(CursorMode::Insert(selection.clone()));
 
-                // Update selection
-                let mut selection = selection.apply_delta(&delta, true, InsertDrift::Default);
-
-                buffer.set_cursor_after(CursorMode::Insert(selection.clone()));
-
-                deltas.push((text, delta, inval_lines));
-                // Apply late edits
-                let edits_after = edits_after
+                // Each region on its own: two that meet are one in a selection, and the late edits
+                // tell the regions by their number.
+                let mut regions: Vec<SelRegion> = selection
+                    .regions()
                     .iter()
-                    .map(|(idx, content)| {
-                        let region = &selection.regions()[*idx];
-                        (
-                            Selection::imaginary_caret(region.max()),
-                            content.to_string(),
-                        )
+                    .enumerate()
+                    .map(|(idx, region)| {
+                        // What goes around a region, and at its edges around another, is outside.
+                        let drift = match surrounded.binary_search(&idx).is_ok() {
+                            true => InsertDrift::Outside,
+                            false => InsertDrift::Default,
+                        };
+                        region.apply_delta(&delta, true, drift)
                     })
-                    .collect::<Vec<_>>();
+                    .collect();
+                deltas.push((text, delta, inval_lines));
 
-                let edits_after = edits_after
-                    .iter()
-                    .map(|(selection, content)| (selection, content.as_str()))
-                    .collect::<Vec<_>>();
-
+                // Apply late edits
                 if !edits_after.is_empty() {
-                    let (text, delta, inval_lines) =
-                        buffer.edit(&edits_after, EditType::InsertChars);
+                    let edits = edits_after
+                        .iter()
+                        .map(|(idx, content)| {
+                            let place = Selection::imaginary_caret(regions[*idx].max());
+                            (place, content.to_string())
+                        })
+                        .collect::<Vec<_>>();
+                    let edits = edits
+                        .iter()
+                        .map(|(selection, content)| (selection, content.as_str()))
+                        .collect::<Vec<_>>();
+                    let (text, delta, inval_lines) = buffer.edit(&edits, EditType::InsertChars);
+                    for region in &mut regions {
+                        *region = region.apply_delta(&delta, false, InsertDrift::Outside);
+                    }
                     deltas.push((text, delta, inval_lines));
                 }
 
-                // Adjust selection according to previous late edits
-                let mut adjustment = 0;
-                for region in selection
-                    .regions_mut()
-                    .iter_mut()
-                    .sorted_by(|region_a, region_b| region_a.start.cmp(&region_b.start))
-                {
-                    let new_region = SelRegion::new(
-                        region.start + adjustment,
-                        region.end + adjustment,
-                        CursorAffinity::Backward,
-                        None,
-                    );
-
-                    if let Some(inserted) = edits_after.iter().find_map(|(selection, str)| {
-                        if selection.last_inserted().map(|r| r.start) == Some(region.start) {
-                            Some(str)
-                        } else {
-                            None
-                        }
-                    }) {
-                        adjustment += inserted.len();
-                    }
-
-                    *region = new_region;
+                let mut selection = Selection::new();
+                for region in regions {
+                    selection.add_region(SelRegion {
+                        affinity: CursorAffinity::Backward,
+                        ..region
+                    });
                 }
+                buffer.set_cursor_after(CursorMode::Insert(selection.clone()));
 
                 cursor.mode = CursorMode::Insert(selection);
             }
@@ -2090,6 +2082,182 @@ mod test {
         end_selection.add_region(SelRegion::caret(13, CursorAffinity::Backward));
         end_selection.add_region(SelRegion::caret(19, CursorAffinity::Backward));
         assert_eq!(cursor.mode, CursorMode::Insert(end_selection));
+    }
+
+    /// The regions of a cursor, each as its start and end.
+    fn places_of(cursor: &Cursor) -> Vec<(usize, usize)> {
+        let CursorMode::Insert(selection) = &cursor.mode else {
+            panic!("{cursor:?}");
+        };
+        let regions = selection.regions().iter();
+        regions.map(|region| (region.start, region.end)).collect()
+    }
+
+    /// Types `typed` with `selected`, added in that order, and gives the text and the regions it
+    /// leaves. An undo and a redo lead to the same regions.
+    fn typed_over(
+        text: &str,
+        selected: &[(usize, usize)],
+        typed: &str,
+    ) -> (String, Vec<(usize, usize)>) {
+        let mut buffer = Buffer::new(text);
+        let mut selection = Selection::new();
+        for (start, end) in selected {
+            selection.add_region(SelRegion::new(*start, *end, CursorAffinity::Backward, None));
+        }
+        let mut cursor = Cursor::new(CursorMode::Insert(selection), None, None);
+        Action::insert(&mut cursor, &mut buffer, typed, &prev_unmatched, true, true);
+        let left = (buffer.to_string(), places_of(&cursor));
+        for command in [EditCommand::Undo, EditCommand::Redo] {
+            let (clipboard, register) = (&mut NoClipboard, &mut Register::default());
+            let conf = EditConf {
+                modal: false,
+                ..CONF
+            };
+            Action::do_edit(
+                &mut cursor,
+                &mut buffer,
+                &command,
+                clipboard,
+                register,
+                conf,
+            );
+        }
+        let redone = (buffer.to_string(), places_of(&cursor));
+        assert_eq!(redone, left, "{typed} in {text:?} at {selected:?}, redone");
+        left
+    }
+
+    #[test]
+    fn each_selection_holds_its_text_when_a_pair_goes_around_it() {
+        for [open, close] in
+            ["()", "[]", "{}", "\"\"", "''", "``"].map(|pair| [&pair[..1], &pair[1..]])
+        {
+            for text in ["ab ab ab", "ab\u{1f600}ab\u{1f600}ab"] {
+                let words: Vec<_> = text
+                    .match_indices("ab")
+                    .map(|(at, _)| (at, at + 2))
+                    .collect();
+                let expected = text.replace("ab", &format!("{open}ab{close}"));
+                let inside: Vec<_> = expected
+                    .match_indices("ab")
+                    .map(|(at, _)| (at, at + 2))
+                    .collect();
+                for order in [[0, 1, 2], [2, 0, 1]] {
+                    let made = order.map(|n| words[n]);
+                    let left = typed_over(text, &made, open);
+                    assert_eq!(
+                        left,
+                        (expected.clone(), inside.clone()),
+                        "{open} in the order {order:?}"
+                    );
+                    let backward = left.1.iter().map(|(start, end)| (*end, *start)).collect();
+                    let left = typed_over(text, &made.map(|(start, end)| (end, start)), open);
+                    assert_eq!(left, (expected.clone(), backward), "{open} backward");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_pair_goes_around_a_selection_beside_another_and_in_at_a_caret() {
+        for (text, selected, expected, left) in [
+            (
+                "abcd",
+                vec![(0, 2), (2, 4)],
+                "(ab)(cd)",
+                vec![(1, 3), (5, 7)],
+            ),
+            (
+                "ab cd",
+                vec![(0, 2), (5, 5)],
+                "(ab) cd()",
+                vec![(1, 3), (8, 8)],
+            ),
+            (
+                " ab cd",
+                vec![(0, 0), (1, 3), (4, 6)],
+                "() (ab) (cd)",
+                vec![(1, 1), (4, 6), (9, 11)],
+            ),
+        ] {
+            assert_eq!(
+                typed_over(text, &selected, "("),
+                (expected.to_string(), left),
+                "{text}"
+            );
+        }
+    }
+
+    /// The first caret goes over the quote, to where the other one is.
+    #[test]
+    fn two_carets_that_meet_as_a_quote_is_typed_are_one() {
+        let (text, left) = typed_over("a\"", &[(1, 1), (2, 2)], "\"");
+        assert_eq!((text.as_str(), left), ("a\"\"\"", vec![(3, 3)]));
+    }
+
+    /// The plain answer puts the text together from left to right.
+    #[test]
+    fn typing_a_pair_at_random_does_what_a_plain_text_does() {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut below = |n: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            ((state >> 11) % n as u64) as usize
+        };
+        for round in 0..3000 {
+            let letters = ["a", "\u{e9}", "\u{4f60}", "\u{1f600}", " ", "\n"];
+            let text: String = (0..below(16)).map(|_| letters[below(6)]).collect();
+            let places: Vec<_> = (0..=text.len())
+                .filter(|at| text.is_char_boundary(*at))
+                .collect();
+            let mut selection = Selection::new();
+            for _ in 0..1 + below(5) {
+                let start = below(places.len());
+                let end = (start + below(3)).min(places.len() - 1);
+                let [mut start, mut end] = [places[start], places[end]];
+                if below(2) == 0 {
+                    (start, end) = (end, start);
+                }
+                selection.add_region(SelRegion::new(start, end, CursorAffinity::Backward, None));
+            }
+            let pair = ["()", "[]", "{}", "\"\"", "''", "``"][below(6)];
+            let (open, close) = pair.split_at(1);
+            let is_space = |c: Option<char>| c.is_none_or(char::is_whitespace);
+
+            let (mut expected, mut inside, mut done) = (String::new(), Vec::new(), 0);
+            for region in selection.regions() {
+                let (min, max) = (region.min(), region.max());
+                expected += &text[done..min];
+                done = max;
+                expected += open;
+                let start = expected.len();
+                expected += &text[min..max];
+                let end = expected.len();
+                let closes = min < max
+                    || is_space(text[max..].chars().next())
+                        && (open != close || is_space(text[..min].chars().next_back()));
+                expected += if closes { close } else { "" };
+                inside.push(if region.start <= region.end {
+                    (start, end)
+                } else {
+                    (end, start)
+                });
+            }
+            expected += &text[done..];
+            let selected: Vec<_> = selection
+                .regions()
+                .iter()
+                .map(|r| (r.start, r.end))
+                .collect();
+            let left = typed_over(&text, &selected, open);
+            assert_eq!(
+                left,
+                (expected, inside),
+                "round {round}: {open} in {text:?} at {selected:?}"
+            );
+        }
     }
 
     fn caret(at: usize) -> Selection {
