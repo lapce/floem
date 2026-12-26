@@ -820,6 +820,10 @@ mod tests {
         assert_eq!(shown(&field), "a\nb|");
         assert!(field.undo());
         assert_eq!(shown(&field), "<one two three|");
+        field.replace_all("a");
+        field.type_text("b");
+        assert!(field.undo());
+        assert_eq!(shown(&field), "a|", "what is typed next is its own step");
         assert!(field.replace_all(""));
         assert_eq!(shown(&field), "|");
         assert!(!field.replace_all(""));
