@@ -26,6 +26,7 @@
 
 extern crate bytecount;
 extern crate memchr;
+#[cfg(feature = "find")]
 extern crate regex;
 extern crate unicode_segmentation;
 
@@ -38,11 +39,8 @@ extern crate serde_json;
 #[cfg(test)]
 extern crate serde_test;
 
-pub mod breaks;
-pub mod compare;
 pub mod delta;
-pub mod diff;
-pub mod engine;
+#[cfg(feature = "find")]
 pub mod find;
 pub mod interval;
 pub mod multiset;
