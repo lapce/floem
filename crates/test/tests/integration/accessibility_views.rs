@@ -600,6 +600,19 @@ fn replace_selected_text_replaces_the_selection() {
         Some(ActionData::Value("xyz".into())),
     );
     assert_eq!(text.get_untracked(), "xyz");
+
+    harness.key_press(
+        Key::Named(NamedKey::ArrowLeft),
+        Code::ArrowLeft,
+        Modifiers::SHIFT,
+    );
+    act_on_role(
+        &mut harness,
+        Role::TextInput,
+        Action::ReplaceSelectedText,
+        Some(ActionData::Value("".into())),
+    );
+    assert_eq!(text.get_untracked(), "xy");
 }
 
 #[test]

@@ -427,11 +427,38 @@ fn a_preedit_is_told_once_it_is_committed_and_stays_when_the_app_sets_the_text()
 }
 
 #[test]
-fn enter_in_a_preedit_is_the_input_methods() {
-    let mut input = Shown::new(|| TextInput::new("one"));
-    input.preedit("ni");
-    press(&mut input.harness, NamedKey::Enter, Code::Enter);
-    assert_eq!(input.entered.get_untracked(), None);
+fn enter_and_escape_in_a_preedit_are_the_input_methods() {
+    let root = TestRoot::new();
+    let keys = Rc::new(RefCell::new(Vec::new()));
+    let (heard, entered) = (keys.clone(), RwSignal::new(false));
+    let input = TextInput::new("one")
+        .on_enter(move |_| entered.set(true))
+        .style(plain);
+    let id = input.view_id();
+    let view = Stack::vertical()
+        .children((input,))
+        .on_event_cont(listener::KeyDown, move |_, event| {
+            heard.borrow_mut().push(event.key.clone())
+        });
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 40.0);
+    harness.rebuild();
+    harness.click(199.0, 20.0);
+    harness.dispatch_event(Event::Ime(ImeEvent::Preedit {
+        text: "ni".into(),
+        cursor: None,
+    }));
+
+    press(&mut harness, NamedKey::Enter, Code::Enter);
+    assert!(!entered.get_untracked());
+    assert_eq!(glyphs(&mut harness, id).len(), 5, "it is still shown");
+
+    press(&mut harness, NamedKey::Escape, Code::Escape);
+    assert_eq!(glyphs(&mut harness, id).len(), 3, "it is dropped");
+    assert!(harness.is_focused(id));
+    assert_eq!(*keys.borrow(), []);
+
+    press(&mut harness, NamedKey::Escape, Code::Escape);
+    assert!(!harness.is_focused(id));
 }
 
 #[test]

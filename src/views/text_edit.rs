@@ -176,6 +176,12 @@ impl TextEdit {
         self.field.text()
     }
 
+    #[cfg(test)]
+    #[expect(dead_code, reason = "the text of many lines comes next")]
+    pub fn field(&self) -> &TextField {
+        &self.field
+    }
+
     /// Shows `text` while there is no text of its own.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn follow_placeholder(&mut self, text: ValueSource<String>) {
@@ -190,7 +196,8 @@ impl TextEdit {
         self.id.request_semantics();
     }
 
-    /// Whether an input method shows text here that it has not committed: Enter is its key then.
+    /// Whether an input method shows text here that it has not committed. Enter is its key then,
+    /// and the view gives it to [`event`](Self::event) as any other.
     pub fn is_composing(&self) -> bool {
         self.field.preedit().is_some()
     }
@@ -250,7 +257,12 @@ impl TextEdit {
     /// Where the caret is drawn in the view that `origin` is a place in.
     pub fn caret_rect(&self, origin: Point) -> Rect {
         let caret = self.caret();
-        Rect::new(caret.x, caret.top, caret.x + CARET_WIDTH, caret.bottom) + origin.to_vec2()
+        // The spaces that a row is wrapped after reach beyond its width.
+        let x = match self.width {
+            Some(width) if !self.one_line => caret.x.min(width.into()),
+            _ => caret.x,
+        };
+        Rect::new(x, caret.top, x + CARET_WIDTH, caret.bottom) + origin.to_vec2()
     }
 
     /// Puts the input method's window at the caret.
@@ -440,7 +452,8 @@ impl TextEdit {
 
     // -- Events --
 
-    /// Handles an event of the view that has the focus. Enter is that view's own.
+    /// Handles an event of the view that has the focus. Enter is that view's own, unless
+    /// something is [composed](Self::is_composing).
     ///
     /// Returns `None` where the event does nothing here. Else the text, the caret or the
     /// selection may have changed: the view lays out, brings the caret into view and calls
@@ -584,6 +597,14 @@ impl TextEdit {
                 if !cx.window_state.is_focused(self.id) {
                     return None;
                 }
+                if self.is_composing() && event.key == Key::Named(NamedKey::Enter) {
+                    return Some(EventPropagation::Stop);
+                }
+                if self.is_composing() && event.key == Key::Named(NamedKey::Escape) {
+                    self.field.set_preedit(None);
+                    self.flush_input_method();
+                    return Some(EventPropagation::Stop);
+                }
                 if event.key == Key::Named(NamedKey::Escape) {
                     self.id.clear_focus();
                     return Some(EventPropagation::Stop);
@@ -700,8 +721,12 @@ impl TextEdit {
             return;
         }
         self.changed |= self.field.commit_preedit();
+        self.flush_input_method();
+    }
+
+    /// Has the input method drop what it still shows.
+    fn flush_input_method(&self) {
         if self.focused {
-            // Has the input method drop what it still shows.
             self.id.window().set_ime_allowed(false);
             self.id.window().set_ime_allowed(true);
         }
@@ -720,6 +745,8 @@ impl TextEdit {
         self.commit_preedit();
         self.changed |= if request.action == accesskit::Action::SetValue {
             self.field.replace_all(text)
+        } else if text.is_empty() {
+            self.field.delete_selected(EditType::Delete)
         } else {
             self.field.paste(text)
         };
