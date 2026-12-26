@@ -24,6 +24,36 @@ mod editing {
     }
 }
 
+mod inserts {
+    use lapce_xi_rope::{
+        Delta,
+        DeltaElement::{Copy, Insert},
+        Rope,
+    };
+
+    use crate::buffer::InsertsValueIter;
+
+    #[test]
+    fn two_inserts_at_one_place_have_the_same_old_offset() {
+        let insert = |text: &str| Insert(Rope::from(text));
+        let delta = Delta {
+            els: vec![
+                insert("a"),
+                Copy(0, 2),
+                insert("bcd"),
+                insert("ef"),
+                Copy(2, 5),
+                insert("g"),
+            ],
+            base_len: 5,
+        };
+        let inserts: Vec<_> = InsertsValueIter::new(&delta)
+            .map(|insert| (insert.old_offset, insert.new_offset, insert.len))
+            .collect();
+        assert_eq!(inserts, [(0, 0, 1), (2, 3, 3), (2, 6, 2), (5, 11, 1)]);
+    }
+}
+
 mod motion {
     use super::*;
     use crate::mode::Mode;

@@ -112,6 +112,7 @@
 - Editor: an editor without the focus neither blinks nor takes text from an input method [#738](https://github.com/lapce/floem/pull/738) [#807](https://github.com/lapce/floem/pull/807) [#896](https://github.com/lapce/floem/pull/896).
 - Editor: the current line's color stays out of the gutter [#891](https://github.com/lapce/floem/pull/891).
 - Editor: a backtick is closed as a quote is [#723](https://github.com/lapce/floem/pull/723).
+- Editor: `InsertsValueIter` gives two inserts at one place, as an undo has them, the same `old_offset` [#1395](https://github.com/lapce/floem/pull/1395).
 - Editor: it fills the room it is given when that grows [#893](https://github.com/lapce/floem/pull/893).
 - Editor: taking a selection away no longer panics [#890](https://github.com/lapce/floem/pull/890).
 - A press on a label's padding finds the right place in its text [#768](https://github.com/lapce/floem/pull/768).

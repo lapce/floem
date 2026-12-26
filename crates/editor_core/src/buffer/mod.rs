@@ -771,7 +771,6 @@ impl<'a, N: NodeInfo> Iterator for InsertsValueIter<'a, N> {
                         node: n,
                     });
                     self.pos += n.len();
-                    self.last_end += n.len();
                     return result;
                 }
             }
