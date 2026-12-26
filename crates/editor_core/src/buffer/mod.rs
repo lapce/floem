@@ -214,6 +214,8 @@ impl Buffer {
         self.set_pristine();
     }
 
+    /// Makes `content` the text, as one edit to undo. What did not change stays in place: only the
+    /// lines that differ are in the delta.
     pub fn reload(&mut self, content: Rope, set_pristine: bool) -> (Rope, RopeDelta, InvalLines) {
         // Determine the line ending of the new text
         let line_ending = LineEndingDetermination::determine(&content);
@@ -221,8 +223,7 @@ impl Buffer {
 
         let content = self.line_ending.normalize_limited(&content);
 
-        let len = self.text.len();
-        let delta = Delta::simple_edit(Interval::new(0, len), content, len);
+        let delta = diff::line_delta(&self.text, &content);
         self.this_edit_type = EditType::Other;
         let (text, delta, inval_lines) = self.add_delta(delta);
         if set_pristine {
