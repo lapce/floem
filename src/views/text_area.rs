@@ -11,7 +11,7 @@ use ui_events::keyboard::{Key, KeyState, KeyboardEvent, Modifiers, NamedKey};
 
 use crate::context::{EventCx, PaintCx, StyleCx, UpdateCx};
 use crate::event::listener::{EventListenerTrait, UpdatePhaseLayout};
-use crate::event::{Event, EventPropagation, FocusEvent, Phase, RouteKind};
+use crate::event::{Event, EventPropagation, FocusEvent, RouteKind};
 use crate::style::{ScrollbarWidth, Style};
 use crate::text::keys::{KeyCommand, System, command};
 use crate::view::{AvailableSpace, IntoText, IntoValue, IntoView, MeasureCx, View, ViewId};
@@ -49,16 +49,12 @@ pub struct TextAreaEnter(String);
 
 custom_event!(TextAreaEnter for TextArea, String, |entered| &entered.0);
 
-/// Says that the caret can be out of view. Comes once all is laid out.
-struct ShowCaret;
-
-impl ShowCaret {
-    /// For what the user did not do in the area.
-    fn tell(edit: &TextEdit, area: ViewId) {
-        if edit.is_focused() {
-            area.update_state_deferred(Self);
-        }
-    }
+/// Says that the caret can be out of the area's view. Comes once all is laid out.
+enum ShowCaret {
+    /// By what the user did. The caret is to be in view in the scroll views around as well.
+    User,
+    /// By what the app did, which does not move the views around.
+    App,
 }
 
 /// Says that the caret is in the area's view, and can be out of a scroll view's around it.
@@ -118,6 +114,7 @@ pub struct TextArea {
     edit: Rc<RefCell<TextEdit>>,
     rows: Rc<Cell<usize>>,
     bar: Rc<Cell<f64>>,
+    showed: Rc<Cell<Rect>>,
     tells_enter: bool,
 }
 
@@ -134,6 +131,7 @@ impl TextArea {
         });
         let rows = Rc::new(Cell::new(ROWS));
         let bar = Rc::new(Cell::new(0.0));
+        let showed = Rc::new(Cell::new(Rect::ZERO));
         let shown = ViewId::new();
         let text = ShownText {
             id: shown,
@@ -141,9 +139,14 @@ impl TextArea {
             edit: edit.clone(),
             rows: rows.clone(),
             bar: bar.clone(),
+            showed: showed.clone(),
         };
         id.register_listener(UpdatePhaseLayout::listener_key());
         let scroll = Scroll::new(text)
+            .on_scroll({
+                let showed = showed.clone();
+                move |part| showed.set(part)
+            })
             .style(|s| s.width_full().min_size(0.0, 0.0).flex_grow(1.0))
             .semantics(|node| node.set_hidden());
         let scroll_id = scroll.id();
@@ -155,6 +158,7 @@ impl TextArea {
             edit,
             rows,
             bar,
+            showed,
             tells_enter: false,
         }
         .class(TextAreaClass)
@@ -209,8 +213,15 @@ impl TextArea {
     /// Makes the area at least as high as `rows` rows of its font. It is 3 if this is not said.
     pub fn rows(self, rows: usize) -> Self {
         self.rows.set(rows);
-        self.lay_out();
         self
+    }
+
+    /// Lays the area out for a change that the app made.
+    fn lay_out_by_app(&self, showed_caret: bool) {
+        self.lay_out();
+        if showed_caret {
+            self.id.update_state_deferred(ShowCaret::App);
+        }
     }
 
     fn lay_out(&self) {
@@ -226,18 +237,12 @@ impl TextArea {
 
     /// The height of the part of the text that shows, which the scroll views around cut as well.
     fn shown_height(&self) -> f64 {
-        let shown = part_in_view(self.scroll).intersect(self.scroll.local_content_rect());
-        shown.height().max(0.0)
+        part_in_view(self.scroll).height()
     }
 
     /// Where the first line's top left stands.
     fn origin(&self) -> Point {
         self.view_port().origin() - self.scroll.child_translation()
-    }
-
-    fn shows_caret(&self) -> bool {
-        let caret = self.edit.borrow().caret_rect(self.origin());
-        self.view_port().inflate(1.0, 1.0).contains_rect(caret)
     }
 
     /// Has the rows end where the scroll bar begins, while there is one.
@@ -246,9 +251,6 @@ impl TextArea {
     /// would take back what the one before it did.
     fn leave_room_for_bar(&self) {
         let (view, text) = (self.scroll.local_content_rect(), self.shown.local_rect());
-        if view.area() == 0.0 {
-            return;
-        }
         let state = self.scroll.state();
         let style = &state.borrow().computed_style;
         let bar = if text.height() > view.height() + 1.0 && !style.get(HideBars) {
@@ -303,27 +305,29 @@ impl View for TextArea {
     }
 
     fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn Any>) {
-        if state.is::<ShowCaret>() {
+        if let Some(by) = state.downcast_ref::<ShowCaret>() {
             let caret = self.edit.borrow().caret_rect(Point::ZERO);
             self.shown.scroll_to(Some(caret));
-            self.id.update_state_deferred(ShowCaretAround);
+            if matches!(by, ShowCaret::User) {
+                self.id.update_state_deferred(ShowCaretAround);
+            }
         } else if state.is::<ShowCaretAround>() {
             let caret = self.edit.borrow().caret_rect(self.origin());
             self.id.scroll_to(Some(caret));
         } else {
             let mut edit = self.edit.borrow_mut();
+            let showed_caret = edit.is_focused() && shows_caret(&edit, self.showed.get());
             if let Ok(true) = edit.update(state) {
-                self.lay_out();
-                ShowCaret::tell(&edit, self.id);
+                self.lay_out_by_app(showed_caret);
             }
         }
     }
 
     fn style_pass(&mut self, cx: &mut StyleCx<'_>) {
         let mut edit = self.edit.borrow_mut();
+        let showed_caret = edit.is_focused() && shows_caret(&edit, self.showed.get());
         if edit.read_style(cx) {
-            self.lay_out();
-            ShowCaret::tell(&edit, self.id);
+            self.lay_out_by_app(showed_caret);
         }
     }
 
@@ -331,10 +335,6 @@ impl View for TextArea {
         if UpdatePhaseLayout::extract(&cx.event).is_some() {
             self.leave_room_for_bar();
             return EventPropagation::Stop;
-        }
-        // A press lands on what is inside.
-        if cx.phase == Phase::Capture {
-            return EventPropagation::Continue;
         }
         let key = match &cx.event {
             Event::Key(key) => Some(key.event.clone()),
@@ -357,12 +357,13 @@ impl View for TextArea {
         // A caret that can go no further can still be out of view.
         let done = done.or_else(|| {
             let goes = matches!(asked, Some(KeyCommand::Go { .. }));
-            (goes && !self.shows_caret()).then_some(EventPropagation::Stop)
+            (goes && !shows_caret(&self.edit.borrow(), self.showed.get()))
+                .then_some(EventPropagation::Stop)
         });
         if done.is_some() {
             self.lay_out();
             if scrolls {
-                self.id.update_state_deferred(ShowCaret);
+                self.id.update_state_deferred(ShowCaret::User);
             }
         }
         done.unwrap_or(EventPropagation::Continue)
@@ -383,6 +384,8 @@ struct ShownText {
     rows: Rc<Cell<usize>>,
     /// The room that the scroll bar takes.
     bar: Rc<Cell<f64>>,
+    /// The part of the text that showed when all was laid out last.
+    showed: Rc<Cell<Rect>>,
 }
 
 impl View for ShownText {
@@ -395,7 +398,7 @@ impl View for ShownText {
     }
 
     fn view_style(&self) -> Option<Style> {
-        Some(Style::new().width_full().min_width(0.0).flex_shrink(0.0))
+        Some(Style::new().width_full())
     }
 
     fn measure(&mut self, cx: &mut MeasureCx) -> Option<Size> {
@@ -412,8 +415,11 @@ impl View for ShownText {
             if edit.lines().width() != width {
                 #[cfg(test)]
                 tests::WRAPS.with(|wraps| wraps.set(wraps.get() + 1));
+                let showed_caret = edit.is_focused() && shows_caret(&edit, self.showed.get());
                 edit.set_width(width);
-                ShowCaret::tell(&edit, self.area);
+                if showed_caret {
+                    self.area.update_state_deferred(ShowCaret::App);
+                }
             }
         }
         let least = edit.lines().row_height() * self.rows.get() as f64;
@@ -428,6 +434,12 @@ impl View for ShownText {
     }
 }
 
+/// Whether the caret is in this part of the text.
+fn shows_caret(edit: &TextEdit, part: Rect) -> bool {
+    let caret = edit.caret_rect(Point::ZERO);
+    part.inflate(1.0, 1.0).contains_rect(caret)
+}
+
 /// The part of a view that no clip of a view around it cuts, in the view's own places.
 fn part_in_view(view: ViewId) -> Rect {
     let to_view = view.visual_transform().inverse();
@@ -440,13 +452,15 @@ mod tests {
     use std::rc::Rc;
 
     use floem_reactive::{Memo, RwSignal, SignalGet, SignalUpdate};
-    use peniko::kurbo::{Point, Rect};
+    use peniko::kurbo::{Point, Rect, Shape};
     use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
 
-    use super::{HideBars, TextArea, TextEdit};
+    use super::{HideBars, Style, TextArea, TextEdit, VerticalInset};
     use crate::event::{Event, ImeEvent};
     use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::paint::PaintEntry;
     use crate::view::{IntoView, View, ViewId};
+    use crate::views::scroll::ScrollClass;
     use crate::views::{Decorators, Empty, Scroll, Stack};
     use crate::{HasViewId, ParentView};
 
@@ -644,7 +658,10 @@ mod tests {
         };
         let width = |text: &str| area_in(text, |area| area, in_a_row).rect().width();
         let empty = width("");
-        assert!((100.0..250.0).contains(&empty), "{empty}");
+        let a = area_in("", |area| area, in_a_row);
+        let digits = a.edit.borrow().lines().width_of(&"0".repeat(20));
+        let around = a.rect().width() - a.view().width();
+        assert_near(empty, digits + super::CARET_ROOM + around, "20 digits");
         assert_eq!(width("a"), empty);
         assert_eq!(width(&"some words ".repeat(40)), empty);
     }
@@ -895,9 +912,18 @@ mod tests {
         assert_eq!(set(1), (1, false));
         assert_eq!(set(fit), (fit, false));
 
-        let hidden = move |s: crate::style::Style| {
+        let inset = |inset: f64| {
+            let look = move |s: Style| {
+                s.max_height(max)
+                    .class(ScrollClass, |s| s.set(VerticalInset, inset))
+            };
+            area(&lines(20), |area| area.style(look)).bar.get()
+        };
+        assert_near(inset(9.0), inset(0.0) + 9.0, "moved in from the edge");
+
+        let hidden = move |s: Style| {
             s.max_height(max)
-                .class(crate::views::scroll::ScrollClass, |s| s.set(HideBars, true))
+                .class(ScrollClass, |s| s.set(HideBars, true))
         };
         let a = area(&lines(20), |area| area.style(hidden));
         assert_eq!(a.bar.get(), 0.0);
@@ -934,11 +960,14 @@ mod tests {
 
     /// An area of `lines` with no greatest height in a scroll view that is 200 high, with a button
     /// far below it.
-    fn area_in_a_scroll_view(count: usize) -> (Area, ViewId) {
+    fn area_in_a_scroll_view(
+        count: usize,
+        look: impl Fn(Style) -> Style + 'static,
+    ) -> (Area, ViewId) {
         let outer = Rc::new(Cell::new(None));
         let a = area_in(
             &lines(count),
-            |area| area.style(|s| s.flex_shrink(0.0)),
+            |area| area.style(look),
             |area| {
                 let button =
                     Empty::new().style(|s| s.size(WIDTH, 2000.0).flex_shrink(0.0).focusable());
@@ -955,7 +984,7 @@ mod tests {
 
     #[test]
     fn losing_the_focus_scrolls_nothing() {
-        let (mut a, outer) = area_in_a_scroll_view(3);
+        let (mut a, outer) = area_in_a_scroll_view(3, |s| s.flex_shrink(0.0));
         a.focus();
         a.harness.scroll_down(50.0, 50.0, 1000.0);
         assert_eq!(outer.child_translation().y, 1000.0);
@@ -987,7 +1016,7 @@ mod tests {
         let before = a.shown_text()[..a.selected().start].matches('\n').count();
         assert_eq!((before, a.scrolled()), (row, 300.0));
 
-        let (mut a, outer) = area_in_a_scroll_view(60);
+        let (mut a, outer) = area_in_a_scroll_view(60, |s| s.flex_shrink(0.0));
         a.harness.scroll_down(50.0, 50.0, 300.0);
         a.harness.touch_down(50.0, 100.0);
         assert!(a.harness.is_focused(a.id));
@@ -1043,6 +1072,153 @@ mod tests {
     }
 
     #[test]
+    fn a_change_of_the_app_leaves_the_views_around_where_they_are() {
+        let (width, size) = (RwSignal::new(WIDTH), RwSignal::new(14.0));
+        let look = move |s: Style| s.flex_shrink(0.0).width(width.get()).font_size(size.get());
+        let (mut a, outer) = area_in_a_scroll_view(3, look);
+        a.focus();
+        a.harness.scroll_down(50.0, 50.0, 1000.0);
+        let mut stays = |what: &str, change: &dyn Fn(&mut Area)| {
+            change(&mut a);
+            a.harness.rebuild();
+            assert_eq!(outer.child_translation().y, 1000.0, "{what}");
+        };
+        stays("a text", &|a| a.text.set("another".to_string()));
+        stays("a font", &|_| size.set(28.0));
+        stays("a width", &|_| width.set(120.0));
+        stays("a window", &|a| {
+            a.harness.set_size(350.0, 500.0);
+        });
+    }
+
+    #[test]
+    fn an_area_that_the_user_scrolled_away_from_the_caret_stays_there() {
+        let (beside, size) = (RwSignal::new(10.0), RwSignal::new(14.0));
+        let mut a = area_in(
+            &lines(60),
+            |area| {
+                area.style(move |s| {
+                    s.max_height(100.0)
+                        .flex_grow(1.0)
+                        .flex_basis(0.0)
+                        .font_size(size.get())
+                })
+            },
+            |area| {
+                let label = Empty::new().style(move |s| s.width(beside.get()).height(10.0));
+                Stack::horizontal()
+                    .children([label.into_any(), area.into_any()])
+                    .style(|s| s.width(WIDTH))
+                    .into_any()
+            },
+        );
+        a.focus().go_to_end();
+        a.harness.scroll_up(100.0, 50.0, 5000.0);
+        let before = a.rect().width();
+        let mut stays = |what: &str, change: &dyn Fn(&Area)| {
+            change(&a);
+            a.harness.rebuild();
+            assert_eq!(a.scrolled(), 0.0, "{what}");
+        };
+        stays("a width", &|_| beside.set(10.4));
+        stays("a font", &|_| size.set(15.0));
+        stays("a text", &|a| a.text.set(lines(61)));
+        assert!(a.rect().width() < before);
+    }
+
+    #[test]
+    fn a_drag_of_the_bar_scrolls_and_leaves_the_caret_and_the_focus() {
+        let mut a = area(&lines(60), |area| area.style(|s| s.max_height(150.0)));
+        a.focus().key(NamedKey::Home);
+        let (view, caret) = (a.view(), a.selected());
+        a.harness.pointer_down(view.x1 - 3.0, view.y0 + 5.0);
+        a.harness.pointer_move(view.x1 - 3.0, view.y0 + 60.0);
+        a.harness.pointer_up(view.x1 - 3.0, view.y0 + 60.0);
+        assert!(a.scrolled() > 100.0, "{}", a.scrolled());
+        assert!(a.harness.is_focused(a.id));
+        assert_eq!(a.selected(), caret);
+    }
+
+    #[test]
+    fn a_key_that_moves_nothing_goes_on_while_the_caret_is_in_view() {
+        let seen = Rc::new(Cell::new(0));
+        let mut a = area_in(
+            "one",
+            |area| area,
+            |area| {
+                let seen = seen.clone();
+                Stack::vertical()
+                    .children([area])
+                    .on_event_cont(crate::event::listener::KeyDown, move |_, _| {
+                        seen.set(seen.get() + 1)
+                    })
+                    .into_any()
+            },
+        );
+        a.focus().key(NamedKey::Home);
+        let before = seen.get();
+        a.key(NamedKey::ArrowRight);
+        assert_eq!(seen.get(), before);
+        a.key(NamedKey::Home);
+        assert_eq!(seen.get(), before);
+        a.key(NamedKey::ArrowUp);
+        assert_eq!(seen.get(), before + 1);
+    }
+
+    #[test]
+    fn an_area_shows_its_text_in_all_of_a_height_that_it_is_given() {
+        let a = area("a", |area| area.style(|s| s.height(300.0)));
+        assert_eq!(a.height(), 300.0);
+        assert!(a.view().height() > 280.0, "{:?}", a.view());
+    }
+
+    #[test]
+    fn the_caret_is_painted_and_the_input_methods_window_is_at_it() {
+        use crate::window::MockWindow;
+        use crate::window::handle::WindowHandle;
+        use peniko::kurbo::Size;
+
+        let mut a = area("one", |area| area);
+        let carets = |a: &mut Area| {
+            let size = a.caret().size();
+            let record = a.harness.paint_record();
+            let is_caret = |entry: &&PaintEntry| match entry {
+                PaintEntry::Fill { path, .. } => path.bounding_box().size() == size,
+                _ => false,
+            };
+            record.entries().iter().filter(is_caret).count()
+        };
+        assert_eq!(carets(&mut a), 0);
+        a.focus();
+        assert_eq!(carets(&mut a), 1);
+
+        let root = ViewId::new_root();
+        crate::window::current::set_current_root(root);
+        let area = TextArea::new_rw(RwSignal::new(lines(3)));
+        let (id, scroll, edit) = (area.view_id(), area.scroll, area.edit.clone());
+        let mut handle = WindowHandle::new_headless(root, area, Size::new(200.0, 100.0), 1.0);
+        let window = std::sync::Arc::new(MockWindow::with_ime_cursor_area_refused());
+        handle.window = window.clone();
+        id.request_focus();
+        handle.process_update();
+        handle.paint_headless_frame();
+        handle.process_update();
+        let caret = edit
+            .borrow()
+            .caret_rect(scroll.visual_rect_no_clip().origin());
+        let told = window.take_told();
+        let told: Vec<_> = told
+            .iter()
+            .filter(|told| told.contains("cursor_area: Some"))
+            .collect();
+        let place = (format!(" x: {:?}", caret.x0), format!(" y: {:?}", caret.y0));
+        assert!(
+            told.len() == 1 && told[0].contains(&place.0) && told[0].contains(&place.1),
+            "{told:?} for {place:?}"
+        );
+    }
+
+    #[test]
     fn a_copy_scrolls_nothing() {
         let mut a = area(&lines(60), |area| area.style(|s| s.max_height(150.0)));
         a.focus().go_to_end();
@@ -1058,7 +1234,7 @@ mod tests {
 
     #[test]
     fn a_page_is_the_part_of_the_area_that_shows() {
-        let (mut a, _) = area_in_a_scroll_view(60);
+        let (mut a, _) = area_in_a_scroll_view(60, |s| s.flex_shrink(0.0));
         a.focus();
         let page = (200.0 / a.row()) as usize;
         let row = |a: &Area| a.shown_text()[..a.selected().start].matches('\n').count();
@@ -1285,6 +1461,7 @@ mod tests {
                     *at = at.start + with.len()..at.start + with.len();
                 };
                 let mut shows_caret = true;
+                let showed_caret = a.view().inflate(0.5, 0.5).contains_rect(a.caret());
                 let did = match below(12) {
                     0..4 => {
                         let typed = ["a", "word ", "é", "你", "ש"][below(5)];
@@ -1348,13 +1525,13 @@ mod tests {
                         a.text.set(text.clone());
                         a.harness.rebuild();
                         at = a.selected();
-                        shows_caret = false;
+                        shows_caret = showed_caret;
                         "a value".to_string()
                     }
                     10 => {
                         width.set([80.0, 150.0, WIDTH][below(3)]);
                         a.harness.rebuild();
-                        shows_caret = false;
+                        shows_caret = showed_caret;
                         "a width".to_string()
                     }
                     _ => {
