@@ -986,7 +986,12 @@ fn get_init_text_layout(
         {
             // Add the text layout to the cache.
             let mut cache = text_layouts.borrow_mut();
-            let width = text_layout.width();
+            let width = text_layout.text.size().width;
+            // Beyond it are only the spaces that a row ends with.
+            let width = match wrap {
+                ResolvedWrap::Width(wrapped) => width.min(f64::from(wrapped)),
+                _ => width,
+            };
             if width > cache.max_width {
                 cache.max_width = width;
             }

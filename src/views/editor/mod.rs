@@ -1028,6 +1028,15 @@ impl Editor {
         self.lines.max_width()
     }
 
+    /// Where wrapped text ends, and nothing of the editor is to be beyond: the spaces that a row
+    /// ends with hang past it.
+    pub(crate) fn wrap_edge(&self) -> f64 {
+        match self.lines.wrap() {
+            ResolvedWrap::Width(width) => f64::from(width),
+            ResolvedWrap::None | ResolvedWrap::Column(_) => f64::INFINITY,
+        }
+    }
+
     /// Returns the point into the text layout of the line at the given offset.
     /// `x` being the leading edge of the character, and `y` being the baseline.
     pub fn line_point_of_offset(&self, offset: usize, affinity: CursorAffinity) -> Point {
@@ -1064,6 +1073,8 @@ impl Editor {
     }
 
     /// Get the (point above, point below) of a particular offset within the editor.
+    ///
+    /// An offset among the spaces that hang past the edge of wrapped text is at that edge.
     pub fn points_of_offset(&self, offset: usize, affinity: CursorAffinity) -> (Point, Point) {
         let line = self.line_of_offset(offset);
         let line_height = f64::from(self.style().line_height(self.id(), line));
@@ -1079,6 +1090,7 @@ impl Editor {
         let y = info.vline_y;
 
         let x = self.line_point_of_offset(offset, affinity).x;
+        let x = x.min(self.wrap_edge());
 
         (Point::new(x, y), Point::new(x, y + line_height))
     }
@@ -1946,44 +1958,6 @@ mod tests {
                 let width = ed.max_line_width();
                 assert!((200.0..=300.0).contains(&width), "{wrap}: {width}");
             }
-        }
-    }
-
-    #[test]
-    fn the_spaces_at_a_rows_end_count_in_the_last_row_of_a_line_alone() {
-        let _root = TestRoot::new();
-        let make = |line: &str, wrap| {
-            let cx = Scope::new();
-            let doc = Rc::new(TextDocument::new(cx, line));
-            let ed = Editor::new(cx, doc, Rc::new(SimpleStyling::new()), false);
-            set_wrap(&ed, wrap);
-            ed.viewport.set(Rect::new(0.0, 0.0, 2000.0, 200.0));
-            ed.text_layout(0);
-            ed
-        };
-        let end_of = |ed: &Editor, line: &str| {
-            ed.line_point_of_line_col(0, line.len(), CursorAffinity::Backward, true)
-                .x
-        };
-        let two_words = "word word";
-        let measured = make(two_words, WrapMethod::None);
-        let width = end_of(&measured, two_words) as f32 + 1.0;
-        let wrap = WrapMethod::WrapWidth { width };
-
-        let ed = make("word word word word word word", wrap);
-        assert_eq!(ed.text_layout(0).line_count(), 3);
-        let widest = ed.max_line_width();
-        assert!(widest <= f64::from(width), "{widest} of {width}");
-
-        for words in ["word", "word word word word"] {
-            let line = format!("{words}{}", " ".repeat(100));
-            let ed = make(&line, wrap);
-            let (widest, caret) = (ed.max_line_width(), end_of(&ed, &line));
-            assert!(caret > 2.0 * f64::from(width), "{words}: {caret}");
-            assert!(
-                widest >= caret - 0.01,
-                "{words}: {widest}, the caret at {caret}"
-            );
         }
     }
 

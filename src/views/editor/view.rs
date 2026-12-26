@@ -543,7 +543,7 @@ impl EditorView {
                     .into();
                 (0.0, width)
             } else {
-                (x0, x1 - x0)
+                (x0, x1.min(ed.wrap_edge()) - x0)
             };
 
             let rect = Rect::from_origin_size((x0, vline_y), (width, line_height));
@@ -590,6 +590,7 @@ impl EditorView {
                 .line_point_of_line_col(line, right_col, CursorAffinity::Backward, true)
                 .x
                 + CHAR_WIDTH;
+            let x1 = x1.min(ed.wrap_edge());
 
             let line_height = ed.line_height(line);
             let rect = Rect::from_origin_size(
@@ -1290,6 +1291,8 @@ pub struct LineRegion {
 }
 
 /// Get the render information for a caret cursor at the given `offset`.
+///
+/// Among the spaces that hang past the edge of wrapped text it stands at that edge, on its inside.
 pub fn cursor_caret(
     ed: &Editor,
     offset: usize,
@@ -1346,13 +1349,13 @@ pub fn cursor_caret(
         };
 
         LineRegion {
-            x: x0,
+            x: x0.min(ed.wrap_edge() - width),
             width,
             rvline,
         }
     } else {
         LineRegion {
-            x: x0 - 1.0,
+            x: x0.min(ed.wrap_edge() - 1.0) - 1.0,
             width: 2.0,
             rvline,
         }
@@ -1572,14 +1575,16 @@ mod tests {
 
     use floem_editor_core::{
         buffer::rope_text::RopeText,
+        command::MoveCommand,
         cursor::{CursorAffinity, CursorMode},
         editor::EditType,
-        mode::VisualMode,
+        mode::{Mode, VisualMode},
         selection::Selection,
     };
     use floem_reactive::{RwSignal, Scope, SignalGet, SignalUpdate, SignalWith};
     use peniko::Color;
-    use peniko::kurbo::{Rect, Shape};
+    use peniko::kurbo::{Point, Rect, Shape};
+    use ui_events::keyboard::Modifiers;
 
     use crate::{
         HasViewId, IntoView, ParentView, View,
@@ -1590,10 +1595,11 @@ mod tests {
             Decorators, Empty, Label, Stack, TextEditor,
             editor::{
                 Editor, ScrollBeyondLastLine,
+                command::Command,
                 text::{SimpleStyling, WrapMethod},
                 text_document::TextDocument,
-                view::{EditorView, LineInfo},
-                visual_line::{RVLine, VLineInfo},
+                view::{EditorView, LineInfo, LineRegion, cursor_caret},
+                visual_line::{RVLine, ResolvedWrap, VLineInfo},
             },
         },
     };
@@ -1749,12 +1755,10 @@ mod tests {
 
     #[test]
     fn the_view_follows_spaces_typed_past_its_edge() {
-        let wraps = [WrapMethod::None, WrapMethod::EditorWidth];
-        let below = ["", "\nmore"];
-        for (wrap, below) in wraps.into_iter().flat_map(|wrap| below.map(|b| (wrap, b))) {
+        for below in ["", "\nmore"] {
             let root = TestRoot::new();
             let view = TextEditor::new(format!("some words{below}"))
-                .editor_style(move |s| s.wrap_method(wrap))
+                .editor_style(|s| s.wrap_method(WrapMethod::None))
                 .style(|s| s.size_full());
             let ed = view.editor().clone();
             let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
@@ -1772,58 +1776,192 @@ mod tests {
                 let shows = (view.x0..=view.x1).contains(&x);
                 assert!(
                     shows,
-                    "{wrap}, {below:?} below, {n} spaces: the caret at {x}, the view {view:?}"
+                    "{below:?} below, {n} spaces: the caret at {x}, the view {view:?}"
                 );
             }
-            assert!(
-                ed.viewport.get_untracked().x0 > 100.0,
-                "{wrap}: it has scrolled"
-            );
+            assert!(ed.viewport.get_untracked().x0 > 100.0, "it has scrolled");
+        }
+    }
+
+    /// Where the caret is painted, claimed to be in view and to have nothing to scroll to beyond
+    /// the edge that the text wraps at.
+    #[track_caller]
+    fn caret_in_wrapped_text(ed: &Editor, when: &str) -> (f64, f64) {
+        let ResolvedWrap::Width(edge) = ed.lines.wrap() else {
+            panic!("the text wraps");
+        };
+        let edge = f64::from(edge);
+        let (offset, affinity) = ed.cursor.with_untracked(|c| (c.offset(), c.affinity()));
+        let LineRegion { x, width, .. } = cursor_caret(ed, offset, false, affinity);
+        let view = ed.viewport.get_untracked();
+        // At the end of the widest line half of it is beyond the text, wrapped or not.
+        let beyond = if x + width < edge { 1.0 } else { 0.01 };
+        assert!(
+            x + 1.0 >= view.x0 && x + width <= view.x1 + beyond,
+            "{when}: the caret at {x}, {width} wide, the view {view:?}"
+        );
+        let widest = ed.max_line_width();
+        assert!(widest <= edge, "{when}: {widest} wide, wrapped at {edge}");
+        assert!(view.x1 <= edge.max(view.width()) + 0.01, "{when}: {view:?}");
+        let (above, _) = ed.points_of_offset(offset, affinity);
+        assert!(above.x <= edge, "{when}: a window opens at {above:?}");
+        (x + width, edge)
+    }
+
+    #[test]
+    fn the_caret_among_spaces_past_the_edge_of_wrapped_text_is_at_the_edge() {
+        let wraps = [
+            WrapMethod::EditorWidth,
+            WrapMethod::WrapWidth { width: 150.0 },
+            WrapMethod::WrapWidth { width: 500.0 },
+        ];
+        for (wrap, typed) in wraps
+            .into_iter()
+            .flat_map(|wrap| [" ", "\t"].map(|typed| (wrap, typed)))
+        {
+            for (before, after) in [("some words", ""), ("some", " words\nand more")] {
+                let root = TestRoot::new();
+                let view = TextEditor::new(format!("{before}{after}"))
+                    .editor_style(move |s| s.wrap_method(wrap))
+                    .style(|s| s.size_full());
+                let ed = view.editor().clone();
+                let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+                let caret = Selection::caret(before.len(), CursorAffinity::Backward);
+                ed.cursor.update(|cursor| cursor.set_insert(caret));
+                harness.settle().unwrap();
+                let mut at_edge = 0;
+                for n in 1..=100 {
+                    ed.receive_char(typed);
+                    harness.settle().unwrap();
+                    let when = format!("{wrap}, {n} of {typed:?} before {after:?}");
+                    let (right, edge) = caret_in_wrapped_text(&ed, &when);
+                    let offset = ed.cursor.with_untracked(|c| c.offset());
+                    assert_eq!(offset, before.len() + n, "{when}");
+                    at_edge += usize::from(right == edge);
+                }
+                assert!(
+                    at_edge > 10,
+                    "{wrap}, {typed:?}: {at_edge} times at the edge"
+                );
+                ed.receive_char("z");
+                harness.settle().unwrap();
+                let when = format!("{wrap}, z after {typed:?} before {after:?}");
+                let (right, _) = caret_in_wrapped_text(&ed, &when);
+                let (offset, affinity) = ed.cursor.with_untracked(|c| (c.offset(), c.affinity()));
+                let after_z = ed.line_point_of_offset(offset, affinity);
+                assert_eq!(right, after_z.x + 1.0, "{when}");
+                assert!(after_z.y > 0.0, "{when}: on a row of its own");
+            }
         }
     }
 
     #[test]
-    fn the_view_follows_spaces_typed_inside_a_wrapped_line() {
-        let root = TestRoot::new();
-        let view = TextEditor::new("some words\nand another line")
-            .editor_style(|s| s.wrap_method(WrapMethod::EditorWidth))
-            .style(|s| s.size_full());
-        let ed = view.editor().clone();
-        let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
-        let at = "some".len();
-        let caret = Selection::caret(at, CursorAffinity::Backward);
-        ed.cursor.update(|cursor| cursor.set_insert(caret));
-        harness.settle().unwrap();
-        for n in 1..=80 {
-            ed.receive_char(" ");
-            harness.settle().unwrap();
-            let (offset, affinity) = ed.cursor.with_untracked(|c| (c.offset(), c.affinity()));
-            assert_eq!(offset, at + n);
-            let x = ed.line_point_of_offset(offset, affinity).x;
-            let view = ed.viewport.get_untracked();
-            let shows = (view.x0..=view.x1).contains(&x);
-            assert!(shows, "{n} spaces: the caret at {x}, the view {view:?}");
+    fn the_caret_at_the_end_of_each_wrapped_row_is_in_view() {
+        for text in [
+            "some words of many a length, wrapped ",
+            "a\ttab or\t\ttwo  of  them ",
+        ] {
+            let root = TestRoot::new();
+            let width = RwSignal::new(300.0);
+            let view = TextEditor::new(text.repeat(20))
+                .editor_style(|s| s.wrap_method(WrapMethod::EditorWidth))
+                .style(move |s| s.width(width.get()).height_full());
+            let ed = view.editor().clone();
+            let mut harness = HeadlessHarness::new_with_size(root, view, 600.0, 400.0);
+            for wide in (200..=400).step_by(3) {
+                width.set(f64::from(wide));
+                harness.settle().unwrap();
+                for row in 0..8 {
+                    let range = ed.text_layout(0).text.visual_line_text_range(row).unwrap();
+                    let run = |command| {
+                        let command = Command::Move(command);
+                        ed.doc()
+                            .run_command(&ed, &command, None, Modifiers::empty());
+                    };
+                    let start = |offset| {
+                        ed.cursor.update(|cursor| {
+                            cursor.set_insert(Selection::caret(offset, CursorAffinity::Forward))
+                        })
+                    };
+                    for how in ["End", "Right", "a click"] {
+                        match how {
+                            "End" => {
+                                start(range.start);
+                                run(MoveCommand::LineEnd);
+                            }
+                            "Right" => {
+                                start(range.end - 1);
+                                run(MoveCommand::Right);
+                            }
+                            _ => {
+                                let y = (row as f64 + 0.5) * f64::from(ed.line_height(0));
+                                let point = Point::new(ed.viewport.get_untracked().x1, y);
+                                let (offset, _, affinity) = ed.offset_of_point(Mode::Insert, point);
+                                ed.cursor.update(|cursor| {
+                                    cursor.set_insert(Selection::caret(offset, affinity))
+                                });
+                            }
+                        }
+                        harness.settle().unwrap();
+                        let when = format!("{wide} wide, {how} on row {row} of {text:?}");
+                        caret_in_wrapped_text(&ed, &when);
+                        assert_eq!(ed.viewport.get_untracked().x0, 0.0, "{when}");
+                    }
+                }
+            }
         }
     }
 
     #[test]
-    fn wrapped_words_leave_nothing_to_scroll_to() {
-        let root = TestRoot::new();
-        let width = RwSignal::new(300.0);
-        let view = TextEditor::new("some words of many a length, wrapped ".repeat(20) + "end")
-            .editor_style(|s| s.wrap_method(WrapMethod::EditorWidth))
-            .style(move |s| s.width(width.get()).height_full());
-        let ed = view.editor().clone();
-        let mut harness = HeadlessHarness::new_with_size(root, view, 600.0, 300.0);
-        for wide in 200..=400 {
-            width.set(f64::from(wide));
-            harness.settle().unwrap();
-            let (line, wraps_at) = (ed.max_line_width(), ed.viewport.get_untracked().width());
-            assert!(
-                wraps_at > 100.0 && line > 0.5 * wraps_at,
-                "{wide}: {line} in {wraps_at}"
-            );
-            assert!(line <= wraps_at, "{wide}: a line of {line} in {wraps_at}");
+    fn a_selection_in_wrapped_text_ends_at_the_edge() {
+        const SELECTED: Color = Color::from_rgb8(1, 2, 3);
+        for spaces in [0, 1, 100] {
+            let text = format!("some words{}\nand", " ".repeat(spaces));
+            let root = TestRoot::new();
+            // The first line ends a hair before the edge.
+            let wrap = RwSignal::new(1000.0);
+            let view = TextEditor::new(text.clone())
+                .editor_style(move |s| {
+                    let width = wrap.get();
+                    s.selection_color(SELECTED)
+                        .wrap_method(WrapMethod::WrapWidth { width })
+                })
+                .style(|s| s.size_full());
+            let ed = view.editor().clone();
+            let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+            let at = "some words".len();
+            let end_of_words = ed.line_point_of_offset(at, CursorAffinity::Backward).x;
+            let edge = end_of_words + 2.0;
+            wrap.set(edge as f32);
+            let end = text.len();
+            let visual = |mode| CursorMode::Visual {
+                start: 0,
+                end: end - 1,
+                mode,
+                affinity: CursorAffinity::Backward,
+            };
+            for mode in [
+                CursorMode::Insert(Selection::region(0, end, CursorAffinity::Backward)),
+                visual(VisualMode::Normal),
+                visual(VisualMode::Linewise),
+                visual(VisualMode::Blockwise),
+            ] {
+                ed.cursor.update(|cursor| cursor.mode = mode.clone());
+                harness.settle().unwrap();
+                let left = ed.window_origin.get_untracked().x;
+                let record = harness.paint_record();
+                let painted = record.entries().iter().filter_map(|entry| match entry {
+                    PaintEntry::Fill { path, brush, .. } if *brush == SELECTED.into() => {
+                        Some(path.bounding_box().x1 - left)
+                    }
+                    _ => None,
+                });
+                let widest = painted.fold(0.0, f64::max);
+                assert!(
+                    0.0 < widest && widest <= edge + 0.01,
+                    "{spaces} spaces, {mode:?}: painted to {widest}, wrapped at {edge}"
+                );
+            }
         }
     }
 
