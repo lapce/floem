@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixes
+- An editor's `viewport` stays at what is scrolled when a wrapped line above it is laid out. It was moved by that line's rows, and the editor painted other lines than it was scrolled to
+- The commands to the next unmatched bracket go to the bracket, and from one on to the next. They went behind it
+
 ## [0.3.0] - 2026-12-25
 
 [What changed](https://github.com/lapce/floem/compare/v0.2.0...v0.3.0)

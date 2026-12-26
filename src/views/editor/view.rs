@@ -240,8 +240,7 @@ impl ScreenLines {
             .copied()
     }
 
-    /// Ran on [`LayoutEvent::CreatedLayout`](super::visual_line::LayoutEvent::CreatedLayout) to update  [`ScreenLinesBase`] &
-    /// the viewport if necessary.
+    /// Asked on [`LayoutEvent::CreatedLayout`](super::visual_line::LayoutEvent::CreatedLayout).
     ///
     /// Returns `true` if [`ScreenLines`] needs to be completely updated in response
     pub fn on_created_layout(&self, ed: &Editor, line: usize) -> bool {
@@ -249,54 +248,6 @@ impl ScreenLines {
         // not happen.
         if self.is_empty() {
             return true;
-        }
-
-        let base = self.base.get_untracked();
-        let vp = ed.viewport.get_untracked();
-
-        let is_before = self
-            .iter_vline_info()
-            .next()
-            .map(|l| line < l.rvline.line)
-            .unwrap_or(false);
-
-        // If the line is created before the current screenlines, we can simply shift the
-        // base and viewport forward by the number of extra wrapped lines,
-        // without needing to recompute the screen lines.
-        if is_before {
-            // TODO: don't assume line height is constant
-            let line_height = f64::from(ed.line_height(0));
-
-            // We could use `try_text_layout` here, but I believe this guards against a rare
-            // crash (though it is hard to verify) wherein the style id has changed and so the
-            // layouts get cleared.
-            // However, the original trigger of the layout event was when a layout was created
-            // and it expects it to still exist. So we create it just in case, though we of course
-            // don't trigger another layout event.
-            let layout = ed.text_layout_trigger(line, false);
-
-            // One line was already accounted for by treating it as an unwrapped line.
-            let new_lines = layout.line_count() - 1;
-
-            let new_y0 = base.active_viewport.y0 + new_lines as f64 * line_height;
-            let new_y1 = new_y0 + vp.height();
-            let new_viewport = Rect::new(vp.x0, new_y0, vp.x1, new_y1);
-
-            Effect::batch(|| {
-                self.base.set(ScreenLinesBase {
-                    active_viewport: new_viewport,
-                });
-                ed.viewport.set(new_viewport);
-            });
-
-            // Ensure that it is created even after the base/viewport signals have been updated.
-            // (We need the `text_layout` to still have the layout)
-            // But we have to trigger an event still if it is created because it *would* alter the
-            // screenlines.
-            // TODO: this has some risk for infinite looping if we're unlucky.
-            let _layout = ed.text_layout_trigger(line, true);
-
-            return false;
         }
 
         let is_after = self
@@ -311,10 +262,13 @@ impl ScreenLines {
             return false;
         }
 
-        // If the line is created within the current screenlines, we need to update the
-        // screenlines to account for the new line.
-        // That is handled by the caller.
-        true
+        // Above the view it moves the text in view down, unless it takes the one row that a line
+        // without a layout counts as.
+        let is_before = self
+            .iter_vline_info()
+            .next()
+            .is_some_and(|l| line < l.rvline.line);
+        !is_before || ed.text_layout_trigger(line, false).line_count() > 1
     }
 }
 
@@ -1583,7 +1537,7 @@ mod tests {
     };
     use floem_reactive::{RwSignal, Scope, SignalGet, SignalUpdate, SignalWith};
     use peniko::Color;
-    use peniko::kurbo::{Point, Rect, Shape};
+    use peniko::kurbo::{Point, Rect, Shape, Vec2};
     use ui_events::keyboard::Modifiers;
 
     use crate::{
@@ -1752,6 +1706,35 @@ mod tests {
                 alone > 2,
                 "{indent:?} is a row of its own at {alone} widths"
             );
+        }
+    }
+
+    /// Nothing is scrolled then, so the text moves down by the rows that the line is wrapped onto.
+    #[test]
+    fn a_line_laid_out_above_the_view_leaves_it_where_it_is_scrolled() {
+        let root = TestRoot::new();
+        let view = TextEditor::new("some words of a line\n".repeat(200))
+            .editor_style(|s| s.wrap_method(WrapMethod::WrapWidth { width: 60.0 }))
+            .style(|s| s.size_full());
+        let ed = view.editor().clone();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+        harness.settle().unwrap();
+        let line_height = f64::from(ed.line_height(0));
+        ed.scroll_to.set(Some(Vec2::new(0.0, 150.0 * line_height)));
+        harness.settle().unwrap();
+        let scrolled = ed.viewport.get_untracked();
+        assert_eq!(scrolled.y0, 150.0 * line_height);
+        for line in [60, 50, 61] {
+            assert!(ed.text_layout(line).line_count() > 1);
+            harness.settle().unwrap();
+            assert_eq!(ed.viewport.get_untracked(), scrolled, "line {line}");
+            let shown = ed.screen_lines.get_untracked();
+            let first = shown.iter_line_info().next().unwrap();
+            let row = ed.vline_of_rvline(first.vline_info.rvline).get();
+            assert_eq!(first.vline_y, row as f64 * line_height, "line {line}");
+            let last = shown.iter_line_info().last().unwrap();
+            assert!(first.vline_y <= scrolled.y0, "line {line}");
+            assert!(last.vline_y + line_height >= scrolled.y1, "line {line}");
         }
     }
 
