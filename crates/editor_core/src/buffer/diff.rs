@@ -128,18 +128,49 @@ fn diff(
     largest_table: usize,
     is_old: &dyn Fn() -> bool,
 ) -> Option<Vec<DiffLines>> {
-    let mut numbers: HashMap<Cow<str>, u32> = HashMap::new();
-    let [left, right] = [left, right].map(|text| {
-        text.lines(..)
+    let [left, right] = [left, right].map(|text| text.lines(..).collect::<Vec<Cow<str>>>());
+    if is_old() {
+        return None;
+    }
+    let alike = left.iter().zip(&right);
+    let head = alike.take_while(|(l, r)| l == r).count();
+    let alike = left[head..].iter().rev().zip(right[head..].iter().rev());
+    let tail = alike.take_while(|(l, r)| l == r).count();
+    let counts = [left.len(), right.len()];
+
+    let mut numbers: HashMap<&str, u32> = HashMap::new();
+    let [left, right] = [&left, &right].map(|lines| {
+        lines[head..lines.len() - tail]
+            .iter()
             .map(|line| {
                 let next = numbers.len() as u32;
                 *numbers.entry(line).or_insert(next)
             })
             .collect::<Vec<u32>>()
     });
-
     let same = same_lines(&left, &right, numbers.len(), largest_table, is_old)?;
-    Some(changes(&same, left.len(), right.len()))
+
+    let at_the_start = Same {
+        left: 0,
+        right: 0,
+        lines: head,
+    };
+    let at_the_end = Same {
+        left: counts[0] - tail,
+        right: counts[1] - tail,
+        lines: tail,
+    };
+    let between = same.into_iter().map(|same| Same {
+        left: same.left + head,
+        right: same.right + head,
+        ..same
+    });
+    let same: Vec<Same> = [at_the_start]
+        .into_iter()
+        .chain(between)
+        .chain([at_the_end])
+        .collect();
+    Some(changes(&same, counts[0], counts[1]))
 }
 
 /// The lines that stay, in order. Each line is given as its number, below `numbers`.
@@ -369,17 +400,24 @@ fn changes(same: &[Same], left_count: usize, right_count: usize) -> Vec<DiffLine
     changes
 }
 
-/// A `reload` runs on the UI thread: at most 64 lines by 64, so that its time stays linear.
-const LARGEST_TABLE_OF_AN_EDIT: usize = 64 * 64;
+/// `line_delta` is for the UI thread: at most 64 lines by 64, so that its time stays linear.
+const LARGEST_TABLE_OF_A_DELTA: usize = 64 * 64;
 
 /// Whatever is moved by a delta walks all of its edits.
 const MOST_EDITS: usize = 1000;
 
-/// The delta that makes `new` of `old`, and leaves alone the lines that are in both.
-pub(super) fn line_delta(old: &Rope, new: &Rope) -> RopeDelta {
+/// The delta from one text to another that leaves alone the lines that are in both, in the same
+/// order. A line's break is a part of it.
+///
+/// Where lines changed, the first is taken for the first, the second for the second and so on, and
+/// of each only what differs is replaced. The lines that one text has more of come in, or go,
+/// behind those. So what stands on a line stays on it when the delta moves it.
+///
+/// It has at most 1,000 edits. Past that, edits that follow each other are joined, over as little
+/// text as can be.
+pub fn line_delta(old: &Rope, new: &Rope) -> RopeDelta {
     let (old_text, new_text) = (old.slice_to_cow(..), new.slice_to_cow(..));
-    let mut edits = line_edits(&old_text, &new_text);
-    join_nearest(&mut edits, MOST_EDITS);
+    let edits = join_edits(line_edits(&old_text, &new_text), MOST_EDITS);
 
     let mut builder = DeltaBuilder::new(old.len());
     for (from, to) in edits {
@@ -417,21 +455,25 @@ fn line_edits(old: &str, new: &str) -> Vec<TextEdit> {
         &old_lines,
         &new_lines,
         numbers.len(),
-        LARGEST_TABLE_OF_AN_EDIT,
+        LARGEST_TABLE_OF_A_DELTA,
         &|| false,
     )
     .unwrap_or_default();
 
-    let mut edits = Vec::new();
+    let mut edits: Vec<TextEdit> = Vec::new();
     let mut add = |from: Range<usize>, to: Range<usize>| {
-        let edit = trim(
+        let (from, to) = trim(
             old,
             new,
             old_starts[from.start]..old_starts[from.end],
             new_starts[to.start]..new_starts[to.end],
         );
-        if !edit.0.is_empty() || !edit.1.is_empty() {
-            edits.push(edit);
+        match edits.last_mut() {
+            _ if from.is_empty() && to.is_empty() => {}
+            Some(last) if last.0.end == from.start && last.1.end == to.start => {
+                (last.0.end, last.1.end) = (from.end, to.end);
+            }
+            _ => edits.push((from, to)),
         }
     };
     let (mut from, mut to) = (0, 0);
@@ -441,13 +483,11 @@ fn line_edits(old: &str, new: &str) -> Vec<TextEdit> {
         lines: 0,
     };
     for same in same.iter().chain([&end]) {
-        if same.left - from == same.right - to {
-            for (from, to) in (from..same.left).zip(to..same.right) {
-                add(from..from + 1, to..to + 1);
-            }
-        } else {
-            add(from..same.left, to..same.right);
+        while from < same.left && to < same.right {
+            add(from..from + 1, to..to + 1);
+            (from, to) = (from + 1, to + 1);
         }
+        add(from..same.left, to..same.right);
         (from, to) = (same.left + same.lines, same.right + same.lines);
     }
     edits
@@ -492,37 +532,44 @@ fn common_end(a: &[u8], b: &[u8]) -> usize {
     end + rest.take_while(|(a, b)| a == b).count()
 }
 
-/// Joins the edits with the least text between them until there are `most`.
-fn join_nearest(edits: &mut Vec<TextEdit>, most: usize) {
+/// Joins edits that follow each other until there are no more than `most`, so that the longest of
+/// the joined ones is as short as it can be.
+fn join_edits(edits: Vec<TextEdit>, most: usize) -> Vec<TextEdit> {
     if edits.len() <= most {
-        return;
+        return edits;
     }
-    let joins = edits.len() - most;
-    let mut gaps: Vec<(usize, usize)> = edits
-        .windows(2)
-        .enumerate()
-        .map(|(i, pair)| (pair[1].0.start - pair[0].0.end, i + 1))
-        .collect();
-    if joins < gaps.len() {
-        gaps.select_nth_unstable(joins);
-        gaps.truncate(joins);
-    }
-    let mut to_the_one_before = vec![false; edits.len()];
-    for (_, i) in gaps {
-        to_the_one_before[i] = true;
-    }
-
-    let mut joined: Vec<TextEdit> = Vec::with_capacity(most);
-    for (edit, join) in edits.drain(..).zip(to_the_one_before) {
-        match joined.last_mut() {
-            Some(last) if join => {
-                last.0.end = edit.0.end;
-                last.1.end = edit.1.end;
-            }
-            _ => joined.push(edit),
+    let (mut least, mut enough) = (0, length(&edits[0], &edits[edits.len() - 1]));
+    while least < enough {
+        let middle = least.midpoint(enough);
+        if joined(&edits, middle).nth(most).is_none() {
+            enough = middle;
+        } else {
+            least = middle + 1;
         }
     }
-    *edits = joined;
+    joined(&edits, enough).collect()
+}
+
+/// What an edit from the start of `first` to the end of `last` covers, of the text that has more.
+fn length(first: &TextEdit, last: &TextEdit) -> usize {
+    (last.0.end - first.0.start).max(last.1.end - first.1.start)
+}
+
+/// The edits, as many of them joined as fit into `longest`.
+fn joined(edits: &[TextEdit], longest: usize) -> impl Iterator<Item = TextEdit> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        let first = edits.get(at)?;
+        let mut last = first;
+        at += 1;
+        while let Some(next) = edits.get(at)
+            && length(first, next) <= longest
+        {
+            last = next;
+            at += 1;
+        }
+        Some((first.0.start..last.0.end, first.1.start..last.1.end))
+    })
 }
 
 #[cfg(test)]
@@ -543,7 +590,7 @@ mod tests {
         }
 
         fn line(&mut self, kinds: usize) -> String {
-            let word = ["", "a", "é", "è", "}", "🦀 b"][self.below(6)];
+            let word = ["", "a", "é", "è", "Ʃ", "}", "🦀 b"][self.below(7)];
             let end = ["\n", "\n", "\n", "\r\n"][self.below(4)];
             format!("{word}{}{end}", self.below(kinds))
         }
@@ -706,6 +753,29 @@ mod tests {
     }
 
     #[test]
+    fn a_diff_ends_wherever_the_text_becomes_an_older_one() {
+        let text = |word: &str| -> Rope {
+            let lines = (0..300).map(|i| match i % 3 {
+                0 => format!("{word} {i}\n"),
+                _ => format!("{}\n", i % 7),
+            });
+            lines.collect::<String>().into()
+        };
+        let (left, right) = (text("old"), text("new"));
+        let diff_till = |turn: usize| {
+            let looks = std::cell::Cell::new(0);
+            let is_old = || looks.replace(looks.get() + 1) >= turn;
+            let changes = diff(&left, &right, LARGEST_TABLE, &is_old);
+            (changes.is_some(), looks.get())
+        };
+        let (is_whole, looks) = diff_till(usize::MAX);
+        assert!(is_whole && looks >= 300, "{looks} looks at 300 lines");
+        for turn in 0..looks {
+            assert_eq!((false, turn + 1), diff_till(turn));
+        }
+    }
+
+    #[test]
     fn a_diff_of_an_older_text_ends() {
         let rev = Arc::new(AtomicU64::new(2));
         assert_eq!(None, rope_diff("a\n".into(), "b\n".into(), 1, rev, None));
@@ -748,6 +818,41 @@ mod tests {
         for round in 0..3000 {
             let [old, new] = random.texts(60, [1, 5, 1000][round % 3]);
             reload(&old, &new);
+        }
+        // A letter of these begins or ends with the same bytes as another.
+        let line = |random: &mut Random| -> String {
+            let letters = 0..random.below(4);
+            letters
+                .map(|_| ["é", "è", "Ʃ", "\n"][random.below(4)])
+                .collect()
+        };
+        for _ in 0..3000 {
+            let [old, new] = [line(&mut random), line(&mut random)];
+            reload(&old, &new);
+        }
+    }
+
+    #[test]
+    fn a_small_delta_leaves_as_many_lines_as_can_be() {
+        let whole_lines =
+            |text: &str| -> Vec<String> { text.split_inclusive('\n').map(String::from).collect() };
+        let mut random = Random(97531);
+        for round in 0..3000 {
+            let [old, new] = random.texts(50, [1, 5, 1000][round % 3]);
+            let kept = kept(&line_delta(&old.as_str().into(), &new.as_str().into()));
+            let mut at = 0;
+            let mut left_alone = 0;
+            for line in whole_lines(&old) {
+                let line = at..at + line.len();
+                at = line.end;
+                let is_in = |kept: &Range<usize>| kept.start <= line.start && line.end <= kept.end;
+                left_alone += kept.iter().any(is_in) as usize;
+            }
+            let most = most_in_common(&whole_lines(&old), &whole_lines(&new));
+            assert!(
+                left_alone >= most,
+                "{left_alone} of {most}: {old:?} and {new:?}"
+            );
         }
     }
 
@@ -808,15 +913,34 @@ mod tests {
     }
 
     #[test]
-    fn a_reload_is_never_more_than_a_thousand_edits() {
-        let text = |word: &str| {
-            (0..100_000)
-                .map(|i| format!("{i} {word} {i}\n"))
-                .collect::<String>()
+    fn a_delta_is_never_more_than_a_thousand_edits() {
+        let text = |lines: usize, word: &str, changes: &dyn Fn(usize) -> bool| -> Rope {
+            let line = |i: usize| match changes(i) {
+                true => format!("{i} {word} {i}\n"),
+                false => format!("{i} stays {i}\n"),
+            };
+            (0..lines).map(line).collect::<String>().into()
         };
-        let (old, new) = (text("old"), text("new"));
-        assert_eq!(100_000, line_edits(&old, &new).len());
-        assert_eq!(1001, kept(&reload(&old, &new)).len());
+        let every_other = |i: usize| i.is_multiple_of(2);
+        let at_both_ends = |i: usize| i.is_multiple_of(2) && !(5003..95_000).contains(&i);
+        let every = |_: usize| true;
+        let cases: [(usize, &dyn Fn(usize) -> bool); 3] = [
+            (200_000, &every_other),
+            (100_000, &at_both_ends),
+            (100_000, &every),
+        ];
+        for (lines, changes) in cases {
+            let [old, new] = ["old", "new"].map(|word| text(lines, word, changes));
+            let edits = line_edits(&String::from(&old), &String::from(&new));
+            assert!(edits.len() > 5000);
+            let delta = line_delta(&old, &new);
+            assert_eq!(String::from(&new), String::from(&delta.apply(&old)));
+            let kept = kept(&delta);
+            assert!(kept.len() <= 1001, "{} parts", kept.len());
+            let longest = kept.windows(2).map(|kept| kept[1].start - kept[0].end);
+            let even = edits.len().div_ceil(1000) * old.len().div_ceil(lines) * 2;
+            assert!(longest.max().unwrap() <= even + 100, "{even}");
+        }
 
         let mut random = Random(1357911);
         let mut few_kinds = || (0..100_000).map(|_| random.line(2)).collect::<String>();
@@ -826,18 +950,191 @@ mod tests {
     }
 
     #[test]
-    fn the_edits_nearest_to_each_other_are_joined() {
-        let mut edits = vec![(0..1, 0..2), (5..6, 6..6), (7..8, 7..9), (20..21, 21..22)];
-        join_nearest(&mut edits, 4);
-        assert_eq!(4, edits.len());
-        join_nearest(&mut edits, 3);
-        assert_eq!(
-            [(0..1, 0..2), (5..8, 6..9), (20..21, 21..22)],
-            *edits.as_slice()
+    fn the_longest_of_the_joined_edits_is_as_short_as_can_be() {
+        /// The least that the longest joined place can be, by trying each place for the last.
+        fn least(edits: &[TextEdit], most: usize) -> usize {
+            let of_one = |edits: &[TextEdit]| match edits {
+                [_] => 0,
+                _ => length(&edits[0], &edits[edits.len() - 1]),
+            };
+            if edits.len() <= most {
+                return 0;
+            }
+            if most == 1 {
+                return of_one(edits);
+            }
+            let lasts = 1..edits.len();
+            let with_last = lasts.map(|at| least(&edits[..at], most - 1).max(of_one(&edits[at..])));
+            with_last.min().unwrap()
+        }
+        let mut random = Random(192837465);
+        for _ in 0..2000 {
+            let (mut old, mut new) = (0, 0);
+            let edits: Vec<TextEdit> = (0..1 + random.below(9))
+                .map(|_| {
+                    let same = 1 + random.below(20);
+                    let from = old + same..old + same + random.below(6);
+                    let to = new + same..new + same + random.below(6);
+                    (old, new) = (from.end, to.end);
+                    (from, to)
+                })
+                .collect();
+            let most = 1 + random.below(4);
+            let joined = join_edits(edits.clone(), most);
+            assert!(joined.len() <= most);
+            let is_joined = |edit: &&TextEdit| !edits.contains(edit);
+            let longest = joined.iter().filter(is_joined);
+            let longest = longest.map(|edit| length(edit, edit)).max();
+            let least = least(&edits, most);
+            assert_eq!(least, longest.unwrap_or(0), "{edits:?} to {most}");
+        }
+    }
+
+    /// Where each line of `old` starts, and what is there after the delta to `new`.
+    fn lines_moved(old: &str, new: &str) -> Vec<(String, String)> {
+        let mut delta = reload(old, new);
+        let mut transformer = lapce_xi_rope::Transformer::new(&mut delta);
+        let mut at = 0;
+        let mut moved = Vec::new();
+        for line in old.split_inclusive('\n') {
+            // Behind the first letter, since what is put in at a place takes it along.
+            let to = transformer.transform(at + 1, false) - 1;
+            let start = new[..to].rfind('\n').map_or(0, |at| at + 1);
+            let now = new[start..].split_inclusive('\n').next().unwrap();
+            moved.push((line.to_string(), now.to_string()));
+            at += line.len();
+        }
+        moved
+    }
+
+    #[test]
+    fn what_stands_on_a_line_stays_on_it() {
+        let text = |change: &dyn Fn(usize, String) -> String| -> String {
+            (0..90).map(|i| change(i, format!("line {i}\n"))).collect()
+        };
+        let old = text(&|_, line| line);
+        let run = 30..60;
+        let indented = |i, line: String| match run.contains(&i) {
+            true => format!("    {line}"),
+            false => line,
+        };
+        let with_crlf = |i, line: String| match run.contains(&i) {
+            true => line.replace('\n', "\r\n"),
+            false => line,
+        };
+        let below_a_new_one = |i, line: String| match i == 40 {
+            true => format!("put in\n{line}"),
+            false => line,
+        };
+        for new in [text(&indented), text(&with_crlf), text(&below_a_new_one)] {
+            for (old, new) in lines_moved(&old, &new) {
+                assert_eq!(old.trim(), new.trim());
+            }
+        }
+        // The lines that one text has more of are behind the others.
+        let (old, new) = ("a\nx1\nx2\nb\n", "a\ny1 1\ny2 2\ny3 3\nb\n");
+        let moved: Vec<_> = lines_moved(old, new)
+            .into_iter()
+            .map(|line| line.1)
+            .collect();
+        assert_eq!(["a\n", "y1 1\n", "y2 2\n", "b\n"], *moved);
+        let edits = line_edits("a\nx1\nx2\nx3\nb\n", "a\ny1\nb\n");
+        assert_eq!([(2..3, 2..3), (5..11, 5..5)], *edits);
+    }
+
+    #[test]
+    fn a_change_at_both_ends_of_lines_that_repeat_leaves_those_between() {
+        let lines: Vec<String> = (0..2050).map(|i| format!("line {}\n", i / 2)).collect();
+        let mut changed = lines.clone();
+        changed[0] = "first\n".to_string();
+        changed[2049] = "last\n".to_string();
+        let kept = kept(&reload(&lines.concat(), &changed.concat()));
+        let between = lines[0].len()..lines.concat().len() - lines[2049].len();
+        assert!(
+            kept.iter()
+                .any(|kept| kept.start <= between.start && between.end <= kept.end)
         );
-        join_nearest(&mut edits, 2);
-        assert_eq!([(0..8, 0..9), (20..21, 21..22)], *edits.as_slice());
-        join_nearest(&mut edits, 1);
-        assert_eq!([(0..21, 0..22)], *edits.as_slice());
+    }
+
+    /// Run it by hand, with `--release --run-ignored all --no-capture`.
+    #[test]
+    #[ignore = "takes the time of the worst texts"]
+    fn time_of_a_delta() {
+        const LINES: usize = 100_000;
+        let mut random = Random(1122334455);
+        let text = |line: &mut dyn FnMut(usize) -> String| -> Rope {
+            (0..LINES).map(line).collect::<String>().into()
+        };
+        let plain = |i: usize| format!("    let line_{i} = {i} * 7 + some_value;\n");
+        // Split in the middle, each half in the middle again and so on, with nothing alike at the
+        // ends.
+        let halves = |side: &'static str| {
+            move |i: usize| match i % 37 {
+                0 => format!("{side} {i}\n"),
+                n => format!("half {}\n", (i / 37 * 36 + n).trailing_zeros()),
+            }
+        };
+        let cases: Vec<(&str, Rope, Rope)> = vec![
+            ("no line", text(&mut { plain }), text(&mut { plain })),
+            (
+                "one line",
+                text(&mut { plain }),
+                text(&mut |i| match i {
+                    50_000 => "other\n".to_string(),
+                    _ => plain(i),
+                }),
+            ),
+            (
+                "each line",
+                text(&mut { plain }),
+                text(&mut |i| format!("    {}", plain(i))),
+            ),
+            (
+                "each tenth line gone",
+                text(&mut { plain }),
+                text(&mut |i| match i % 10 {
+                    5 => String::new(),
+                    _ => plain(i),
+                }),
+            ),
+            (
+                "shuffled",
+                text(&mut { plain }),
+                text(&mut |_| plain(random.below(LINES))),
+            ),
+            (
+                "few kinds",
+                text(&mut |_| random.line(2)),
+                text(&mut |_| random.line(2)),
+            ),
+            ("halves", text(&mut halves("old")), text(&mut halves("new"))),
+        ];
+        for (name, old, new) in cases {
+            let time = |run: &mut dyn FnMut()| {
+                let times = (0..5).map(|_| {
+                    let start = std::time::Instant::now();
+                    run();
+                    start.elapsed().as_secs_f64() * 1000.0
+                });
+                times.fold(f64::MAX, f64::min)
+            };
+            let made = time(&mut || drop(line_delta(&old, &new)));
+            let mut delta = line_delta(&old, &new);
+            let taken = time(&mut || {
+                let mut buffer = Buffer::new(old.clone());
+                buffer.reload(new.clone(), true);
+            });
+            let marks = time(&mut || {
+                let mut transformer = lapce_xi_rope::Transformer::new(&mut delta);
+                for mark in 0..10_000 {
+                    let at = mark * (old.len() / 10_000);
+                    std::hint::black_box(transformer.transform(at, true));
+                }
+            });
+            println!(
+                "{name:22} delta {made:5.1} ms, reload {taken:5.1} ms, 10,000 marks {marks:5.1} ms, {} kept",
+                kept(&delta).len()
+            );
+        }
     }
 }

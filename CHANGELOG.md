@@ -1,13 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Performance
-- `rope_diff` takes at most 16 MB beside the texts. It took 1.6 GB for 20,000 changed lines on each side.
-
-### Bug Fixes
-- `Buffer::reload` leaves alone the lines that did not change, so carets, selections and marks keep their places.
-
 ## [0.3.0] - 2026-12-25
 
 [What changed](https://github.com/lapce/floem/compare/v0.2.0...v0.3.0)
@@ -104,11 +96,13 @@
 - A view's style is computed again only for what changed, and views with the same style share it [#829](https://github.com/lapce/floem/pull/829) [#1005](https://github.com/lapce/floem/pull/1005) [#1012](https://github.com/lapce/floem/pull/1012) [#1041](https://github.com/lapce/floem/pull/1041) [#1063](https://github.com/lapce/floem/pull/1063) [#1130](https://github.com/lapce/floem/pull/1130).
 - The editor keeps the layouts of the text it paints [4390ffd5](https://github.com/lapce/floem/commit/4390ffd5), and painting on the CPU is faster [#1043](https://github.com/lapce/floem/pull/1043).
 - A `Tab` computes the styles of the tab it shows, and not of the hidden ones [#895](https://github.com/lapce/floem/pull/895).
+- Editor: `rope_diff` takes at most 16 MB beside its texts. It took 1.6 GB for 20,000 changed lines on each side [#1392](https://github.com/lapce/floem/pull/1392).
 - Vello draws faster [#921](https://github.com/lapce/floem/pull/921), and a cursor key in a very long wrapped line of the editor is fast [#1321](https://github.com/lapce/floem/pull/1321).
 
 ### Bug Fixes
 - Editor: moving, copying and pasting whole lines keeps every line a line, and edits on empty lines, at line ends and beside wide characters no longer panic [#1314](https://github.com/lapce/floem/pull/1314).
 - Editor: every editor on a document moves its cursors with the text [#1308](https://github.com/lapce/floem/pull/1308).
+- Editor: `Buffer::reload` leaves alone the lines that did not change, so cursors and selections stay where they are. `line_delta` gives such a delta between any two texts [#1392](https://github.com/lapce/floem/pull/1392).
 - Editor: a cursor does not get stuck at the end of a wrapped line [#894](https://github.com/lapce/floem/pull/894) [#901](https://github.com/lapce/floem/pull/901) [#911](https://github.com/lapce/floem/pull/911) [#912](https://github.com/lapce/floem/pull/912).
 - Editor: cursors do not overlap [#913](https://github.com/lapce/floem/pull/913).
 - Editor: `\r\n` for a new line on Windows [#721](https://github.com/lapce/floem/pull/721).
