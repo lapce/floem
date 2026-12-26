@@ -508,6 +508,10 @@ pub const ALL: &[Test] = &[
                 ("restore", "[true, false]"),
                 ("toggle", "[true, false, true]"),
                 ("toggle", "[true, false, true, false]"),
+                ("toggle", "[true, false, true, false, true]"),
+                // As high as AppKit still takes for maximized without a title bar.
+                ("28 less high", "[true, false, true, false, true]"),
+                ("toggle", "[true, false, true, false, true, false]"),
             ] {
                 app.click(Role::Button, button);
                 app.until(heard, || app.tree().query_by_label(heard).is_some());
@@ -805,6 +809,10 @@ fn maximizes(app: Application) -> Application {
                     button("maximize", |window| window.set_maximized(true)),
                     button("restore", |window| window.set_maximized(false)),
                     button("toggle", |window| window.toggle_maximized()),
+                    button("28 less high", |window| {
+                        let size = window.inner_bounds().unwrap().size();
+                        window.set_inner_size((size.width, size.height - 28.0));
+                    }),
                     Label::new(move || format!("{:?}", heard.get())),
                 ))
                 .on_event_cont(listener::WindowMaximizeChanged, move |_, maximized| {

@@ -13,8 +13,8 @@ pub(crate) fn is_maximized(window: &dyn Window) -> bool {
 }
 
 /// Whether `window` fills what the menu bar and the Dock leave of its screen, or as much of it as
-/// its largest size lets it. `None` for one with
-/// a title bar that can be resized, whose style winit leaves alone.
+/// its largest size lets it. `None` for one with a title bar that can be resized, whose style winit
+/// leaves alone.
 #[cfg(target_os = "macos")]
 fn fills_its_screen(window: &dyn Window) -> Option<bool> {
     use objc2::MainThreadMarker;
