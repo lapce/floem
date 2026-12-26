@@ -2884,6 +2884,38 @@ mod tests {
     }
 
     #[test]
+    fn a_pen_drags_from_the_track_as_the_mouse_does() {
+        use winit::event::{
+            ButtonSource, ElementState::Pressed, PointerSource, TabletToolButton::Contact,
+            TabletToolData, TabletToolKind::Pen, WindowEvent,
+        };
+        let mut view = Wheeled::new();
+        view.harness.send(WindowEvent::PointerButton {
+            device_id: None,
+            state: Pressed,
+            position: (95.0, 50.0).into(),
+            primary: true,
+            button: ButtonSource::TabletTool {
+                kind: Pen,
+                button: Contact,
+                data: TabletToolData::default(),
+            },
+            is_macos_activation_click: false,
+        });
+        view.harness.send(WindowEvent::PointerMoved {
+            device_id: None,
+            position: (95.0, 51.0).into(),
+            primary: true,
+            source: PointerSource::TabletTool {
+                kind: Pen,
+                data: TabletToolData::default(),
+            },
+        });
+        let end = 42.5 / 85.0 * 9900.0;
+        assert!((view.offset() - end - 100.0).abs() < 1e-6);
+    }
+
+    #[test]
     fn a_right_press_drags_nothing_from_the_track_after_a_first_press_with_no_release() {
         use winit::event::{ElementState::Pressed, MouseButton};
         let mut view = Wheeled::new();

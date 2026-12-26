@@ -588,6 +588,7 @@ mod tests {
         TabletToolButton::{self, Barrel, Contact, Other},
         TabletToolData, TabletToolKind, TouchPhase, WindowEvent,
     };
+    use winit::keyboard::ModifiersState;
 
     use super::{Instant, TapCounter, WindowEventReducer, WindowEventTranslation};
 
@@ -1214,6 +1215,70 @@ mod tests {
         }
         assert_eq!(pen(&mut hand, 20, 10.0, Pressed, Other(9)), None);
         assert_eq!(pen(&mut hand, 20, 10.0, Released, Other(9)), None);
+    }
+
+    #[test]
+    fn each_button_of_a_pen_has_its_own_release_while_both_are_down() {
+        use PointerButton::{Primary, Secondary};
+        for (first, second) in [
+            ((Contact, Primary), (Barrel, Secondary)),
+            ((Barrel, Secondary), (Contact, Primary)),
+        ] {
+            let mut hand = Hand::new();
+            pen(&mut hand, 0, 10.0, Pressed, first.0);
+            pen(&mut hand, 10, 10.0, Pressed, second.0);
+            let up = pen(&mut hand, 20, 10.0, Released, second.0).expect("a release");
+            assert_eq!((up.1, up.2), (second.1, vec![first.1]));
+            let up = pen(&mut hand, 30, 10.0, Released, first.0).expect("a release");
+            assert_eq!((up.1, up.2), (first.1, vec![]));
+        }
+    }
+
+    /// Windows sends a pen's enter before each press and its leave after each release.
+    #[test]
+    fn two_taps_of_a_pen_count_up_in_time_alone() {
+        let kind = PointerKind::TabletTool(TabletToolKind::Pen);
+        for (again, count) in [(300, 2), (700, 1)] {
+            let mut hand = Hand::new();
+            let mut tap = |at: u64| {
+                hand.does(
+                    at,
+                    &WindowEvent::PointerEntered {
+                        device_id: None,
+                        primary: true,
+                        position: (10.0, 10.0).into(),
+                        kind,
+                    },
+                );
+                let down = pen(&mut hand, at, 10.0, Pressed, Contact).expect("a press");
+                let up = pen(&mut hand, at + 50, 10.0, Released, Contact).expect("a release");
+                hand.does(
+                    at + 50,
+                    &WindowEvent::PointerLeft {
+                        device_id: None,
+                        primary: true,
+                        position: None,
+                        kind,
+                    },
+                );
+                (down.4, up.4)
+            };
+            assert_eq!(tap(0), (1, 1));
+            assert_eq!(tap(again), (count, count), "after {again} ms");
+        }
+    }
+
+    #[test]
+    fn a_pen_has_the_keyboards_modifiers() {
+        let mut hand = Hand::new();
+        let shift = winit::event::Modifiers::new(ModifiersState::SHIFT, Default::default());
+        let changed = WindowEvent::ModifiersChanged(shift);
+        assert!(hand.reducer.reduce(1.0, &changed).is_none());
+        let moved = pen_event(&mut hand, 0, 10.0, None, TabletToolData::default());
+        let Some(PointerEvent::Move(update)) = moved else {
+            panic!("no move")
+        };
+        assert!(update.current.modifiers.shift());
     }
 
     #[test]
