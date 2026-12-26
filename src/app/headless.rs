@@ -675,10 +675,13 @@ pub(crate) mod tests {
     use super::{HeadlessApp, HeadlessEventLoop, MockWindow, set_current_root};
     use crate::Timer;
     use crate::app::UserEvent;
+    use crate::headless::HeadlessHarness;
     use crate::platform::Instant;
+    use crate::style::{Background, Transition};
     use crate::views::{Decorators, Empty};
     use crate::window::WindowConfig;
     use crate::{AppConfig, Application};
+    use peniko::color::palette::css;
     use winit::application::ApplicationHandler;
     use winit::event::WindowEvent;
     use winit::event_loop::{ActiveEventLoop, ControlFlow};
@@ -3737,5 +3740,39 @@ pub(crate) mod tests {
         );
         let queued = super::super::APP_UPDATE_EVENTS.with(|events| events.borrow().len());
         assert_eq!(queued, 0, "app update events queued by an update pass");
+    }
+
+    /// Takes longer than an update pass of a real window may.
+    #[derive(Debug)]
+    struct Slow;
+
+    impl crate::easing::Easing for Slow {
+        fn eval(&self, time: f64) -> f64 {
+            std::thread::sleep(Duration::from_millis(6));
+            time
+        }
+    }
+
+    #[test]
+    fn an_event_returns_while_a_view_with_slow_styles_animates() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let is_red = RwSignal::new(false);
+            let view = move |_| {
+                Empty::new().style(move |s| {
+                    let color = if is_red.get() { css::RED } else { css::BLUE };
+                    s.size(100, 50)
+                        .background(color)
+                        .transition(Background, Transition::new(Duration::from_secs(1), Slow))
+                })
+            };
+            let mut harness = HeadlessHarness::open(view, (200., 100.));
+            is_red.set(true);
+            harness.pointer_move(20., 20.);
+            harness.pointer_move(30., 20.);
+            sender.send(()).unwrap();
+        });
+        let returned = receiver.recv_timeout(Duration::from_secs(20));
+        assert!(returned.is_ok(), "the event does not return");
     }
 }
