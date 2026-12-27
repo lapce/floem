@@ -1761,7 +1761,7 @@ mod tests {
     use crate::platform::Duration;
     use crate::view::ParentView;
     use crate::view::{View, ViewId};
-    use crate::views::{Checkbox, Decorators, Empty, Img, Stack, Svg};
+    use crate::views::{Checkbox, Decorators, Empty, Stack, Svg, img_dynamic};
     use crate::{AnyView, ElementId, IntoView};
 
     /// A 100x100 scroll view's id and its bars' element ids.
@@ -3293,15 +3293,19 @@ mod tests {
     #[test]
     fn a_picture_is_scrolled_over_as_far_as_its_box_goes() {
         const PICTURE: &str = r##"<svg width="200" height="100" viewBox="0 0 200 100" xmlns="http://www.w3.org/2000/svg"><path d="M0 0H200V100H0Z" fill="#000000"/></svg>"##;
-        let mut png = Vec::new();
-        image::RgbaImage::new(200, 100)
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
+        let pixels = peniko::ImageData {
+            data: vec![0_u8; 200 * 100 * 4].into(),
+            format: peniko::ImageFormat::Rgba8,
+            alpha_type: peniko::ImageAlphaType::Alpha,
+            width: 200,
+            height: 100,
+        };
+        let image = move || peniko::ImageBrush::new(pixels.clone());
         type Made = Box<dyn Fn() -> AnyView>;
         let pictures: [(&str, Made); 2] = [
             (
                 "an image",
-                Box::new(move || Img::new(png.clone()).into_any()),
+                Box::new(move || img_dynamic(image.clone()).into_any()),
             ),
             ("an svg", Box::new(|| Svg::new(PICTURE).into_any())),
         ];
