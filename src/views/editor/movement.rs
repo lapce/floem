@@ -287,6 +287,13 @@ fn move_right(
     new_offset
 }
 
+/// Lays out `line` if it can have several rows. One that is not laid out counts as one row.
+fn lay_out(view: &Editor, line: usize) {
+    if line <= view.last_line() && !view.current_lines().is_linear(&view.text_prov()) {
+        view.text_layout(line);
+    }
+}
+
 fn find_prev_rvline(view: &Editor, start: RVLine, count: usize) -> Option<RVLine> {
     if count == 0 {
         return Some(start);
@@ -297,7 +304,14 @@ fn find_prev_rvline(view: &Editor, start: RVLine, count: usize) -> Option<RVLine
     // So we have to search backwards for the previous line that has real content.
     let mut info = None;
     let mut found_count = 0;
-    for prev_info in view.iter_rvlines(true, start).skip(1) {
+    let mut line = start.line;
+    let mut rows = view.iter_rvlines(true, start).skip(1);
+    loop {
+        lay_out(view, line.saturating_sub(1));
+        let Some(prev_info) = rows.next() else {
+            break;
+        };
+        line = prev_info.rvline.line;
         if prev_info.is_empty_phantom() {
             // We skip any phantom text lines in our consideration
             continue;
@@ -328,6 +342,7 @@ fn move_up(
     mode: Mode,
     count: usize,
 ) -> (usize, ColPosition) {
+    lay_out(view, view.line_of_offset(offset));
     let rvline = view.rvline_of_offset(offset, *affinity);
     if rvline.line == 0 && rvline.line_index == 0 {
         // Zeroth line
@@ -400,6 +415,8 @@ fn find_next_rvline_info(
     // The typical iteration count for this is 1, and even after that it is usually only a handful.
     let mut found_count = 0;
     for next_info in view.iter_rvlines(false, start) {
+        // The walk goes there next.
+        lay_out(view, next_info.rvline.line + 1);
         if count == 0 {
             return Some(next_info);
         }
@@ -439,6 +456,7 @@ fn move_down(
     mode: Mode,
     count: usize,
 ) -> (usize, ColPosition) {
+    lay_out(view, view.line_of_offset(offset));
     let rvline = view.rvline_of_offset(offset, *affinity);
 
     let Some(info) = find_next_rvline_info(view, offset, rvline, count) else {
@@ -510,6 +528,7 @@ fn start_of_line(
     affinity: &mut CursorAffinity,
     offset: usize,
 ) -> (usize, ColPosition) {
+    lay_out(view, view.line_of_offset(offset));
     let rvline = view.rvline_of_offset(offset, *affinity);
     let new_offset = view.offset_of_rvline(rvline);
     // TODO(minor): if the line has zero characters, it should probably be forward affinity but
@@ -525,6 +544,7 @@ fn end_of_line(
     offset: usize,
     mode: Mode,
 ) -> (usize, ColPosition) {
+    lay_out(view, view.line_of_offset(offset));
     let info = view.rvline_info_of_offset(offset, *affinity);
     let new_col = info.last_col(&view.text_prov(), mode != Mode::Normal);
     *affinity = if new_col == 0 {
@@ -1289,5 +1309,51 @@ mod tests {
         let ed = make_wrapped(&format!("word{spaces}"), None, width);
         assert_eq!(ed.text_layout(0).line_count(), 1, "trailing spaces");
         assert_eq!(ed.last_vline().get(), 1, "trailing spaces");
+    }
+
+    /// Lines out of the view are often not laid out, as after a change of width or a jump.
+    #[test]
+    fn a_move_knows_the_rows_of_a_line_that_was_not_laid_out() {
+        let _root = TestRoot::new();
+        let in_view = "x\n".repeat(50);
+        let line = "a row of words ".repeat(20);
+        let text = format!("{in_view}{line}\n{line}");
+        let first = in_view.len();
+        let second = first + line.len() + 1;
+        let backward = CursorAffinity::Backward;
+        let up = |from, count| {
+            move |ed: &Editor| move_up(ed, from, &mut backward.clone(), None, Mode::Insert, count).0
+        };
+        let down = |from, count| {
+            move |ed: &Editor| {
+                move_down(ed, from, &mut backward.clone(), None, Mode::Insert, count).0
+            }
+        };
+        let home = |ed: &Editor| start_of_line(ed, &mut backward.clone(), second - 2).0;
+        let go_to_end = |ed: &Editor| end_of_line(ed, &mut backward.clone(), first, Mode::Insert).0;
+        let moves: [(&str, &dyn Fn(&Editor) -> usize); 9] = [
+            ("up in a line", &up(second - 2, 1)),
+            ("up from another line", &up(second, 1)),
+            ("up over rows", &up(second, 3)),
+            ("down in a line", &down(first, 1)),
+            ("down from another line", &down(first - 1, 2)),
+            ("down over a line", &down(first, 13)),
+            ("down over a line from another", &down(first - 1, 14)),
+            ("Home", &home),
+            ("End", &go_to_end),
+        ];
+        for (what, go) in moves {
+            let [laid_out, ed] = [true, false].map(|all| {
+                let ed = make_wrapped(&text, None, 200.0);
+                ed.viewport.set(Rect::new(0.0, 0.0, 500.0, 100.0));
+                ed.current_lines().clear_unchanged();
+                if all {
+                    (0..ed.num_lines()).for_each(|line| drop(ed.text_layout(line)));
+                }
+                ed
+            });
+            assert_eq!(laid_out.text_layout(50).line_count(), 12);
+            assert_eq!(go(&ed), go(&laid_out), "{what}");
+        }
     }
 }
