@@ -226,3 +226,38 @@ impl PhantomTextLine {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use floem_editor_core::cursor::CursorAffinity;
+
+    use super::{PhantomText, PhantomTextKind, PhantomTextLine};
+
+    #[test]
+    fn hints_at_one_column_have_two_ends_together_and_an_empty_one_none() {
+        let sides = |hints: &[(usize, &str)], cols: usize| {
+            let hint = |(col, text): &(usize, &str)| PhantomText {
+                kind: PhantomTextKind::InlayHint,
+                col: *col,
+                affinity: None,
+                text: text.to_string(),
+                font_size: None,
+                fg: None,
+                bg: None,
+                under_line: None,
+            };
+            let line = PhantomTextLine {
+                text: hints.iter().map(hint).collect(),
+            };
+            let side = |col| match line.nearer_side(col) {
+                None => '.',
+                Some(CursorAffinity::Backward) => '<',
+                Some(CursorAffinity::Forward) => '>',
+            };
+            (0..cols).map(side).collect::<String>()
+        };
+        assert_eq!(sides(&[(1, "ab"), (1, "cdef")], 9), ".<<<>>>>.");
+        assert_eq!(sides(&[(1, "")], 3), "...");
+        assert_eq!(sides(&[(1, ""), (2, "ab")], 6), "..<>>.");
+    }
+}
