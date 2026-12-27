@@ -106,16 +106,31 @@ impl TextLayoutLine {
         let is_space =
             move |offset: usize| offset < next_line && text.text().byte_at(offset) == b' ';
 
-        self.rows().map(move |row| {
+        let mut rows = self.rows().peekable();
+        std::iter::from_fn(move || {
+            let row = rows.next()?;
+            if rows.peek().is_none() {
+                return Some((row.start, self.text_end(&text_prov, line)));
+            }
             let end = self.row_text_end(&row);
             if !has_visible_content(self.text.text(), &(row.start..end)) {
-                return (row.start, end);
+                return Some((row.start, end));
             }
             let pre_end = line_offset + text_prov.before_phantom_col(line, end);
             let lone_space = is_space(pre_end) && !is_space(pre_end + 1);
 
-            (row.start, end + usize::from(lone_space))
+            Some((row.start, end + usize::from(lone_space)))
         })
+    }
+
+    /// Where the line ends in the text of the layout, which can have spaces in place of the line
+    /// ending.
+    fn text_end(&self, text_prov: &impl TextLayoutProvider, line: usize) -> usize {
+        let end = self.text.text().len();
+        let line_end = text_prov.rope_text().line_end_col(line, true);
+        end - text_prov
+            .before_phantom_col(line, end)
+            .saturating_sub(line_end)
     }
 
     /// Iterator over only the start columns of the relevant layouts.
