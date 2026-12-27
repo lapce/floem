@@ -53,6 +53,7 @@ mod parent_view_positions;
 mod path_dispatch;
 mod pointer_capture;
 mod position_consistency;
+mod press_and_focus;
 mod prop_extractor;
 mod reactive_class;
 mod reactive_style;

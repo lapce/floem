@@ -835,7 +835,7 @@ impl RouteCx<'_, '_> {
     ) -> Option<Dispatch> {
         use crate::event::Phases;
 
-        if let Some(path) = self.hit_path.clone().as_deref() {
+        if self.hit_path.is_some() {
             // Enter/Leave events are hover notifications — they are the *result* of hover
             // tracking, not events that should trigger another round of hover recalculation.
             // Calling update_hover_from_path for them causes infinite recursion:
@@ -849,11 +849,6 @@ impl RouteCx<'_, '_> {
             let is_here = self.event.is_pointer() && self.gcx.window_state.pointer_is_inside;
             if (is_here || self.event.is_file_drag()) && !is_hover_notification {
                 self.update_hover_from_point(self.event.point().unwrap());
-            }
-            if self.event.is_pointer_down()
-                && let Some(hit) = path.last().copied()
-            {
-                self.focus_by_press(hit);
             }
         }
 
@@ -1365,6 +1360,12 @@ impl RouteCx<'_, '_> {
     /// Handle browser-style default behaviors: drag threshold, drag events,
     /// pointer-up capture release, tab/arrow navigation, context menus, etc.
     fn handle_default_behaviors(&mut self) {
+        if self.event.is_pointer_down()
+            && let Some(hit) = self.hit_path.as_ref().and_then(|path| path.last().copied())
+        {
+            self.focus_by_press(hit);
+        }
+
         // Pointer move — check drag threshold and dispatch active-drag events.
         let pointer_move = match &self.event {
             Event::Pointer(PointerEvent::Move(pu)) => Some(pu.clone()),
