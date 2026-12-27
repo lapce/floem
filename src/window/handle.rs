@@ -78,6 +78,9 @@ use crate::{
     view::{IntoView, View, ViewId},
 };
 
+/// How often an update goes round for views that never come to rest.
+const MAX_UPDATE_ROUNDS: usize = 32;
+
 /// The top-level window handle that owns the winit `Window`.
 /// Meant only for use with the root view of the application.
 /// Owns the [`WindowState`] and is responsible for
@@ -606,9 +609,16 @@ impl WindowHandle {
     /// set, told, took away or gave the focus to. The style, the layout and the paint are one for
     /// all of them, but where the next one goes by them.
     pub(crate) fn input(&mut self, event: Event) {
+        let key_up = match &event {
+            Event::Key(key) if !key.state.is_down() => Some(key.code),
+            _ => None,
+        };
         if self.make_ready_for(&event) {
             self.event(event);
             self.settle_input();
+        }
+        if let Some(code) = key_up {
+            self.window_state.trigger_goes_up(code);
         }
     }
 
@@ -620,10 +630,15 @@ impl WindowHandle {
             if self.has_pending_updates() {
                 self.update_before_input();
             }
-        } else if matches!(event, Event::Key(_) | Event::Ime(_)) && self.focus_waits_for_style() {
-            self.style();
-            self.leave_unavailable_focus();
-            self.settle_input();
+        } else if matches!(event, Event::Key(_) | Event::Ime(_)) {
+            // A view such as `Tab` hides the views in it by a style that waits for the next pass.
+            for _ in 0..MAX_UPDATE_ROUNDS {
+                if !self.waits_for_style(event) {
+                    break;
+                }
+                self.style();
+                self.settle_input();
+            }
         }
         !self.closing
     }
@@ -650,24 +665,27 @@ impl WindowHandle {
         }
     }
 
-    /// Whether the view with the focus, or one around it, may be about to hide or be disabled.
-    fn focus_waits_for_style(&self) -> bool {
+    /// Whether a view that the key `event` goes to may be about to hide or be disabled: the one with
+    /// the focus or one around it, and for a shortcut any that listens.
+    fn waits_for_style(&self, event: &Event) -> bool {
+        let waiting = &self.window_state.style_dirty;
+        if waiting.is_empty() {
+            return false;
+        }
         let path = self.window_state.focus_state.current_path();
-        path.iter()
-            .any(|id| self.window_state.style_dirty.contains_key(&id.owning_id()))
+        matches!(event, Event::Key(key) if key.is_shortcut_like())
+            || path.iter().any(|id| waiting.contains_key(&id.owning_id()))
     }
 
     /// Handles what the last event left for the update that the next event is to meet.
     fn settle_input(&mut self) {
-        let had_messages = self.has_update_messages();
-        if had_messages {
+        if self.has_update_messages() {
             self.process_update_messages();
         }
-        if self.window_state.pending_focus.is_some() {
-            // Whether a view can have the focus is a matter of its style.
+        // Whether a view can have the focus is a matter of its style. And one that is gone gives
+        // it back only where the app has no other to give it to, which can take a layout to tell.
+        if self.window_state.pending_focus.is_some() || self.focus_is_unavailable() {
             self.update_before_input();
-        } else if had_messages {
-            self.leave_unavailable_focus();
         }
     }
 
@@ -886,8 +904,14 @@ impl WindowHandle {
     }
 
     pub(crate) fn file_drag_dropped(&mut self, file_drag_event: FileDragEvent) {
+        let event = Event::FileDrag(file_drag_event);
+        // The views that this update moves are told while the files are still known.
+        if !self.make_ready_for(&event) {
+            return;
+        }
         self.window_state.files_over = None;
-        self.input(Event::FileDrag(file_drag_event));
+        self.event(event);
+        self.settle_input();
     }
 
     pub(crate) fn file_drag_start(&mut self, paths: Vec<std::path::PathBuf>, position: Point) {
@@ -1056,6 +1080,8 @@ impl WindowHandle {
             }
             self.event(Event::Window(WindowEvent::FocusGained));
         } else {
+            // Their releases go to another window.
+            self.window_state.trigger_presses.clear();
             self.event(Event::Window(WindowEvent::FocusLost));
         }
     }
@@ -1566,8 +1592,6 @@ impl WindowHandle {
     /// Processes updates up to a shared budget and returns whether this window is quiescent.
     pub(crate) fn process_update_budgeted(&mut self, start: Instant, budget: Duration) -> bool {
         let mut iterations = 0usize;
-        const MAX_ITERS: usize = 32;
-
         loop {
             loop {
                 self.process_update_messages();
@@ -1611,7 +1635,7 @@ impl WindowHandle {
                 }
 
                 iterations += 1;
-                if iterations >= MAX_ITERS || start.elapsed() >= budget {
+                if iterations >= MAX_UPDATE_ROUNDS || start.elapsed() >= budget {
                     self.set_window_semantics();
                     return false;
                 }
@@ -1623,7 +1647,7 @@ impl WindowHandle {
             self.process_deferred_update_messages();
 
             iterations += 1;
-            if iterations >= MAX_ITERS || start.elapsed() >= budget {
+            if iterations >= MAX_UPDATE_ROUNDS || start.elapsed() >= budget {
                 self.set_window_semantics();
                 return false;
             }
@@ -5827,11 +5851,11 @@ mod burst_tests {
     use std::rc::Rc;
 
     use floem_reactive::{RwSignal, SignalGet, SignalTrack, SignalUpdate, SignalWith};
-    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+    use ui_events::keyboard::{Code, Key, KeyState, Modifiers, NamedKey};
 
     use crate::event::{Event, RouteKind, listener};
     use crate::headless::{HeadlessHarness, TestRoot};
-    use crate::view::ParentView;
+    use crate::view::{AnyView, ParentView};
     use crate::views::{Decorators, Empty, Scroll, Stack};
     use crate::{HasViewId, IntoView, custom_event};
 
@@ -6176,6 +6200,416 @@ mod burst_tests {
                 assert_eq!(sent.get_untracked(), 1, "hides: {hides}, {code:?}");
             }
         }
+    }
+
+    /// A tile that writes down when it gets the focus and which releases of keys it hears.
+    fn focused_tile(name: &'static str, log: &Log) -> Empty {
+        let (gains, ups) = (log.clone(), log.clone());
+        tile()
+            .on_event_cont(listener::FocusGained, move |_, _| {
+                gains.borrow_mut().push(format!("{name} has it"))
+            })
+            .on_event_cont(listener::KeyUp, move |_, _| {
+                ups.borrow_mut().push(format!("{name}: release"))
+            })
+    }
+
+    /// How an app gives the focus to an editor as it closes a palette.
+    #[derive(Clone, Copy, Debug)]
+    enum Asks {
+        /// At once, for an editor that is there.
+        AtOnce,
+        /// For one that the same key shows.
+        Shown,
+        /// For one that the same key adds, as it is made.
+        Added,
+        /// Once the editor is laid out.
+        LaidOut,
+    }
+
+    /// What is heard as Enter closes a palette that was opened over a tile with the focus.
+    fn a_palette_closes(asks: Asks, queued: bool) -> Vec<String> {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let is_open = RwSignal::new(true);
+        let before = focused_tile("before", &log);
+        let before_id = before.view_id();
+        let editor = focused_tile("editor", &log);
+        let editor_id = editor.view_id();
+        let editor = editor
+            .style(move |s| {
+                s.apply_if(is_open.get() && matches!(asks, Asks::Shown), |s| s.hide())
+                    .apply_if(!is_open.get(), |s| s.height(30.0))
+            })
+            .on_event_cont(listener::LayoutChanged, move |_, _| {
+                if matches!(asks, Asks::LaidOut) && !is_open.get_untracked() {
+                    editor_id.request_focus()
+                }
+            });
+        let input = focused_tile("input", &log).on_event_cont(listener::KeyDown, move |_, _| {
+            is_open.set(false);
+            if matches!(asks, Asks::AtOnce | Asks::Shown) {
+                editor_id.request_focus()
+            }
+        });
+        let input_id = input.view_id();
+        let palette = Stack::vertical().children((input,)).style(move |s| {
+            s.focus_scope(crate::style::FocusScope::new().restore_focus(true))
+                .apply_if(!is_open.get(), |s| s.hide())
+        });
+        let logs = log.clone();
+        let added = Stack::vertical().children(move || {
+            let is_there = matches!(asks, Asks::Added) && !is_open.get();
+            let view = is_there.then(|| {
+                let view = focused_tile("editor", &logs);
+                view.view_id().request_focus();
+                view
+            });
+            view.into_iter().collect::<Vec<_>>()
+        });
+        let view = Stack::vertical().children((before, palette, editor, added));
+        let mut harness = burst(view, root);
+        before_id.request_focus();
+        harness.rebuild();
+        input_id.request_focus();
+        harness.rebuild();
+        read(&log);
+        harness.queue_events(queued);
+        named(
+            &mut harness,
+            NamedKey::Enter,
+            Code::Enter,
+            Modifiers::empty(),
+        );
+        harness.queue_events(false);
+        harness.rebuild();
+        read(&log)
+    }
+
+    #[test]
+    fn the_focus_goes_where_the_app_has_it_and_not_back() {
+        for asks in [Asks::AtOnce, Asks::Shown, Asks::Added, Asks::LaidOut] {
+            let slow = a_palette_closes(asks, false);
+            let fast = a_palette_closes(asks, true);
+            assert_eq!(
+                slow.last().map(String::as_str),
+                Some("editor: release"),
+                "{asks:?}: {slow:?}"
+            );
+            assert_eq!(fast, slow, "{asks:?}");
+        }
+    }
+
+    /// Enter or Space hides an input, which gives the focus back to `opener`.
+    #[track_caller]
+    fn release_after_the_focus_came_back(opener: impl Fn(RwSignal<u32>) -> AnyView) {
+        for (key, code) in [
+            (Key::Named(NamedKey::Enter), Code::Enter),
+            (Key::Character(" ".into()), Code::Space),
+        ] {
+            for (queued, repeats) in [(false, false), (true, false), (false, true), (true, true)] {
+                let root = TestRoot::new();
+                let (ran, is_open) = (RwSignal::new(0), RwSignal::new(false));
+                let opener = opener(ran);
+                let opener_id = opener.view_id();
+                let input = tile().on_event_stop(listener::KeyDown, move |_, _| is_open.set(false));
+                let input_id = input.view_id();
+                let dialog = Stack::vertical().children((input,)).style(move |s| {
+                    s.focus_scope(crate::style::FocusScope::new().restore_focus(true))
+                        .apply_if(!is_open.get(), |s| s.hide())
+                });
+                let view = Stack::vertical().children((opener, dialog));
+                let mut harness = burst(view, root);
+                opener_id.request_focus();
+                harness.rebuild();
+                is_open.set(true);
+                harness.rebuild();
+                input_id.request_focus();
+                harness.rebuild();
+                assert!(harness.is_focused(input_id));
+
+                harness.queue_events(queued);
+                harness.key_down(key.clone(), code, Modifiers::empty());
+                if repeats {
+                    let mut event = crate::headless::winit_key_event(KeyState::Down, &key, code);
+                    event.repeat = true;
+                    harness.send(winit::event::WindowEvent::KeyboardInput {
+                        device_id: None,
+                        event,
+                        is_synthetic: false,
+                    });
+                }
+                harness.key_up(key.clone(), code, Modifiers::empty());
+                harness.queue_events(false);
+                harness.rebuild();
+                assert!(harness.is_focused(opener_id), "it has the focus back");
+                let context = format!("{code:?}, queued: {queued}, repeats: {repeats}");
+                assert_eq!(ran.get_untracked(), 0, "{context}");
+                harness.key_press(key.clone(), code, Modifiers::empty());
+                assert_eq!(ran.get_untracked(), 1, "a press of its own, {context}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_release_does_not_click_what_had_not_the_press() {
+        release_after_the_focus_came_back(|ran| {
+            crate::views::Button::new()
+                .children("Open")
+                .on_click(move |_| ran.update(|ran| *ran += 1))
+                .into_any()
+        });
+    }
+
+    #[test]
+    fn a_release_does_not_open_a_dropdown_that_had_not_the_press() {
+        release_after_the_focus_came_back(|ran| {
+            crate::views::dropdown::Dropdown::new(1, [1, 2])
+                .on_event_cont(
+                    crate::views::dropdown::DropdownOpenChanged::listener(),
+                    move |_, is_open| ran.update(|ran| *ran += u32::from(*is_open)),
+                )
+                .into_any()
+        });
+    }
+
+    #[test]
+    fn a_release_after_the_window_lost_the_keyboard_clicks_nothing() {
+        let root = TestRoot::new();
+        let ran = RwSignal::new(0);
+        let button = crate::views::Button::new()
+            .children("Go")
+            .on_click(move |_| ran.update(|ran| *ran += 1));
+        let id = button.view_id();
+        let mut harness = burst(button, root);
+        id.request_focus();
+        harness.rebuild();
+        let enter = Key::Named(NamedKey::Enter);
+        harness.key_up(enter.clone(), Code::Enter, Modifiers::empty());
+        assert_eq!(ran.get_untracked(), 0, "a press in another window");
+        harness.key_down(enter.clone(), Code::Enter, Modifiers::empty());
+        harness.with_window(|window| {
+            window.focused(false);
+            window.focused(true);
+        });
+        harness.key_up(enter, Code::Enter, Modifiers::empty());
+        assert_eq!(ran.get_untracked(), 0, "a release in another window");
+    }
+
+    #[test]
+    fn a_press_finds_the_view_over_the_pointer_that_only_a_style_put_there() {
+        for by_order in [false, true] {
+            let root = TestRoot::new();
+            let log = Log::default();
+            let is_over = RwSignal::new(false);
+            let below = listening("below", &log)
+                .on_event_cont(listener::KeyDown, move |_, _| is_over.set(true))
+                .style(|s| s.absolute().inset_left(0.0).inset_top(0.0).z_index(1));
+            let id = below.view_id();
+            let over = listening("over", &log).style(move |s| {
+                let s = s.absolute().inset_left(0.0).inset_top(0.0);
+                match (by_order, is_over.get()) {
+                    (true, is_over) => s.z_index(if is_over { 2 } else { 0 }),
+                    (false, true) => s.z_index(2),
+                    (false, false) => s.z_index(2).pointer_events_none(),
+                }
+            });
+            let mut harness = burst(Stack::vertical().children((below, over)), root);
+            id.request_focus();
+            harness.pointer_move(10.0, 10.0);
+            letter(&mut harness, "a");
+            read(&log);
+            harness.pointer_down(10.0, 10.0);
+            assert_eq!(
+                read(&log),
+                ["over: move", "over: press"],
+                "by order: {by_order}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_press_finds_an_overlay_that_was_hidden_and_shown_again() {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let is_shown = RwSignal::new(true);
+        let button = crate::views::Button::new()
+            .children("Toggle")
+            .on_click(move |_| is_shown.update(|shown| *shown = !*shown));
+        let id = button.view_id();
+        let overlay = listening("overlay", &log).style(move |s| {
+            s.absolute()
+                .inset_left(0.0)
+                .inset_top(0.0)
+                .apply_if(!is_shown.get(), |s| s.hide())
+        });
+        let mut harness = burst(Stack::vertical().children((button, overlay)), root);
+        id.request_focus();
+        harness.rebuild();
+        harness.queue_events(true);
+        for _ in 0..2 {
+            named(
+                &mut harness,
+                NamedKey::Enter,
+                Code::Enter,
+                Modifiers::empty(),
+            );
+        }
+        harness.pointer_down(10.0, 10.0);
+        assert_eq!(
+            read(&log).last().map(String::as_str),
+            Some("overlay: press")
+        );
+    }
+
+    #[test]
+    fn a_shortcut_goes_past_a_layer_that_the_one_before_it_disabled() {
+        for (key, code) in [(NamedKey::Escape, Code::Escape), (NamedKey::F1, Code::F1)] {
+            let root = TestRoot::new();
+            let log = Log::default();
+            let layer = |name: &'static str| {
+                let log = log.clone();
+                let is_done = RwSignal::new(false);
+                tile()
+                    .style(move |s| s.set_disabled(is_done.get()))
+                    .on_event_stop(listener::KeyDown, move |_, _| {
+                        log.borrow_mut().push(name.into());
+                        is_done.set(true)
+                    })
+            };
+            let view = Stack::vertical().children((layer("first"), layer("second")));
+            let mut harness = burst(view, root);
+            harness.queue_events(true);
+            for _ in 0..2 {
+                named(&mut harness, key, code, Modifiers::empty());
+            }
+            assert_eq!(read(&log), ["first", "second"], "{key:?}");
+        }
+    }
+
+    #[test]
+    fn a_release_finds_what_the_move_before_it_put_there() {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let covered = RwSignal::new(false);
+        let below = listening("below", &log)
+            .on_event_cont(listener::PointerMove, move |_, _| covered.set(true));
+        let over = listening("over", &log).style(move |s| {
+            s.absolute()
+                .inset_left(0.0)
+                .inset_top(0.0)
+                .apply_if(!covered.get(), |s| s.hide())
+        });
+        let mut harness = burst(Stack::vertical().children((below, over)), root);
+        harness.queue_events(true);
+        // Its move comes first.
+        harness.pointer_up(10.0, 10.0);
+        assert_eq!(read(&log), ["below: move", "over: release"]);
+    }
+
+    #[test]
+    fn a_key_meets_what_was_set_since_the_last_event() {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let (first, second) = (listening("first", &log), listening("second", &log));
+        let (first_id, second_id) = (first.view_id(), second.view_id());
+        let mut harness = burst(Stack::vertical().children((first, second)), root);
+        first_id.request_focus();
+        harness.rebuild();
+        harness.queue_events(true);
+        letter(&mut harness, "a");
+        second_id.request_focus();
+        letter(&mut harness, "b");
+        assert_eq!(read(&log), ["first: a", "second: b"]);
+    }
+
+    #[test]
+    fn a_drop_after_a_move_that_changed_the_layout_tells_the_views_of_files() {
+        let ends = [false, true].map(|queued| {
+            use crate::event::{FileDragDropEvent, FileDragEvent};
+            use peniko::kurbo::Point;
+            let root = TestRoot::new();
+            let log = Log::default();
+            let height = RwSignal::new(SIDE);
+            let writes = |name: &'static str| {
+                let (files, enters) = (log.clone(), log.clone());
+                tile()
+                    .on_event_cont(listener::AnyFileDrag, move |_, event| {
+                        let what = match event {
+                            FileDragEvent::Enter(_) => "in",
+                            FileDragEvent::Move(_) => return,
+                            FileDragEvent::Leave(_) => "out",
+                            FileDragEvent::Drop(_) => "drop",
+                        };
+                        files.borrow_mut().push(format!("{name}: files {what}"))
+                    })
+                    .on_event_cont(listener::PointerEnter, move |_, _| {
+                        enters.borrow_mut().push(format!("{name}: pointer in"))
+                    })
+            };
+            let first = writes("first")
+                .style(move |s| s.height(height.get()))
+                .on_event_cont(listener::FileDragMove, move |_, _| height.set(2.0 * SIDE));
+            let view = Stack::vertical().children((first, writes("second")));
+            let mut harness = burst(view, root);
+            let paths = || vec![std::path::PathBuf::from("/a.txt")];
+            let below = Point::new(10.0, SIDE + 10.0);
+            harness.pointer_move(below.x, below.y);
+            read(&log);
+            harness.with_window(|window| {
+                window.file_drag_start(paths(), Point::new(10.0, 10.0));
+                window.file_drag_move(below);
+                if !queued {
+                    window.process_update();
+                }
+                window.file_drag_dropped(FileDragEvent::Drop(FileDragDropEvent {
+                    paths: paths().into(),
+                    position: below,
+                }));
+            });
+            read(&log)
+        });
+        assert_eq!(
+            ends[0],
+            [
+                "first: files in",
+                "second: files in",
+                "first: files out",
+                "first: files in",
+                "second: files out",
+                "first: files drop",
+                "first: pointer in"
+            ]
+        );
+        assert_eq!(ends[1], ends[0]);
+    }
+
+    #[test]
+    fn a_page_that_a_key_puts_away_hears_no_more() {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let logs = log.clone();
+        let page = RwSignal::new(0);
+        let pages = crate::views::Tab::new(
+            move || Some(page.get()),
+            || ["first", "second"],
+            |name| *name,
+            move |name| {
+                let view = listening(name, &logs)
+                    .on_event_cont(listener::KeyDown, move |_, _| page.set(1));
+                if name == "first" {
+                    view.view_id().request_focus();
+                }
+                view
+            },
+        );
+        let mut harness = burst(pages, root);
+        harness.click(10.0, 10.0);
+        read(&log);
+        harness.queue_events(true);
+        letter(&mut harness, "a");
+        letter(&mut harness, "b");
+        assert_eq!(read(&log), ["first: a"]);
     }
 
     #[test]

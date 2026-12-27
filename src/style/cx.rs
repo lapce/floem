@@ -12,6 +12,7 @@ use understory_box_tree::NodeFlags;
 use crate::{
     ElementId,
     animate::{AnimStateKind, RepeatMode},
+    event::clear_hit_test_cache,
     inspector::CaptureState,
     platform::Instant,
     style::{
@@ -535,6 +536,7 @@ impl<'a> StyleCx<'a> {
                     }
                     if old_flags != flags {
                         box_tree.set_flags(element_id.0, flags);
+                        clear_hit_test_cache();
                     }
                     box_tree.mark_semantics(view_id, crate::box_tree::SemanticsMark::Fill);
                     let effective_focus = vs.computed_style.builtin().set_focus();
@@ -558,6 +560,7 @@ impl<'a> StyleCx<'a> {
                     let old_z_index = box_tree.z_index(element_id.0).unwrap_or(0);
                     if old_z_index != new_z_index {
                         box_tree.set_z_index(element_id.0, new_z_index);
+                        clear_hit_test_cache();
                     }
                 }
                 let focus_scope = vs.computed_style.builtin().focus_scope();

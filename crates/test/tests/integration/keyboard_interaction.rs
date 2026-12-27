@@ -214,7 +214,7 @@ fn test_repeated_enter_emits_click() {
     );
 
     // Initial key down shouldn't emit click
-    harness.dispatch_event(key_down);
+    harness.dispatch_event(key_down.clone());
     assert_eq!(
         tracker.click_count(),
         0,
@@ -255,6 +255,7 @@ fn test_repeated_enter_emits_click() {
     );
 
     // Send first repeat event
+    harness.dispatch_event(key_down);
     harness.dispatch_event(key_repeat.clone());
     assert_eq!(
         tracker.click_count(),
@@ -304,10 +305,17 @@ fn test_repeated_space_emits_click() {
             location: Location::Standard,
             is_composing: false,
             repeat: true,
-            state: KeyState::Up,
+            state: KeyState::Down,
         }
         .into(),
     );
+
+    harness.key_down(
+        Key::Character(" ".to_string()),
+        Code::Space,
+        Modifiers::default(),
+    );
+    assert_eq!(tracker.click_count(), 0);
 
     // Send repeat event
     harness.dispatch_event(space_repeat);
