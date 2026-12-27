@@ -125,6 +125,9 @@ mod text_edit;
 mod text_input;
 pub use text_input::*;
 
+mod text_area;
+pub use text_area::*;
+
 mod empty;
 pub use empty::*;
 

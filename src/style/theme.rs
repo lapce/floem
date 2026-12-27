@@ -9,8 +9,9 @@ use crate::{
     views::{
         ButtonClass, CheckboxClass, LabelClass, LabelCustomExprStyle, LabelCustomStyle,
         LabeledCheckboxClass, LabeledRadioButtonClass, PlaceholderTextClass, RadioButtonClass,
-        RadioButtonDotClass, RowClass, RowListClass, SvgClass, TabSelectorClass, TextInputClass,
-        ToggleButtonCircleRad, ToggleButtonClass, ToggleButtonInset, TooltipClass, dropdown,
+        RadioButtonDotClass, RowClass, RowListClass, SvgClass, TabSelectorClass, TextAreaClass,
+        TextInputClass, ToggleButtonCircleRad, ToggleButtonClass, ToggleButtonInset, TooltipClass,
+        dropdown,
         resizable::{ResizableCustomExprStyle, ResizableCustomStyle},
         scroll,
         slider::{SliderClass, SliderCustomExprStyle, SliderCustomStyle},
@@ -517,6 +518,7 @@ fn default_behaviour() -> Style {
         .class(SliderClass, tab_stop)
         .class(RowListClass, tab_stop)
         .class(TextInputClass, tab_stop)
+        .class(TextAreaClass, tab_stop)
         .class(TabSelectorClass, |s| {
             s.keyboard_navigable()
                 .selectable(false)
@@ -755,6 +757,7 @@ fn default_look(system: DesignSystem) -> Style {
         .class(RadioButtonClass, |_| radio_button_style)
         .class(RadioButtonDotClass, |_| radio_button_dot_style)
         .class(LabeledRadioButtonClass, |_| labeled_radio_button_style)
+        .class(TextAreaClass, |_| input_style.clone())
         .class(TextInputClass, |_| input_style)
         .class(ButtonClass, |_| button_style)
         .class(TabSelectorClass, |_| tab_selector_style)

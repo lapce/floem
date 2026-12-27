@@ -374,6 +374,19 @@ fn code(code: RwSignal<String>) -> impl IntoView {
 
 An app that kept Enter by listening for the key uses `on_enter`, which has the text. `TextInput` acts differently in a few things too: see [below](#text-inputs-1).
 
+A text of several lines, such as a message, has a view of its own. An app that used a `text_editor` for that without what an editor has for code can use it:
+
+```rust
+use floem::prelude::*;
+
+fn message(message: RwSignal<String>) -> impl IntoView {
+    TextArea::new_rw(message)
+        .placeholder("Message")
+        .rows(4)
+        .style(|s| s.max_height(200.0))
+}
+```
+
 ### Lists
 
 `virtual_stack` has no direction and no size to give. The direction comes from the style, `flex_col` if none is set, and the size of an item is measured from the first ones. Say it with `item_size_fixed` or `item_size_fn` where it is known.

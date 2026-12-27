@@ -1064,6 +1064,39 @@ fn a_caret_moved_by_a_key_keeps_away_from_the_edge() {
     }
 }
 
+#[test]
+fn a_caret_that_moves_within_what_is_shown_scrolls_nothing() {
+    let text = "a text that is a good deal wider than its input";
+    let (mut harness, id, _) = input(text, |s| s);
+    harness.click(199.0, 20.0);
+    press(&mut harness, NamedKey::Home, Code::Home);
+    let (mut stayed, mut scrolled) = (0, 0);
+    for (key, code) in [
+        (NamedKey::ArrowRight, Code::ArrowRight),
+        (NamedKey::ArrowLeft, Code::ArrowLeft),
+    ] {
+        // The last letters of each way come nearer to the edge, as the text ends there.
+        for _ in 0..text.len() - 4 {
+            let (from, place) = (caret(&mut harness, id), glyphs(&mut harness, id)[0]);
+            press(&mut harness, key, code);
+            let (to, now) = (caret(&mut harness, id), glyphs(&mut harness, id)[0]);
+            // Where the caret would be if nothing scrolled.
+            let there = to - (now - place);
+            if (11.0..=189.0).contains(&there) {
+                assert_eq!(now, place, "{key:?} from {from} to {to}");
+                stayed += 1;
+            } else if there > 191.0 {
+                assert!((to - 190.0).abs() < 1.0, "{to}");
+                scrolled += 1;
+            } else if there < 10.0 && now < 0.0 {
+                assert!((to - 10.0).abs() < 1.0, "{to}");
+                scrolled += 1;
+            }
+        }
+    }
+    assert!(stayed > 20 && scrolled > 5, "{stayed} and {scrolled}");
+}
+
 fn touch(id: u64) -> PointerInfo {
     PointerInfo {
         pointer_id: PointerId::new(id),

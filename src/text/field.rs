@@ -204,10 +204,6 @@ impl TextField {
         self.put_in(text, EditType::Paste)
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the text of many lines comes next")
-    )]
     pub fn insert_break(&mut self) -> bool {
         self.replace_selected("\n", EditType::InsertNewline)
     }

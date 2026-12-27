@@ -80,7 +80,8 @@ const CARET_MARGIN: f64 = 10.0;
 /// with that change. Any other text that the app sets empties the history of undo.
 ///
 /// The text has no line breaks: those at the ends of what is set, typed or pasted are dropped, and
-/// each one between is a space.
+/// each one between is a space. For a text of several lines there is
+/// [`TextArea`](super::TextArea).
 ///
 /// ## Looks
 ///

@@ -18,6 +18,7 @@ pub mod scrolling;
 pub mod select;
 pub mod slider;
 pub mod tabs;
+pub mod text_area;
 pub mod texteditor;
 
 use floem::{
@@ -40,6 +41,7 @@ fn app_view(window: Window) -> impl IntoView {
         "Label",
         "Button",
         "Input",
+        "Text Area",
         "Text Editor",
         "Lists",
         "Scrolling",
@@ -66,6 +68,7 @@ fn app_view(window: Window) -> impl IntoView {
             "Checkbox" => checkbox::checkbox_view().into_any(),
             "Radio" => radio_buttons::radio_buttons_view().into_any(),
             "Input" => inputs::text_input_view().into_any(),
+            "Text Area" => text_area::text_area_view().into_any(),
             "Canvas" => canvas::canvas_view().into_any(),
             "Lists" => lists::list_view().into_any(),
             "Scrolling" => scrolling::scrolling_view().into_any(),
