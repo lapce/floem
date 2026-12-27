@@ -453,6 +453,7 @@ struct ScrollTrack {
     box_tree: Rc<RefCell<BoxTree>>,
     axis: Axis,
     style: ScrollTrackStyle,
+    track_start: f64,
     track_length: f64,
 }
 
@@ -467,6 +468,7 @@ impl ScrollTrack {
             box_tree,
             axis,
             style: Default::default(),
+            track_start: 0.0,
             track_length: 0.0,
         }
     }
@@ -498,7 +500,7 @@ impl ScrollTrack {
                 let viewport = parent_id.local_content_rect();
                 let content_size = scrolled_size(parent_id);
 
-                let pos_val = pos.get_coord(self.axis);
+                let pos_val = pos.get_coord(self.axis) - self.track_start;
                 let viewport_size = viewport.size().get_coord(self.axis);
                 let content_size_val = content_size.get_coord(self.axis);
 
@@ -555,6 +557,7 @@ impl ScrollTrack {
             return;
         }
 
+        self.track_start = full_rect.origin().to_vec2().get_coord(self.axis);
         self.track_length = bar.track_length;
         let rect = bar.rect(self.axis, full_rect, 0.0, bar.track_length);
         self.box_tree
@@ -590,12 +593,14 @@ impl BarPlace {
     fn rect(&self, axis: Axis, full_rect: Rect, start: f64, length: f64) -> Rect {
         match axis {
             Axis::Vertical => {
-                let x1 = full_rect.width() - self.inset;
-                Rect::new(x1 - self.thickness, start, x1, start + length)
+                let x1 = full_rect.x1 - self.inset;
+                let y0 = full_rect.y0 + start;
+                Rect::new(x1 - self.thickness, y0, x1, y0 + length)
             }
             Axis::Horizontal => {
-                let y1 = full_rect.height() - self.inset;
-                Rect::new(start, y1 - self.thickness, start + length, y1)
+                let y1 = full_rect.y1 - self.inset;
+                let x0 = full_rect.x0 + start;
+                Rect::new(x0, y1 - self.thickness, x0 + length, y1)
             }
         }
     }
@@ -1247,7 +1252,7 @@ impl Scroll {
             self.id.request_semantics();
         }
         let viewport = self.id.local_content_rect();
-        let full_rect = self.id.local_rect();
+        let full_rect = self.id.local_padding_rect();
         let content_size = (viewport.size().to_vec2() + self.max_scroll()).to_size();
         let thickness = self.scroll_style.scrollbar_width().0;
         let v_inset = self.scroll_style.vertical_bar_inset().0;
@@ -1914,6 +1919,43 @@ mod tests {
         let bars = Bars::of(&scroll);
         let _harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
         assert_eq!(bars.rect(bars.h_track).x1, 100.0, "horizontal track end");
+    }
+
+    #[test]
+    fn the_bars_of_a_scroll_view_with_a_border_are_inside_the_border() {
+        let (mut harness, bars) = scroll_over(|s| {
+            s.border_left(1.0)
+                .border_top(2.0)
+                .border_right(3.0)
+                .border_bottom(4.0)
+                .padding(5.0)
+                .scrollbar_width(8.0)
+        });
+        let track = Rect::new(89.0, 2.0, 97.0, 96.0);
+        assert_eq!(bars.rect(bars.v_track), track, "vertical track");
+        let track = Rect::new(1.0, 88.0, 89.0, 96.0);
+        assert_eq!(bars.rect(bars.h_track), track, "horizontal track");
+        assert_eq!(bars.rect(bars.v_handle).y0, 2.0, "vertical handle at rest");
+        assert_eq!(
+            bars.rect(bars.h_handle).x0,
+            1.0,
+            "horizontal handle at rest"
+        );
+
+        // The handle's middle goes to a press on the track.
+        for at in [60.0, 40.0] {
+            harness.click(93.0, at);
+            harness.rebuild();
+            let handle = bars.rect(bars.v_handle).center().y;
+            assert!((handle - at).abs() <= 1.0, "{handle}, not {at}");
+        }
+        harness.scroll_down(50.0, 50.0, 1000.0);
+        harness.rebuild();
+        assert_eq!(
+            bars.rect(bars.v_handle).y1,
+            96.0,
+            "vertical handle at the end"
+        );
     }
 
     #[test]
