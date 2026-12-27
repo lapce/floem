@@ -1,5 +1,5 @@
-//! Which views a key press reaches, and how many times: a shortcut goes along the focus path,
-//! then to the other views listening for it; a typing key goes along the focus path only.
+//! Which views a key press reaches, and how many times: those on the way to the view with the
+//! focus, and with none the app's view. A shortcut goes no other way than a letter.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -9,7 +9,7 @@ use floem::event::{EventCallbackConfig, Phases};
 use floem::prelude::*;
 use floem_test::prelude::*;
 use serial_test::serial;
-use ui_events::keyboard::{Code, Key, KeyState, Modifiers};
+use ui_events::keyboard::{Code, Key, KeyState, Modifiers, NamedKey};
 
 /// Counts the KeyDown events a listener with `phases` on `view` gets, continuing or stopping.
 fn listen<V: IntoView + 'static>(
@@ -133,20 +133,76 @@ fn a_focused_custom_view_sees_a_shortcut_once_in_its_event_and_once_in_its_liste
     assert_eq!(heard.get(), 1, "the listener");
 }
 
-// Unchanged
+// No other view does
+
+const SHORTCUTS: [(NamedKey, Code); 5] = [
+    (NamedKey::Delete, Code::Delete),
+    (NamedKey::Escape, Code::Escape),
+    (NamedKey::F2, Code::F2),
+    (NamedKey::Tab, Code::Tab),
+    (NamedKey::PageDown, Code::PageDown),
+];
+
+/// Presses keys that write nothing, and tells how many.
+fn press_shortcuts(harness: &mut HeadlessHarness) -> u32 {
+    for (key, code) in SHORTCUTS {
+        harness.key_press(Key::Named(key), code, Modifiers::empty());
+    }
+    let with_modifiers = [Modifiers::CONTROL, Modifiers::ALT, Modifiers::META];
+    for modifiers in with_modifiers {
+        harness.key_press(Key::Character("d".into()), Code::KeyD, modifiers);
+    }
+    (SHORTCUTS.len() + with_modifiers.len()) as u32
+}
 
 #[test]
 #[serial]
-fn a_view_off_the_focus_path_gets_a_shortcut_the_path_left_unhandled_once() {
+fn a_view_off_the_focus_path_gets_no_shortcut() {
     let root = TestRoot::new();
-    let target = focusable();
-    let id = target.id();
-    let (other, count) = continuing(Empty::new().style(|s| s.size(20.0, 20.0)));
-    let mut harness = harness(root, Stack::new().children((target, other)));
+    let button = Button::new().children("Button");
+    let id = button.id();
+    // Tab stays here.
+    let button = button.on_event_cont(listener::KeyDown, |cx, _| cx.prevent_default());
+    let (other, count) = continuing(focusable());
+    let (around, around_count) = continuing(Stack::new().children(button));
+    let mut harness = harness(root, Stack::new().children((around, other)));
     focus(&mut harness, id);
 
-    ctrl_s(&mut harness);
-    assert_eq!(count.get(), 1);
+    let pressed = press_shortcuts(&mut harness);
+    assert_eq!(around_count.get(), pressed, "the view around the focus");
+    assert_eq!(count.get(), 0, "the view off the path");
+}
+
+#[test]
+#[serial]
+fn delete_in_one_list_takes_nothing_from_another() {
+    let root = TestRoot::new();
+    let left = [2, 2].map(|rows| Rc::new(Cell::new(rows)));
+    let list = |rows: &Rc<Cell<i32>>| {
+        let rows = rows.clone();
+        let view = focusable();
+        let id = view.id();
+        let view = view.on_event(listener::KeyDown, move |_, key| {
+            if key.key != Key::Named(NamedKey::Delete) || rows.get() == 0 {
+                return EventPropagation::Continue;
+            }
+            rows.set(rows.get() - 1);
+            EventPropagation::Stop
+        });
+        (view, id)
+    };
+    let ((first, _), (second, id)) = (list(&left[0]), list(&left[1]));
+    let mut harness = harness(root, Stack::new().children((first, second)));
+    focus(&mut harness, id);
+
+    for _ in 0..3 {
+        harness.key_press(
+            Key::Named(NamedKey::Delete),
+            Code::Delete,
+            Modifiers::empty(),
+        );
+    }
+    assert_eq!(left.map(|rows| rows.get()), [2, 0]);
 }
 
 #[test]
@@ -171,32 +227,18 @@ fn a_shortcut_stopped_on_the_focus_path_reaches_no_view_off_it() {
 
 #[test]
 #[serial]
-fn with_no_focus_each_listening_view_is_offered_a_shortcut_once() {
+fn with_no_focus_the_apps_view_alone_gets_each_shortcut_once() {
     let root = TestRoot::new();
-    let (first, first_count) = continuing(Empty::new().style(|s| s.size(20.0, 20.0)));
-    let (second, second_count) = continuing(Empty::new().style(|s| s.size(20.0, 20.0)));
-    let mut harness = harness(root, Stack::new().children((first, second)));
+    let (inner, inner_count) = continuing(Empty::new().style(|s| s.size(20.0, 20.0)));
+    let app = Stack::new()
+        .children(inner)
+        .on_event_cont(listener::KeyDown, |cx, _| cx.prevent_default());
+    let (app, count) = continuing(app);
+    let mut harness = harness(root, app);
 
-    ctrl_s(&mut harness);
-    assert_eq!(first_count.get(), 1, "first");
-    assert_eq!(second_count.get(), 1, "second");
-}
-
-#[test]
-#[serial]
-fn with_no_focus_the_first_view_that_handles_a_shortcut_ends_the_offer() {
-    let root = TestRoot::new();
-    let (first, first_count) = listen(
-        Empty::new().style(|s| s.size(20.0, 20.0)),
-        EventCallbackConfig::default().phases,
-        EventPropagation::Stop,
-    );
-    let (second, second_count) = continuing(Empty::new().style(|s| s.size(20.0, 20.0)));
-    let mut harness = harness(root, Stack::new().children((first, second)));
-
-    ctrl_s(&mut harness);
-    assert_eq!(first_count.get(), 1, "first, which handles it");
-    assert_eq!(second_count.get(), 0, "second");
+    let pressed = press_shortcuts(&mut harness);
+    assert_eq!(count.get(), pressed, "the app's view");
+    assert_eq!(inner_count.get(), 0, "a view in it");
 }
 
 #[test]
@@ -233,11 +275,11 @@ fn an_ancestors_capture_only_listener_gets_a_shortcut_once() {
     assert_eq!(count.get(), 1);
 }
 
-// Changed: an ancestor is not the key's target
+// An ancestor is not the key's target
 
 #[test]
 #[serial]
-fn an_ancestors_target_only_listener_gets_no_shortcut_while_one_off_the_path_gets_it_once() {
+fn an_ancestors_target_only_listener_gets_no_shortcut() {
     let root = TestRoot::new();
     let target = focusable();
     let id = target.id();
@@ -246,12 +288,7 @@ fn an_ancestors_target_only_listener_gets_no_shortcut_while_one_off_the_path_get
         Phases::TARGET,
         EventPropagation::Continue,
     );
-    let (other, other_count) = listen(
-        Empty::new().style(|s| s.size(20.0, 20.0)),
-        Phases::TARGET,
-        EventPropagation::Continue,
-    );
-    let mut harness = harness(root, Stack::new().children((parent, other)));
+    let mut harness = harness(root, Stack::new().children((parent,)));
     focus(&mut harness, id);
 
     ctrl_s(&mut harness);
@@ -259,10 +296,5 @@ fn an_ancestors_target_only_listener_gets_no_shortcut_while_one_off_the_path_get
         ancestor_count.get(),
         0,
         "the ancestor's target-only listener"
-    );
-    assert_eq!(
-        other_count.get(),
-        1,
-        "the target-only listener off the path"
     );
 }

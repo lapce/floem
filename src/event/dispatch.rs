@@ -470,49 +470,9 @@ impl<'a> GlobalEventCx<'a> {
                 }
                 Event::Key(ke) => {
                     let clicked = focus_of_click(rcx.gcx.window_state, &event);
-                    // Try the focused path first with capture → bubble.
-                    let consumed = rcx.dispatch(RouteKind::Focused {
+                    rcx.dispatch(RouteKind::Focused {
                         phases: Phases::STANDARD,
                     });
-                    if ke.is_shortcut_like() {
-                        // If the key path didn't consume it, fall back to registry.
-                        if consumed.is_none() {
-                            // Each view on the key path has already seen the key once.
-                            let focus_path: SmallVec<[ViewId; 16]> = match rcx
-                                .gcx
-                                .window_state
-                                .key_target()
-                            {
-                                Some(focus) => {
-                                    let box_tree = rcx.gcx.window_state.box_tree.borrow();
-                                    build_capture_bubble_path(focus, &box_tree, PathTree::Logical)
-                                        .map(|step| step.owning_id)
-                                        .collect()
-                                }
-                                None => SmallVec::new(),
-                            };
-                            let listener_keys = event.listener_keys();
-                            let mut interested: SmallVec<[ViewId; 16]> = SmallVec::new();
-                            for key in &listener_keys {
-                                if let Some(ids) = rcx.gcx.window_state.listeners.get(key) {
-                                    for &id in ids {
-                                        if !interested.contains(&id) && !focus_path.contains(&id) {
-                                            interested.push(id);
-                                        }
-                                    }
-                                }
-                            }
-                            for id in interested {
-                                let result = rcx.dispatch(RouteKind::Directed {
-                                    target: id.element_id(),
-                                    phases: Phases::TARGET,
-                                });
-                                if result.is_some() {
-                                    break;
-                                }
-                            }
-                        }
-                    }
                     rcx.click_by_key(ke, clicked);
                 }
                 Event::Ime(_) => {
@@ -2902,58 +2862,6 @@ impl RouteCx<'_, '_> {
 fn focus_of_click(window_state: &WindowState, event: &Event) -> Option<ElementId> {
     let focus = *window_state.focus_state.current_path().last()?;
     window_state.clicks_by_key(focus, event).then_some(focus)
-}
-
-pub(crate) trait KeyEventExt {
-    fn is_shortcut_like(&self) -> bool;
-}
-
-impl KeyEventExt for ui_events::keyboard::KeyboardEvent {
-    /// Returns `true` for key combos that look like shortcuts rather than text input.
-    ///
-    /// Shortcut-like means:
-    /// - Any Ctrl/Cmd/Alt modifier (Shift alone doesn't count — that's just uppercase)
-    /// - Bare function keys (F1–F24), Escape, Delete, PrintScreen, etc.
-    /// - Tab (even unmodified — it's navigation, not text)
-    fn is_shortcut_like(&self) -> bool {
-        let is_arrow = matches!(
-            self.key,
-            Key::Named(
-                NamedKey::ArrowUp
-                    | NamedKey::ArrowDown
-                    | NamedKey::ArrowLeft
-                    | NamedKey::ArrowRight
-            )
-        );
-        if is_arrow && self.modifiers == Modifiers::ALT {
-            return false;
-        }
-
-        let has_command_modifier = self
-            .modifiers
-            .intersects(Modifiers::CONTROL | Modifiers::META | Modifiers::ALT);
-        if has_command_modifier {
-            return true;
-        }
-        matches!(
-            self.code,
-            KeyCode::Escape
-                | KeyCode::Tab
-                | KeyCode::Delete
-                | KeyCode::F1
-                | KeyCode::F2
-                | KeyCode::F3
-                | KeyCode::F4
-                | KeyCode::F5
-                | KeyCode::F6
-                | KeyCode::F7
-                | KeyCode::F8
-                | KeyCode::F9
-                | KeyCode::F10
-                | KeyCode::F11
-                | KeyCode::F12
-        )
-    }
 }
 
 impl Event {
@@ -5427,8 +5335,7 @@ mod unfocused_key_tests {
     }
 
     #[test]
-    fn with_nothing_focused_a_shortcut_reaches_the_app_view_once_and_the_fallback_only_if_unhandled()
-     {
+    fn with_nothing_focused_a_shortcut_reaches_the_app_view_once_and_no_other_view() {
         for &window in WINDOWS {
             for app_stops in [false, true] {
                 let log = Log::default();
@@ -5441,14 +5348,9 @@ mod unfocused_key_tests {
                     .harness
                     .key_down(character("s"), Code::KeyS, Modifiers::CONTROL);
                 let s = format!("{:?}", character("s"));
-                let expected: Vec<String> = if app_stops {
-                    vec![format!("Target:app:{s}")]
-                } else {
-                    vec![format!("Target:app:{s}"), format!("Target:child:{s}")]
-                };
                 assert_eq!(
                     *log.borrow(),
-                    expected,
+                    [format!("Target:app:{s}")],
                     "with the app view {} the key ({window:?} window)",
                     if app_stops {
                         "handling"
