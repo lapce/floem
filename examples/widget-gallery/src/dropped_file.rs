@@ -3,7 +3,6 @@ use floem::{
     event::FileDragDropEvent,
     prelude::{palette::css, *},
     theme::HoverTargetClass,
-    ui_events::keyboard::{Key, NamedKey},
 };
 
 pub fn dropped_file_view() -> impl IntoView {
@@ -19,18 +18,6 @@ pub fn dropped_file_view() -> impl IntoView {
                 .items_center()
                 .justify_center()
         })
-        .on_event_stop(
-            listener::KeyUp,
-            |_,
-             KeyEvent {
-                 event: KeyboardEvent { key, .. },
-                 ..
-             }| {
-                if *key == Key::Named(NamedKey::F11) {
-                    Window::current().open_inspector();
-                }
-            },
-        )
         .on_event_stop(
             listener::FileDragDrop,
             move |_cx, e @ FileDragDropEvent { paths, .. }| {

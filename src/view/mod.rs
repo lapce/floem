@@ -1348,24 +1348,14 @@ pub(crate) fn paint_border(
     };
 
     let border = layout_style.border();
+    let color = style.border_color();
     let borders = [
-        (
-            border.top.unwrap_or(Stroke::new(0.)),
-            style.border_color().top.unwrap_or_default(),
-        ),
-        (
-            border.right.unwrap_or(Stroke::new(0.)),
-            style.border_color().right.unwrap_or_default(),
-        ),
-        (
-            border.bottom.unwrap_or(Stroke::new(0.)),
-            style.border_color().bottom.unwrap_or_default(),
-        ),
-        (
-            border.left.unwrap_or(Stroke::new(0.)),
-            style.border_color().left.unwrap_or_default(),
-        ),
-    ];
+        (border.top, color.top),
+        (border.right, color.right),
+        (border.bottom, color.bottom),
+        (border.left, color.left),
+    ]
+    .map(|(stroke, brush)| (stroke.unwrap_or(Stroke::new(0.)), brush.unwrap_or_default()));
 
     // Early return if no borders
     if borders.iter().all(|b| b.0.width == 0.0) {
@@ -1941,6 +1931,162 @@ mod tests {
                     _ => css::WHITE,
                 },
             );
+        }
+    }
+
+    #[test]
+    fn a_side_that_no_style_colors_has_the_text_color() {
+        type Colored = fn(Style) -> Style;
+        let none = |s: Style| s.set(crate::style::BorderLeftColor, None);
+        let cases: [(&str, Colored, [Color; 4]); 6] = [
+            ("the text color of the theme", |s| s, [css::BLACK; 4]),
+            ("a text color", |s| s.color(css::RED), [css::RED; 4]),
+            (
+                "transparent",
+                |s| s.color(css::RED).border_color(Color::TRANSPARENT),
+                [css::WHITE; 4],
+            ),
+            (
+                "one side of its own",
+                |s| s.color(css::RED).border_top_color(css::BLUE),
+                [css::BLUE, css::RED, css::RED, css::RED],
+            ),
+            (
+                "one side of none",
+                none,
+                [css::BLACK, css::BLACK, css::BLACK, css::WHITE],
+            ),
+            (
+                "one side unset again",
+                |s| {
+                    s.border_color(css::BLUE)
+                        .unset_border_right_color()
+                        .color(css::RED)
+                },
+                [css::BLUE, css::RED, css::BLUE, css::BLUE],
+            ),
+        ];
+        for (what, colored, colors) in cases {
+            let widths = [4.0; 4];
+            let [top, right, bottom, left] = colors;
+            assert_drawn(
+                what,
+                1.0,
+                0.0,
+                move |s| colored(s.border(4.0)),
+                move |point| match point {
+                    _ if !in_border(point, widths, 0.0) => css::WHITE,
+                    Point { y, .. } if y < BORDERED.y0 + 4.0 => top,
+                    Point { y, .. } if y >= BORDERED.y1 - 4.0 => bottom,
+                    Point { x, .. } if x < BORDERED.x0 + 4.0 => left,
+                    _ => right,
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn a_border_goes_with_a_text_color_from_above_that_changes() {
+        use peniko::Brush;
+
+        let root = TestRoot::new();
+        let themed = crate::style::theme::DesignSystem::light().text();
+        let color = RwSignal::new(None);
+        let bordered = Empty::new().style(|s| {
+            s.size(40.0, 20.0)
+                .border(2.0)
+                .hover(|s| s.color(css::GREEN))
+        });
+        let id = bordered.view_id();
+        let view = Stack::new()
+            .children(bordered)
+            .style(move |s| s.apply_opt(color.get(), Style::color));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 70.0);
+        let mut drawn = || {
+            harness.rebuild();
+            let record = harness.paint_record();
+            let brushes = record.draws_of(id).filter_map(|entry| match entry {
+                PaintEntry::Stroke { brush, .. } | PaintEntry::Fill { brush, .. } => {
+                    Some(brush.clone())
+                }
+                _ => None,
+            });
+            brushes.collect::<Vec<_>>()
+        };
+        let all_are = |drawn: Vec<Brush>, color: Color| {
+            assert!(!drawn.is_empty(), "nothing is drawn, not {color:?}");
+            assert!(
+                drawn.iter().all(|brush| *brush == Brush::Solid(color)),
+                "{drawn:?}, not {color:?}"
+            );
+        };
+        all_are(drawn(), themed);
+        color.set(Some(css::RED));
+        all_are(drawn(), css::RED);
+        color.set(None);
+        all_are(drawn(), themed);
+        harness.clear_paint_request();
+        harness.pointer_move(5.0, 5.0);
+        assert!(harness.paint_requested());
+        let record = harness.paint_record();
+        let green = record.draws_of(id).any(|entry| {
+            matches!(entry, PaintEntry::Stroke { brush, .. } | PaintEntry::Fill { brush, .. }
+                if *brush == Brush::Solid(css::GREEN))
+        });
+        assert!(green, "under the pointer");
+    }
+
+    #[test]
+    fn a_border_is_animated_from_its_own_color_or_the_text_color_and_back() {
+        use crate::{animate::Animation, platform::Duration};
+        use peniko::Brush;
+
+        let to_blue: fn(Animation) -> Animation = |a| {
+            a.keyframe(0, |f| f.computed_style()).keyframe(100, |f| {
+                f.style(|s| s.border_color(css::BLUE)).ease_linear()
+            })
+        };
+        let from_blue: fn(Animation) -> Animation =
+            |a| a.keyframe(0, |f| f.style(|s| s.border_color(css::BLUE)).ease_linear());
+        let of_the_text: fn(Style) -> Style = |s| s.color(css::RED);
+        let its_own: fn(Style) -> Style = |s| s.color(css::LIME).border_color(css::RED);
+        for (frames, goes_to_blue, red) in [
+            (to_blue, true, of_the_text),
+            (from_blue, false, of_the_text),
+            (to_blue, true, its_own),
+            (from_blue, false, its_own),
+        ] {
+            let root = TestRoot::new();
+            let view = Empty::new()
+                .style(move |s| red(s.size(40.0, 20.0).border(2.0)))
+                .animation(move |a| frames(a).duration(Duration::from_millis(1000)));
+            let id = view.view_id();
+            let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 70.0);
+            let mut before = if goes_to_blue { 0.0 } else { 1.0 };
+            for step in 1..9 {
+                harness.advance_clock(Duration::from_millis(100));
+                harness.rebuild();
+                let record = harness.paint_record();
+                let mut sides = record.draws_of(id).filter_map(|entry| match entry {
+                    PaintEntry::Stroke {
+                        brush: Brush::Solid(color),
+                        ..
+                    }
+                    | PaintEntry::Fill {
+                        brush: Brush::Solid(color),
+                        ..
+                    } => Some(*color),
+                    _ => None,
+                });
+                let color = sides.next();
+                let color = color.unwrap_or_else(|| panic!("nothing is drawn at step {step}"));
+                assert!(sides.all(|side| side == color), "step {step}: {color:?}");
+                let [red, green, blue, alpha] = color.components;
+                assert_eq!((green, alpha), (0.0, 1.0), "step {step}: {color:?}");
+                assert!(red > 0.0 && blue > 0.0, "step {step}: {color:?}");
+                assert_eq!(blue > before, goes_to_blue, "step {step}: {color:?}");
+                before = blue;
+            }
         }
     }
 

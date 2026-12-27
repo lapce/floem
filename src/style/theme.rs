@@ -529,8 +529,9 @@ pub(crate) fn window_theme(os_theme: winit::window::Theme, apply_default_theme: 
 }
 
 /// What the default theme decides that is not a look: which views take focus and are tab stops,
-/// which text can be selected, and the groups the inspector folds a view's rows by. Windows that
-/// do not apply the default theme get this too.
+/// which text can be selected, the groups the inspector folds a view's rows by, and the size of a
+/// checkbox, which would grow with its place. Windows that do not apply the default theme get this
+/// too.
 fn default_behaviour() -> Style {
     let tab_stop = |s: Style| s.keyboard_navigable();
     Style::new()
@@ -541,7 +542,7 @@ fn default_behaviour() -> Style {
         .debug_group(MarginDebugGroup)
         .class(LabelClass, |s| s.focusable())
         .class(ButtonClass, |s| s.keyboard_navigable().selectable(false))
-        .class(CheckboxClass, tab_stop)
+        .class(CheckboxClass, move |s| tab_stop(s).size(16, 16))
         .class(LabeledCheckboxClass, |s| {
             s.keyboard_navigable()
                 .selectable(false)
@@ -890,7 +891,7 @@ fn default_look(system: DesignSystem) -> Style {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::Application;
     use crate::window::Window;
     use std::{cell::RefCell, rc::Rc, sync::Arc};
@@ -919,7 +920,11 @@ mod tests {
     };
 
     /// A window with `apply_default_theme(applied)` that opens in `theme` and shows `view`.
-    fn window(applied: bool, theme: OsTheme, view: impl FnOnce() -> AnyView) -> HeadlessHarness {
+    pub(crate) fn window(
+        applied: bool,
+        theme: OsTheme,
+        view: impl FnOnce() -> AnyView,
+    ) -> HeadlessHarness {
         let root = TestRoot::new().id();
         HeadlessHarness::from_window(root, || {
             WindowHandle::new_headless_on(
@@ -1020,6 +1025,11 @@ mod tests {
                     &mut found,
                 );
             }
+            // A checkbox has a size without the theme too, held by its own test.
+            let sizes = ["Width", "Height"].map(|side| format!("builtin_props::{side}"));
+            found.retain(|look| {
+                !(look.contains("::CheckboxClass") && sizes.iter().any(|side| look.ends_with(side)))
+            });
             found
         }
     }

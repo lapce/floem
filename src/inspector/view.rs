@@ -120,6 +120,15 @@ pub fn capture(window_id: WindowId) {
                                 && modifiers.contains(OS_MOD)
                             {
                                 inspector_window.close();
+                            } else if selected.get_untracked() == 0
+                                && (*key == Key::Named(NamedKey::F5)
+                                    || *key == Key::Character("r".into())
+                                        && modifiers.contains(OS_MOD))
+                            {
+                                add_app_update_event(AppUpdateEvent::CaptureWindow {
+                                    window_id,
+                                    capture: capture.write_only(),
+                                });
                             }
                         },
                     )
@@ -360,7 +369,7 @@ fn capture_view(
     let search = TextInput::new_rw(search_str)
         .style(|s| s.width_full())
         .placeholder("View Search...")
-        .on_event_stop(
+        .on_event(
             listener::KeyUp,
             move |_cx,
                   KeyEvent {
@@ -381,6 +390,7 @@ fn capture_view(
                     if let Some(Some(id)) = id {
                         update_select_view_id(id, &capture_view, false, datas);
                     }
+                    EventPropagation::Stop
                 }
                 Key::Named(NamedKey::ArrowDown) => {
                     let id = match_ids.try_update(|(match_index, ids)| {
@@ -392,6 +402,7 @@ fn capture_view(
                     if let Some(Some(id)) = id {
                         update_select_view_id(id, &capture_view, false, datas);
                     }
+                    EventPropagation::Stop
                 }
                 _ => {
                     let content = inner_search.get();
@@ -404,6 +415,7 @@ fn capture_view(
                     if let Some(Some(id)) = first {
                         update_select_view_id(id, &capture_view, false, datas);
                     }
+                    EventPropagation::Continue
                 }
             },
         );
@@ -435,23 +447,6 @@ fn capture_view(
                 .apply_if(view_tree_horizontal_split.get(), |s| s.flex_col())
         })
         .custom_sizes(move || vec![(0, size.width.min(800.))])
-        .on_event_stop(
-            listener::KeyUp,
-            move |_,
-                  KeyEvent {
-                      event: KeyboardEvent { key, modifiers, .. },
-                      ..
-                  }| {
-                if *key == Key::Named(NamedKey::F5)
-                    || (*key == Key::Character("r".to_string()) && modifiers.contains(OS_MOD))
-                {
-                    add_app_update_event(AppUpdateEvent::CaptureWindow {
-                        window_id,
-                        capture: capture_s.write_only(),
-                    });
-                }
-            },
-        )
 }
 
 fn view_tree(
@@ -863,6 +858,7 @@ impl View for InspectorImageView {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::window::Window;
     use crate::window::current::tests::Two;
 
@@ -875,6 +871,48 @@ mod tests {
             let inspector = *two.app.windows().last().unwrap();
             two.in_window(inspector, || Window::current().close());
             assert_eq!(two.app.windows().len(), 2);
+        }
+    }
+
+    #[test]
+    fn f5_takes_a_new_capture_wherever_the_focus_is() {
+        fn text_input(within: ViewId) -> Option<ViewId> {
+            if within.debug_name().contains("TextInput") {
+                return Some(within);
+            }
+            within.children().into_iter().find_map(text_input)
+        }
+        let mut two = Two::open(|_, _, _| {});
+        let a = two.a;
+        two.in_window(a, move || Window::from(a).open_inspector());
+        two.settle();
+        let inspector = *two.app.windows().last().unwrap();
+        let taken = || CAPTURE.with(|capture| capture.get_untracked().map(|c| Rc::as_ptr(&c)));
+        for in_the_search in [false, true] {
+            if in_the_search {
+                let state = &two.app.window_mut(inspector).unwrap().window_state;
+                let search = text_input(state.root_view_id).unwrap();
+                two.in_window(inspector, move || search.request_focus());
+                two.settle();
+                let state = &two.app.window_mut(inspector).unwrap().window_state;
+                assert_eq!(state.focused_view(), Some(search));
+            }
+            let before = taken();
+            assert!(before.is_some());
+            for state in [KeyState::Down, KeyState::Up] {
+                let key = KeyboardEvent {
+                    key: Key::Named(NamedKey::F5),
+                    code: Code::F5,
+                    state,
+                    ..Default::default()
+                };
+                two.app
+                    .window_mut(inspector)
+                    .unwrap()
+                    .input(crate::event::Event::Key(key.into()));
+                two.settle();
+            }
+            assert_ne!(taken(), before, "in the search: {in_the_search}");
         }
     }
 }

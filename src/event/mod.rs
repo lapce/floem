@@ -1375,21 +1375,12 @@ pub enum Event {
     /// Keyboard events for key presses and releases.
     ///
     /// # Routing
-    /// Key events are classified as either **shortcut-like** or **typing** keys,
-    /// which determines their routing strategy. See `KeyEventExt::is_shortcut_like`.
+    /// A key goes to the focused element: Capture → Target → Bubble. No other view hears it, so a
+    /// shortcut that is to work wherever the focus is belongs on the app's view.
     ///
-    /// The key target is the focused element. With nothing focused it is the app's view, the
-    /// view the window's view function returned, as `body` is in a browser. That view does not
-    /// become focused: no `FocusGained`, no focus style, and `focused_view` stays `None`.
-    ///
-    /// ## Typing keys (unmodified character input, arrows, etc.)
-    /// - **Directed to the key target**: Capture → Target → Bubble
-    ///
-    /// ## Shortcut-like keys (Ctrl/Cmd/Alt combos, F-keys, Escape, Tab, etc.)
-    /// - **Directed to the key target first**: Capture → Target → Bubble
-    /// - **Fallback**: If unconsumed, dispatched via the listener registry to every other
-    ///   view that registered a key event listener, so no view gets the key twice.
-    ///   No ordering or propagation is respected in this fallback.
+    /// With nothing focused the key goes to the app's view, the view the window's view function
+    /// returned, as it does to `body` in a browser. That view does not become focused: no
+    /// `FocusGained`, no focus style, and `focused_view` stays `None`.
     ///
     /// # Default Actions
     /// Call `cx.prevent_default()` to suppress these behaviors.
@@ -1512,7 +1503,7 @@ pub enum Event {
     /// 4. `Disabled`: IME composition ended
     ///
     /// # Routing
-    /// Like typing keys: Capture → Target → Bubble on the focused element, or with nothing
+    /// Like keys: Capture → Target → Bubble on the focused element, or with nothing
     /// focused on the app's view. See [`Event::Key`].
     ///
     /// # Default Actions

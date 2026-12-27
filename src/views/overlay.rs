@@ -45,7 +45,8 @@ use crate::{
 /// ```
 ///
 /// ## Notes
-/// - The overlay is positioned absolutely at the window level
+/// - The overlay keeps its place in its parent's layout. To place its content by the window, give
+///   the content `fixed()`
 /// - Overlay uses a default `z-index: 1` so it sorts above non-overlay content
 /// - You can style the overlay content using the view returned by `Overlay::new().children(...)`
 /// - The overlay is automatically removed when this view is cleaned up

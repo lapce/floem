@@ -9,11 +9,10 @@ use crate::{
     message::UpdateMessage,
     prop_extractor,
     style::{
-        Background, BorderBottomColor, BorderBottomLeftRadius, BorderBottomRightRadius,
-        BorderLeftColor, BorderRightColor, BorderTopColor, BorderTopLeftRadius,
-        BorderTopRightRadius, BoxShadowProp, CursorStyle, InheritedInteractionCx, LayoutProps,
-        Outline, OutlineColor, Style, StyleClassRef, StyleSelectors, TransformProps,
-        recalc::StyleReason,
+        Background, BorderBottomLeftRadius, BorderBottomRightRadius, BorderColorOrText,
+        BorderTopLeftRadius, BorderTopRightRadius, BoxShadowProp, CursorStyle,
+        InheritedInteractionCx, LayoutProps, Outline, OutlineColor, Style, StyleClassRef,
+        StyleSelectors, TransformProps, recalc::StyleReason,
     },
     view::LayoutTree,
 };
@@ -87,10 +86,7 @@ prop_extractor! {
         pub outline: Outline,
         pub outline_color: OutlineColor,
         pub outline_progress: crate::style::OutlineProgress,
-        pub border_left_color: BorderLeftColor,
-        pub border_top_color: BorderTopColor,
-        pub border_right_color: BorderRightColor,
-        pub border_bottom_color: BorderBottomColor,
+        pub border_color: BorderColorOrText,
         pub background: Background,
         pub shadow: BoxShadowProp,
     }
@@ -196,15 +192,6 @@ impl ViewStyleProps {
             top_right: Some(self.border_top_right_radius()),
             bottom_left: Some(self.border_bottom_left_radius()),
             bottom_right: Some(self.border_bottom_right_radius()),
-        }
-    }
-
-    pub fn border_color(&self) -> crate::style::BorderColor {
-        crate::style::BorderColor {
-            left: self.border_left_color(),
-            top: self.border_top_color(),
-            right: self.border_right_color(),
-            bottom: self.border_bottom_color(),
         }
     }
 }

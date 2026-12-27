@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 use floem_reactive::{SignalGet, SignalUpdate, UpdaterEffect};
 use peniko::Brush;
 use peniko::color::palette;
-use peniko::kurbo::{Circle, Point, RoundedRect, RoundedRectRadii};
+use peniko::kurbo::{Circle, Point, RoundedRect, RoundedRectRadii, Size};
 use ui_events::keyboard::{Key, KeyState, KeyboardEvent, NamedKey};
 use ui_events::pointer::PointerEvent;
 
@@ -25,7 +25,7 @@ use crate::{
     },
     style_class,
     unit::{Length, LengthAuto, Pct},
-    view::{IntoValue, ValueSource, View, ViewId},
+    view::{AvailableSpace, IntoValue, MeasureCx, ValueSource, View, ViewId},
     views::Decorators,
 };
 
@@ -37,6 +37,9 @@ use crate::{
 pub fn slider<P: Into<Pct>>(percent: impl Fn() -> P + 'static) -> Slider {
     Slider::new(percent)
 }
+
+/// The size of a slider's content where neither its style nor its parent gives one.
+const NATURAL_SIZE: Size = Size::new(100.0, 15.0);
 
 enum SliderUpdate {
     Percent(f64),
@@ -256,6 +259,8 @@ slider_percent_from_number!(f32, f64, i32);
 ///     .on_event_stop(SliderHover::listener(), |_, state| println!("{:?}", state.pct));
 /// ```
 ///
+/// It is 100 wide and 15 high where neither its style nor its place in the layout says otherwise.
+///
 /// You can also disable event handling with `Style::set_disabled`. This is useful if you want to use
 /// the slider as a progress bar.
 ///
@@ -405,6 +410,15 @@ impl View for Slider {
         }
 
         EventPropagation::Continue
+    }
+
+    fn measure(&mut self, cx: &mut MeasureCx) -> Option<Size> {
+        // It can be as narrow as its place, so a full row shrinks it.
+        let width = match cx.available_width() {
+            AvailableSpace::MinContent => 0.0,
+            _ => NATURAL_SIZE.width,
+        };
+        Some(Size::new(width, NATURAL_SIZE.height))
     }
 
     fn semantics(&self, node: &mut accesskit::Node) {
@@ -1051,8 +1065,12 @@ mod tests {
 
     use super::Slider;
     use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::style::Style;
+    use crate::style::theme::tests::window;
     use crate::unit::UnitExt;
-    use crate::views::Decorators;
+    use crate::view::{IntoView, ParentView, View};
+    use crate::views::{Decorators, Stack};
+    use winit::window::Theme;
 
     #[test]
     fn a_right_click_leaves_the_value() {
@@ -1075,5 +1093,78 @@ mod tests {
         let before = changed.get();
         harness.pointer_move(80., 10.);
         assert!(changed.get() > before, "a right click in a drag ends it");
+    }
+
+    #[test]
+    fn a_slider_has_a_size_of_its_own_where_nothing_gives_it_one() {
+        type Styled = fn(Style) -> Style;
+        let alone: Styled = |s| s;
+        // In a box of 300 by 200, one that packs its children at the start and one that stretches.
+        let cases: [(&str, Styled, Styled, (f64, f64)); 10] = [
+            ("in a row", |s| s.items_start(), alone, (100.0, 15.0)),
+            (
+                "in a column",
+                |s| s.flex_col().items_start(),
+                alone,
+                (100.0, 15.0),
+            ),
+            (
+                "with a width",
+                |s| s.flex_col(),
+                |s| s.width(200),
+                (200.0, 15.0),
+            ),
+            (
+                "with a height",
+                |s| s.items_start(),
+                |s| s.height(30),
+                (100.0, 30.0),
+            ),
+            ("stretched in a row", alone, alone, (100.0, 200.0)),
+            (
+                "stretched in a column",
+                |s| s.flex_col(),
+                alone,
+                (300.0, 15.0),
+            ),
+            (
+                "growing",
+                |s| s.items_start(),
+                |s| s.flex_grow(1.0),
+                (300.0, 15.0),
+            ),
+            (
+                "no room",
+                |s| s.items_start().width(40),
+                alone,
+                (40.0, 15.0),
+            ),
+            ("low", |s| s.flex_col(), |s| s.height(4), (300.0, 4.0)),
+            (
+                "with a padding",
+                |s| s.items_start(),
+                |s| s.padding(5),
+                (110.0, 25.0),
+            ),
+        ];
+        for theme in [true, false] {
+            for (what, around, styled, expected) in cases {
+                let id = Cell::new(None);
+                let harness = window(theme, Theme::Light, || {
+                    let slider = Slider::new(50.pct());
+                    id.set(Some(slider.id()));
+                    Stack::new()
+                        .children(slider.style(styled))
+                        .style(move |s| around(s.size(300, 200)))
+                        .into_any()
+                });
+                let rect = harness.layout_rect_in_parent(id.get().unwrap());
+                assert_eq!(
+                    (rect.width(), rect.height()),
+                    expected,
+                    "{what}, theme: {theme}"
+                );
+            }
+        }
     }
 }

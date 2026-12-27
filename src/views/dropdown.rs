@@ -355,7 +355,7 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
         T: std::fmt::Display,
     {
         const CHEVRON_DOWN: &str = r##"
-            <svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" viewBox="-46.336 -46.336 278.016 278.016">
+            <svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="12" height="12" viewBox="-46.336 -46.336 278.016 278.016">
                 <path fill="#010002" d="M92.672 144.373a10.707 10.707 0 0 1-7.593-3.138L3.145 59.301c-4.194-4.199
                 -4.194-10.992 0-15.18a10.72 10.72 0 0 1 15.18 0l74.347 74.341 74.347-74.341a10.72 10.72 0 0 1
                 15.18 0c4.194 4.194 4.194 10.981 0 15.18l-81.939 81.934a10.694 10.694 0 0 1-7.588 3.138z"/>
@@ -813,7 +813,7 @@ impl<T> Drop for Dropdown<T> {
 #[cfg(test)]
 mod tests {
     use crate::window::Window;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     use peniko::kurbo::{Point, Rect, Size};
@@ -821,11 +821,12 @@ mod tests {
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::reactive::{RwSignal, SignalGet, SignalUpdate};
     use crate::view::{HasViewId, IntoView, ParentView, ViewId};
-    use crate::views::{Decorators, Empty, Stack};
+    use crate::views::{Decorators, Empty, Stack, SvgClass};
+    use winit::window::Theme;
 
     use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
 
-    use crate::style::Style;
+    use crate::style::{Style, theme::tests::window};
     use crate::views::scroll::ScrollClass;
 
     use super::{Dropdown, DropdownClass, PADDING};
@@ -967,6 +968,34 @@ mod tests {
     }
 
     const AWAY_FROM_THE_EDGES: Point = Point::new(50.0, 50.0);
+
+    #[test]
+    fn the_arrow_is_small_without_the_theme_and_as_a_style_says() {
+        type Styled = fn(Style) -> Style;
+        let by_class: Styled = |s| s.class(SvgClass, |s| s.size(20, 20));
+        for (theme, styled, expected) in [
+            (false, (|s| s) as Styled, 12.0),
+            (false, by_class, 20.0),
+            (true, |s| s, 14.0),
+        ] {
+            let id = Cell::new(None);
+            let harness = window(theme, Theme::Light, || {
+                let dropdown = Dropdown::new(1, 1..=3);
+                id.set(Some(dropdown.view_id()));
+                Stack::new()
+                    .children(dropdown.style(styled))
+                    .style(|s| s.size(300, 200).items_start())
+                    .into_any()
+            });
+            let main_view = id.get().unwrap().children()[0];
+            let arrow = harness.layout_rect_in_parent(main_view.children()[1]);
+            assert_eq!(
+                (arrow.width(), arrow.height()),
+                (expected, expected),
+                "theme: {theme}"
+            );
+        }
+    }
 
     #[test]
     fn at_window_scale_1_2_a_resized_list_stays_inside_the_padding() {

@@ -265,17 +265,8 @@ mod inner {
         /// Receives [`Event::Key`] with `KeyState::Down` — fired when a key is pressed.
         ///
         /// # Routing
-        /// Key events are classified as shortcut-like or typing keys:
-        /// The key target is the focused element, or with nothing focused the app's view (see
-        /// [`Event::Key`]).
-        /// - **Shortcut-like** (Ctrl/Cmd/Alt combos, F-keys, Escape, Tab, etc.): Dispatched to the
-        ///   key target via Capture → Target → Bubble first. If unconsumed, falls back to the
-        ///   other views that registered a key listener via the listener registry.
-        /// - **Typing keys** (unmodified character input, etc.): Dispatched only to the key
-        ///   target via Capture → Target → Bubble.
-        ///
-        /// A view that its style hides still hears a shortcut that nothing on the focus path took.
-        /// A disabled one does not.
+        /// Dispatched to the focused element via Capture → Target → Bubble, or with nothing
+        /// focused to the app's view (see [`Event::Key`]). No other view hears it.
         ///
         /// # Default Actions (preventable with `cx.prevent_default()`)
         /// - `Tab` (no modifiers): Moves focus to the next focusable element. `Shift+Tab` moves backwards.
@@ -296,8 +287,7 @@ mod inner {
         /// Receives [`Event::Key`] with `KeyState::Up` — fired when a key is released.
         ///
         /// # Routing
-        /// Same routing as [`KeyDown`]: shortcut-like keys try the key target's path first, then
-        /// fall back to the listener registry; typing keys are dispatched only to the key target.
+        /// Same routing as [`KeyDown`].
         ///
         /// # Default Actions (preventable with `cx.prevent_default()`)
         /// - `Space`, `Enter`, `NumpadEnter` (key-up): Generates [`InteractionEvent::Click`] on

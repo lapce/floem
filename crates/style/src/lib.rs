@@ -8,6 +8,7 @@
 #[macro_use]
 mod props;
 
+mod border_color;
 mod builtin_extractors;
 mod builtin_props;
 mod cache;
@@ -29,6 +30,8 @@ pub use taffy::style::{
     JustifyContent, JustifyItems, Position,
 };
 
+#[doc(hidden)]
+pub use border_color::{BorderColorOrText, BorderColorState, unset_border_color};
 pub use builtin_extractors::*;
 pub use builtin_props::*;
 pub use cascade::*;
