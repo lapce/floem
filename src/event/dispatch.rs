@@ -622,9 +622,11 @@ pub(crate) struct RouteCx<'r, 'w> {
     pub source: ElementId,
     /// The event that caused this one, if synthetic.
     pub triggered_by: Option<&'r Event>,
-    /// Events generated during dispatch that will each get their own `RouteCx`.
+    /// Events generated during dispatch that will each get their own `RouteCx`, the last one first.
     pending_events: SmallVec<[(RouteKind, Event); 8]>,
-    /// Events generated during dispatch that will each get their own `RouteCx` that are preventable with `prevent_default`.
+    /// Those of the focus, which come after the others and in order: a view that gives up the
+    /// input method must not do so after the next one has asked for it. `prevent_default` drops
+    /// them.
     pending_default_events: SmallVec<[(RouteKind, Event); 8]>,
     /// Guard against double-finish (e.g. explicit call + drop).
     finished: bool,
@@ -1333,7 +1335,7 @@ impl RouteCx<'_, '_> {
         }
         let pending = std::mem::take(&mut self.pending_default_events);
         if !self.prevent_default {
-            for (kind, event) in pending.into_iter().rev() {
+            for (kind, event) in pending {
                 self.route_synthetic(kind, event);
             }
         }
@@ -1758,8 +1760,16 @@ impl RouteCx<'_, '_> {
 
         let old_keyboard_navigation = self.gcx.window_state.keyboard_navigation;
 
-        if old_focus == new_focus.last().copied() && old_keyboard_navigation == keyboard_navigation
-        {
+        if old_focus == new_focus.last().copied() {
+            self.gcx.window_state.keyboard_navigation = keyboard_navigation;
+            if let Some(focus) = old_focus
+                && old_keyboard_navigation != keyboard_navigation
+            {
+                self.gcx.window_state.mark_style_dirty_with(
+                    focus,
+                    StyleReason::with_selectors(StyleSelectors::FOCUS_VISIBLE),
+                );
+            }
             return;
         }
         self.gcx.window_state.focus_state.update_path(&new_focus);
@@ -4472,7 +4482,7 @@ mod focus_visible_tests {
         assert!(scene.harness.is_focused(scene.second));
         assert!(!scene.focus_visible(scene.second));
         assert!(!scene.focus_visible(scene.first));
-        assert_eq!(scene.events(), ["gained:second", "lost:first"]);
+        assert_eq!(scene.events(), ["lost:first", "gained:second"]);
     }
 
     #[test]
@@ -4497,6 +4507,237 @@ mod focus_visible_tests {
 
         assert!(scene.harness.is_focused(scene.second));
         assert!(scene.focus_visible(scene.second));
+    }
+}
+
+#[cfg(test)]
+mod focus_change_tests {
+    use std::{cell::RefCell, rc::Rc};
+
+    use floem_reactive::{RwSignal, SignalGet};
+    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::view::ParentView;
+    use crate::views::{Decorators, Empty, Stack, TextArea, TextInput};
+    use crate::{AnyView, HasViewId, IntoView, ViewId};
+
+    use crate::event::listener;
+
+    fn tab(harness: &mut HeadlessHarness) {
+        harness.key_press(Key::Named(NamedKey::Tab), Code::Tab, Modifiers::empty());
+        harness.rebuild();
+    }
+
+    fn press(harness: &mut HeadlessHarness, id: ViewId) {
+        let at = id.visual_rect().center();
+        harness.click(at.x, at.y);
+        harness.rebuild();
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Field {
+        Input,
+        Area,
+        #[cfg(feature = "editor")]
+        Editor,
+    }
+
+    impl Field {
+        /// The field, the view of it that has the focus, and its text.
+        fn build(self) -> (AnyView, ViewId, Box<dyn Fn() -> String>) {
+            let text = RwSignal::new(String::new());
+            let read = Box::new(move || text.get_untracked());
+            match self {
+                Field::Input => {
+                    let view = TextInput::new_rw(text).style(|s| s.size(100., 30.));
+                    let id = view.view_id();
+                    (view.into_any(), id, read)
+                }
+                Field::Area => {
+                    let view = TextArea::new_rw(text).style(|s| s.size(100., 30.));
+                    let id = view.view_id();
+                    (view.into_any(), id, read)
+                }
+                #[cfg(feature = "editor")]
+                Field::Editor => {
+                    let view = crate::views::TextEditor::new("");
+                    let editor = view.editor().clone();
+                    let id = editor.editor_view_id.get_untracked().unwrap();
+                    let read = Box::new(move || editor.doc().text().to_string());
+                    let view = view.style(|s| s.size(100., 30.));
+                    (view.into_any(), id, read)
+                }
+            }
+        }
+    }
+
+    fn pairs() -> Vec<(Field, Field)> {
+        use Field::*;
+        vec![
+            (Input, Input),
+            (Input, Area),
+            (Area, Input),
+            (Area, Area),
+            #[cfg(feature = "editor")]
+            (Input, Editor),
+            #[cfg(feature = "editor")]
+            (Editor, Input),
+            #[cfg(feature = "editor")]
+            (Area, Editor),
+            #[cfg(feature = "editor")]
+            (Editor, Area),
+            #[cfg(feature = "editor")]
+            (Editor, Editor),
+        ]
+    }
+
+    #[test]
+    fn a_field_that_gets_the_focus_from_another_has_the_input_method() {
+        type Change = fn(&mut HeadlessHarness, ViewId);
+        let ways: [(&str, Change); 3] = [
+            ("a click", press),
+            ("Tab", |harness, _| tab(harness)),
+            ("a request", |harness, id| {
+                id.request_focus();
+                harness.rebuild();
+            }),
+        ];
+        for (first, second) in pairs() {
+            for (way, change) in ways {
+                // An editor takes Tab for its text, and a text area too.
+                if way == "Tab" && !matches!(first, Field::Input) {
+                    continue;
+                }
+                let what = format!("{first:?} to {second:?} by {way}");
+                let root = TestRoot::new();
+                let (first, first_id, _) = first.build();
+                let (second, second_id, text) = second.build();
+                let view = Stack::new()
+                    .children((first, second))
+                    .style(|s| s.flex_col().gap(10.));
+                let mut harness = HeadlessHarness::new_with_size(root, view, 200., 100.);
+                harness.rebuild();
+                press(&mut harness, first_id);
+                assert!(harness.is_focused(first_id), "{what}");
+                assert!(harness.is_ime_allowed(), "{what}: in the first");
+
+                change(&mut harness, second_id);
+
+                assert!(harness.is_focused(second_id), "{what}");
+                assert!(harness.is_ime_allowed(), "{what}: in the second");
+                harness.type_text("你");
+                harness.rebuild();
+                assert_eq!(text(), "你", "{what}");
+
+                second_id.clear_focus();
+                harness.rebuild();
+                assert!(!harness.is_ime_allowed(), "{what}: with no focus");
+            }
+        }
+    }
+
+    type Log = Rc<RefCell<Vec<String>>>;
+
+    /// Logs what `view` hears of the focus, from views in it too.
+    fn logged<V: Decorators>(view: V, name: &'static str, log: &Log) -> V::Intermediate
+    where
+        V::Intermediate: Decorators<Intermediate = V::Intermediate>,
+    {
+        let (gained, lost) = (log.clone(), log.clone());
+        view.on_event_cont(listener::FocusGained, move |_, by_keyboard| {
+            let how = if *by_keyboard { " by keyboard" } else { "" };
+            gained.borrow_mut().push(format!("{name} gained{how}"));
+        })
+        .on_event_cont(listener::FocusLost, move |_, _| {
+            lost.borrow_mut().push(format!("{name} lost"));
+        })
+    }
+
+    #[test]
+    fn a_field_alone_in_its_window_keeps_the_focus_on_tab_and_hears_nothing() {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let text = RwSignal::new(String::new());
+        let input = logged(TextInput::new_rw(text), "input", &log).style(|s| s.size(100., 30.));
+        let id = input.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, input, 200., 100.);
+        harness.rebuild();
+        press(&mut harness, id);
+        assert_eq!(log.take(), ["input gained"]);
+
+        tab(&mut harness);
+
+        assert!(harness.is_focused(id));
+        assert_eq!(log.take(), Vec::<String>::new());
+        assert!(harness.is_ime_allowed());
+        harness.type_text("你");
+        harness.rebuild();
+        assert_eq!(text.get_untracked(), "你");
+    }
+
+    #[test]
+    fn a_view_that_keeps_the_focus_gets_its_focus_visible_from_tab() {
+        use crate::style::Background;
+        use peniko::{Brush, color::palette::css::RED};
+        let root = TestRoot::new();
+        let view = Empty::new().style(|s| {
+            s.size(10., 10.)
+                .keyboard_navigable()
+                .focus_visible(|s| s.background(RED))
+        });
+        let id = view.view_id();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 100.);
+        harness.rebuild();
+        press(&mut harness, id);
+        let is_red = |harness: &HeadlessHarness| {
+            harness.computed_style(id).get(Background) == Some(Brush::Solid(RED))
+        };
+        assert!(harness.is_focused(id) && !is_red(&harness), "by a press");
+        tab(&mut harness);
+        assert!(harness.is_focused(id) && is_red(&harness), "by Tab");
+    }
+
+    /// `outer` holds `first` and `inner`, which holds `second`.
+    #[test]
+    fn the_view_that_loses_the_focus_hears_of_it_before_the_one_that_gets_it() {
+        let root = TestRoot::new();
+        let log = Log::default();
+        let view = |name| {
+            let view = Empty::new().style(|s| s.size(10., 10.).keyboard_navigable());
+            logged(view, name, &log)
+        };
+        let (first, second) = (view("first"), view("second"));
+        let (first_id, second_id) = (first.view_id(), second.view_id());
+        let inner = logged(Stack::new().children((second,)), "inner", &log)
+            .style(|s| s.padding(10.).keyboard_navigable());
+        let inner_id = inner.view_id();
+        let outer = logged(Stack::new().children((first, inner)), "outer", &log)
+            .style(|s| s.gap(10.).keyboard_navigable());
+        let mut harness = HeadlessHarness::new_with_size(root, outer, 200., 100.);
+        harness.rebuild();
+        press(&mut harness, first_id);
+        assert_eq!(log.take(), ["first gained", "outer gained"]);
+
+        press(&mut harness, second_id);
+        let to_second = ["second gained", "inner gained", "outer gained"];
+        let from_first = ["first lost", "outer lost"];
+        assert_eq!(log.take(), [&from_first[..], &to_second].concat());
+
+        inner_id.request_focus();
+        harness.rebuild();
+        let from_second = ["second lost", "inner lost", "outer lost"];
+        let to_inner = ["inner gained", "outer gained"];
+        assert_eq!(log.take(), [&from_second[..], &to_inner].concat());
+
+        second_id.request_focus();
+        harness.rebuild();
+        let from_inner = ["inner lost", "outer lost"];
+        assert_eq!(log.take(), [&from_inner[..], &to_second].concat());
+
+        second_id.clear_focus();
+        harness.rebuild();
+        assert_eq!(log.take(), from_second);
     }
 }
 
