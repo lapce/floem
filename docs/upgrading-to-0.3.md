@@ -752,6 +752,27 @@ impl IntoView for Note {
 
 ## What compiles and acts differently
 
+### Where a view is made
+
+A view is made inside the function of the window that shows it. One that is made before, such as in `main`, used to work. It panics now, and says that a view must be built under the window it is shown in:
+
+```rust,ignore
+// 0.2
+let panel = label(|| "a panel");
+floem::launch(move || stack((panel, label(|| "below"))));
+```
+
+```rust,no_run
+use floem::prelude::*;
+
+fn main() {
+    Application::launch(|| {
+        let panel = Label::new("a panel");
+        Stack::new().children((panel, Label::new("below")))
+    });
+}
+```
+
 ### Layout and styles
 
 - **`row_gap` and `column_gap` changed places.** `column_gap` is the space between columns now, and `row_gap` the one between rows, as in CSS. An app that uses either swaps the two. `gap` and `row_col_gap(between_columns, between_rows)` do what they did.
@@ -776,7 +797,8 @@ impl IntoView for Note {
 - A key that the focused view does not use goes on to the view around it, and so on outwards, as a click does. It used to go straight to the view that the window's function returned. With nothing focused that view hears the keys, as before.
 - A view with `PointerDown` or `KeyDown` disabled still hears a `Click`. Disable `Click` too.
 - A view that listens for `Click` and `DoubleClick` hears both at the second press of a double click, the click first. A `DoubleClick` listener that stopped the event used to keep that click away. A third press in a row makes a click and no double click, as before.
-- The space bar and Enter click the focused view when the key is let go. They used to on the press.
+- The space bar and Enter click the focused view when the key is let go, if that view had the focus as the key went down. They used to on the press. A test that sends a key to a button sends both.
+- Several keys and moves can come before the window lays its views out. Each of them meets what the one before it did: the signals it set, the events it sent, the views it took away, the focus it asked for. But the size and place of a view that a handler reads may be from before the last key or move. Floem 0.2 laid out after each event. A press, a release, a drop of files, Tab and Alt with an arrow still find the views laid out anew.
 - When the focused view is hidden or removed, the focus goes to the nearest view around it that can have it. It used to stay on a hidden view, and to go with a removed one.
 - The Tab key passes over the views inside a disabled view.
 - A `popout_menu` opens when the button is let go. It used to open on the press.

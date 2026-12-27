@@ -9,6 +9,7 @@
 ### Breaking Changes
 - **Floem needs Rust 1.96** [#1185](https://github.com/lapce/floem/pull/1185). The features `futures`, `rfd-async-std` and `rfd-tokio` are gone, as they are always on [#1316](https://github.com/lapce/floem/pull/1316). See [Cargo.toml](docs/upgrading-to-0.3.md#cargotoml).
 - **Tuples and `Vec`s are lists of children and no longer views.** Give them to `Stack::new().children(..)` [#1195](https://github.com/lapce/floem/pull/1195) [#1196](https://github.com/lapce/floem/pull/1196). See [Children](docs/upgrading-to-0.3.md#children).
+- A view is made inside the function of the window that shows it. One that is made before, such as in `main`, panics [#1200](https://github.com/lapce/floem/pull/1200). See [Where a view is made](docs/upgrading-to-0.3.md#where-a-view-is-made).
 - **`EventListener::Click` is `listener::Click`**, and a handler is given the event's context and its own data, already of the right type [#880](https://github.com/lapce/floem/pull/880) [#1033](https://github.com/lapce/floem/pull/1033) [#1037](https://github.com/lapce/floem/pull/1037) [#1325](https://github.com/lapce/floem/pull/1325) [#1331](https://github.com/lapce/floem/pull/1331). See [Listening to events](docs/upgrading-to-0.3.md#listening-to-events).
 - `on_click` gives nothing back, and stops the click there [#1331](https://github.com/lapce/floem/pull/1331). See [Clicks](docs/upgrading-to-0.3.md#clicks).
 - **`row_gap` and `column_gap` changed places**, and are now what they are in CSS [#769](https://github.com/lapce/floem/pull/769) [#773](https://github.com/lapce/floem/pull/773).
@@ -77,6 +78,7 @@
 - The effects of a handler's writes run once, when the handler returns [#1227](https://github.com/lapce/floem/pull/1227), no effect runs inside another [#1211](https://github.com/lapce/floem/pull/1211), and a memo computes when something reads it [#1210](https://github.com/lapce/floem/pull/1210) [#1264](https://github.com/lapce/floem/pull/1264).
 - A line break inside a text that is pasted into a `TextInput` or set in it is a space [#1413](https://github.com/lapce/floem/pull/1413).
 - A click's count goes on past 4, up to 255, and every button has one [#1267](https://github.com/lapce/floem/pull/1267) [#1348](https://github.com/lapce/floem/pull/1348).
+- The views are laid out and painted once for all the keys and moves that come together, and each of them still meets what the one before it did [#1418](https://github.com/lapce/floem/pull/1418). See [Events](docs/upgrading-to-0.3.md#events).
 - A key that the focused view does not use goes to the views around it [#1037](https://github.com/lapce/floem/pull/1037).
 - A view that listens to a resize, a move or its removal more than once hears each time in every listener [#955](https://github.com/lapce/floem/pull/955).
 - `FocusLost` comes before `FocusGained` [#932](https://github.com/lapce/floem/pull/932).
