@@ -120,6 +120,7 @@
 - Editor: `\r\n` for a new line on Windows [#721](https://github.com/lapce/floem/pull/721).
 - Editor: an edit that adds many lines to wrapped text no longer panics [#1394](https://github.com/lapce/floem/pull/1394).
 - Editor: below a wrapped line that begins above the view, a wrapped line shows all its rows, and not the first alone [#1394](https://github.com/lapce/floem/pull/1394).
+- Editor: in wrapped text, a cursor key, Home and End go by rows also at a line that has no layout yet, such as one above the view [#1420](https://github.com/lapce/floem/pull/1420).
 - Editor: a click at the end of a wrapped line puts the cursor on that line [#897](https://github.com/lapce/floem/pull/897).
 - Editor: `Buffer::reload` leaves alone the lines that did not change, so cursors and selections stay where they are. `line_delta` gives such a delta between any two texts [#1392](https://github.com/lapce/floem/pull/1392).
 - Editor: the undo of an edit that was not made at the cursor, such as a format, puts it at the nearest change, and not at the end of the text [#1392](https://github.com/lapce/floem/pull/1392).
