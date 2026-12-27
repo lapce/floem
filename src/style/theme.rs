@@ -879,8 +879,8 @@ mod tests {
         reactive::{RwSignal, SignalGet, SignalUpdate},
         style::StyleKeyInfo,
         views::{
-            Button, Checkbox, Decorators, Empty, Label, RadioButton, RowList, Stack, TextInput,
-            ToggleButton, ToggleButtonChanged,
+            Button, Checkbox, Decorators, Empty, Label, RadioButton, RowList, Stack, TextArea,
+            TextInput, ToggleButton, ToggleButtonChanged,
             dropdown::{Dropdown, DropdownOpenChanged},
             slider::{Slider, SliderChanged},
         },
@@ -993,6 +993,33 @@ mod tests {
                 );
             }
             found
+        }
+    }
+
+    #[test]
+    fn without_the_theme_a_text_field_is_as_high_as_a_label() {
+        for text in ["Name", ""] {
+            let made = Rc::new(RefCell::new(None));
+            let keep = made.clone();
+            let mut harness = window(false, OsTheme::Light, move || {
+                let label = Label::new("Name").into_any();
+                let input = TextInput::new(text.to_string())
+                    .placeholder("Name")
+                    .into_any();
+                let area = TextArea::new(text.to_string())
+                    .placeholder("Name")
+                    .rows(1)
+                    .into_any();
+                *keep.borrow_mut() = Some([label.id(), input.id(), area.id()]);
+                Stack::vertical()
+                    .children([label, input, area])
+                    .style(|s| s.items_start())
+                    .into_any()
+            });
+            harness.rebuild();
+            let ids = made.take().expect("the views");
+            let [label, input, area] = ids.map(|id| harness.layout_rect_in_parent(id).height());
+            assert_eq!((input, area), (label, label), "with {text:?} in the fields");
         }
     }
 
