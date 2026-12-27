@@ -1158,3 +1158,249 @@ fn a_text_cut_is_told_to_the_app() {
     shortcut(&mut harness, "x", Code::KeyX);
     assert_eq!(held.get_untracked(), "");
 }
+
+/// What an app makes of what is typed.
+#[derive(Clone, Copy, Debug)]
+enum App {
+    TakesAll,
+    RefusesLetters,
+    UpperCase,
+    AtMostSix,
+    /// Upper case, set by an effect that follows the text.
+    ByAnEffect,
+    /// Shown through a memo.
+    ByAMemo,
+    /// As a chat: Enter sends the text and empties the input.
+    EnterEmpties,
+}
+
+const APPS: [App; 7] = [
+    App::TakesAll,
+    App::RefusesLetters,
+    App::UpperCase,
+    App::AtMostSix,
+    App::ByAnEffect,
+    App::ByAMemo,
+    App::EnterEmpties,
+];
+
+#[derive(Clone, Copy, Debug)]
+enum Does {
+    Types(&'static str),
+    Key(NamedKey, Code, Modifiers),
+    Undoes,
+    Redoes,
+    Composes,
+    Commits(&'static str),
+    Clicks(f64),
+    Drags(f64, f64),
+    /// Presses a button that empties the input.
+    Empties,
+}
+
+/// An input in an app, a button below it, and all that the app was told.
+struct InApp {
+    harness: HeadlessHarness,
+    id: ViewId,
+    told: Rc<RefCell<Vec<String>>>,
+    held: RwSignal<String>,
+}
+
+impl InApp {
+    fn new(app: App) -> Self {
+        let root = TestRoot::new();
+        let held = RwSignal::new(String::new());
+        let told = Rc::new(RefCell::new(Vec::new()));
+        let shown = Memo::new(move |_| held.get());
+        if let App::ByAnEffect = app {
+            Effect::new(move |_| {
+                let upper = held.get().to_uppercase();
+                if held.get_untracked() != upper {
+                    held.set(upper);
+                }
+            });
+        }
+        let input = match app {
+            App::ByAMemo => TextInput::new(move || shown.get()),
+            _ => TextInput::new(move || held.get()),
+        };
+        let (changes, enters) = (told.clone(), told.clone());
+        let input = input
+            .on_change(move |text| {
+                changes.borrow_mut().push(text.clone());
+                held.set(match app {
+                    App::RefusesLetters if !text.chars().all(|c| c.is_ascii_digit()) => {
+                        held.get_untracked()
+                    }
+                    App::AtMostSix if text.chars().count() > 6 => held.get_untracked(),
+                    App::UpperCase => text.to_uppercase(),
+                    _ => text,
+                });
+            })
+            .on_enter(move |text| {
+                enters.borrow_mut().push(format!("entered {text}"));
+                if let App::EnterEmpties = app {
+                    held.set(String::new());
+                }
+            })
+            .style(plain);
+        let id = input.view_id();
+        let button = Empty::new()
+            .style(|s| s.size(200.0, 40.0))
+            .on_event_stop(listener::Click, move |_, _| held.set(String::new()));
+        let view = Stack::vertical().children((input, button));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 80.0);
+        harness.rebuild();
+        harness.click(199.0, 20.0);
+        Self {
+            harness,
+            id,
+            told,
+            held,
+        }
+    }
+
+    fn does(&mut self, what: Does) {
+        let harness = &mut self.harness;
+        let z = Key::Character("z".into());
+        match what {
+            Does::Types(text) => {
+                harness.key_press(Key::Character(text.into()), Code::Unidentified, NONE);
+            }
+            Does::Key(key, code, modifiers) => {
+                harness.key_press(Key::Named(key), code, modifiers);
+            }
+            Does::Undoes => undo(harness),
+            Does::Redoes => {
+                harness.key_press(z, Code::KeyZ, SHORTCUT | Modifiers::SHIFT);
+            }
+            Does::Composes => {
+                harness.dispatch_event(preedit("ni", None));
+            }
+            Does::Commits(text) => {
+                harness.type_text(text);
+            }
+            Does::Clicks(x) => click(harness, x),
+            Does::Drags(from, to) => {
+                harness.pointer_down(from, 20.0);
+                harness.pointer_move(to, 20.0);
+                harness.pointer_up(to, 20.0);
+            }
+            Does::Empties => {
+                harness.click(100.0, 60.0);
+                click(harness, 199.0);
+            }
+        }
+    }
+
+    /// All that was told, what is held, where the caret and the letters are, and what each step
+    /// of undo gives.
+    fn end(mut self) -> (Vec<String>, String, Vec<Rect>, Vec<f64>) {
+        self.harness.queue_events(false);
+        self.harness.rebuild();
+        let held = self.held.get_untracked();
+        let caret = filled(&mut self.harness, self.id, CARET);
+        let letters = glyphs(&mut self.harness, self.id);
+        self.does(Does::Types("7"));
+        for _ in 0..20 {
+            self.does(Does::Undoes);
+        }
+        for _ in 0..20 {
+            self.does(Does::Redoes);
+        }
+        (self.told.take(), held, caret, letters)
+    }
+}
+
+/// What comes of `steps` with an update after each event, and after each of `batches`.
+#[track_caller]
+fn same_in_batches(app: App, steps: &[Does], batches: &[usize]) {
+    let mut slow = InApp::new(app);
+    for step in steps {
+        slow.does(*step);
+    }
+    let mut fast = InApp::new(app);
+    let mut left = steps;
+    for batch in batches {
+        fast.harness.queue_events(true);
+        let (now, later) = left.split_at((*batch).min(left.len()));
+        for step in now {
+            fast.does(*step);
+        }
+        left = later;
+        fast.harness.queue_events(false);
+        fast.harness.rebuild();
+    }
+    for step in left {
+        fast.does(*step);
+    }
+    assert_eq!(fast.end(), slow.end(), "{app:?}, {batches:?}: {steps:?}");
+}
+
+#[test]
+fn keys_that_come_together_are_typed_one_after_the_other() {
+    use Does::*;
+    let types = ["1", "2", "3", "4", "5"].map(Types);
+    same_in_batches(App::TakesAll, &types, &[2, 3]);
+    same_in_batches(
+        App::RefusesLetters,
+        &["1", "2", "4", "a", "5", "6"].map(Types),
+        &[2, 3],
+    );
+}
+
+#[test]
+fn what_enter_sends_does_not_come_back() {
+    use Does::*;
+    let enter = Key(NamedKey::Enter, Code::Enter, NONE);
+    let steps = [
+        Types("h"),
+        Key(NamedKey::ArrowLeft, Code::ArrowLeft, NONE),
+        Types("i"),
+        enter,
+        Undoes,
+        Types("a"),
+        enter,
+        Types("b"),
+    ];
+    same_in_batches(App::EnterEmpties, &steps, &[steps.len()]);
+    same_in_batches(
+        App::TakesAll,
+        &[Types("a"), enter, Types("b"), Empties, Undoes],
+        &[5],
+    );
+}
+
+#[test]
+fn an_input_does_the_same_in_a_burst_at_random() {
+    let seeds = std::env::var("SEEDS").map_or(35, |seeds| seeds.parse().unwrap());
+    for seed in 1..=seeds {
+        let mut random = Random(0x9e37_79b9_7f4a_7c15_u64.wrapping_mul(seed));
+        let app = APPS[seed as usize % APPS.len()];
+        let key = |random: &mut Random, key, code| {
+            let modifiers = [NONE, Modifiers::SHIFT][random.below(2)];
+            Does::Key(key, code, modifiers)
+        };
+        let steps: Vec<Does> = (0..30)
+            .map(|_| match random.below(16) {
+                0..=4 => Does::Types(random.one(&["a", "1", "2", "é", "你"])),
+                5 => Does::Key(NamedKey::Backspace, Code::Backspace, NONE),
+                6 => key(&mut random, NamedKey::ArrowLeft, Code::ArrowLeft),
+                7 => key(&mut random, NamedKey::ArrowRight, Code::ArrowRight),
+                8 => key(&mut random, NamedKey::Home, Code::Home),
+                9 => Does::Key(NamedKey::Enter, Code::Enter, NONE),
+                10 => Does::Undoes,
+                11 => Does::Redoes,
+                12 => Does::Composes,
+                13 => Does::Commits(random.one(&["你", "3"])),
+                14 => match random.below(2) {
+                    0 => Does::Clicks(random.below(100) as f64),
+                    _ => Does::Drags(random.below(100) as f64, random.below(100) as f64),
+                },
+                _ => Does::Empties,
+            })
+            .collect();
+        let batches: Vec<usize> = (0..steps.len()).map(|_| 1 + random.below(6)).collect();
+        same_in_batches(app, &steps, &batches);
+    }
+}

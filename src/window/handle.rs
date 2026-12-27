@@ -2057,6 +2057,7 @@ impl WindowHandle {
                 }
             }
         }
+        self.window_state.turn += 1;
         // After all messages are processed, re-parent any scopes that couldn't find
         // a parent scope earlier (because the view tree wasn't fully assembled yet).
         crate::view::process_pending_scope_reparents();
