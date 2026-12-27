@@ -531,8 +531,9 @@ impl<'a> GlobalEventCx<'a> {
                     });
                 }
                 Event::Window(we) => {
-                    if matches!(we, WindowEvent::ChangeUnderCursor) {
-                        let point = rcx.gcx.window_state.last_pointer.0;
+                    if matches!(we, WindowEvent::ChangeUnderCursor)
+                        && let Some(point) = rcx.gcx.window_state.hovers_at()
+                    {
                         rcx.update_hover_from_point(point);
                     }
                     let listener_keys = event.listener_keys();

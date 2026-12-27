@@ -48,7 +48,7 @@ use ui_events::{
 use winit::{
     event::{
         ButtonSource, ElementState, FingerId, Force, MouseScrollDelta, PointerKind, PointerSource,
-        TabletToolData, WindowEvent,
+        TabletToolButton, TabletToolData, WindowEvent,
     },
     keyboard::ModifiersState,
 };
@@ -97,6 +97,8 @@ pub struct WindowEventReducer {
     primary_state: PointerState,
     /// The buttons of a pen that are down, its tip among them.
     pen_buttons: PointerButtons,
+    /// The pen's buttons that were pressed again while they were down.
+    pen_doubled: PointerButtons,
     /// Click and tap counter.
     counter: TapCounter,
     /// First time an event was received..
@@ -168,6 +170,7 @@ impl WindowEventReducer {
                     }
                     PointerKind::TabletTool(_) => {
                         self.pen_buttons.clear();
+                        self.pen_doubled.clear();
                         if self.counter.is_held(&pen()) {
                             PointerEvent::Cancel(pen())
                         } else {
@@ -244,12 +247,25 @@ impl WindowEventReducer {
 
             WindowEvent::PointerButton {
                 state,
-                button: button @ ButtonSource::TabletTool { data, .. },
+                button: source @ ButtonSource::TabletTool { button, data, .. },
                 position,
                 ..
             } => {
-                let button = pointer::try_from_winit_button(button.clone().mouse_button()?)?;
+                let button = match button {
+                    &ERASER => PointerButton::PenEraser,
+                    _ => pointer::try_from_winit_button(source.clone().mouse_button()?)?,
+                };
                 let is_press = *state == ElementState::Pressed;
+                // On Wayland winit gives the first button of the barrel the tip's name. The
+                // button is down until the last of the two is let go.
+                if is_press && self.pen_buttons.contains(button) {
+                    self.pen_doubled.insert(button);
+                    return None;
+                }
+                if !is_press && self.pen_doubled.contains(button) {
+                    self.pen_doubled.remove(button);
+                    return None;
+                }
                 let button = if is_press {
                     self.pen_buttons.insert(button);
                     button
@@ -257,10 +273,15 @@ impl WindowEventReducer {
                     // On Windows winit takes the button of a release from what changed in the
                     // pen's flags since the press. With the barrel's button held over the whole
                     // of it, or pressed in between, that is not the one it told as pressed.
-                    let button = [button, PointerButton::Primary, PointerButton::Secondary]
-                        .into_iter()
-                        .find(|button| self.pen_buttons.contains(*button))
-                        .unwrap_or(button);
+                    let button = [
+                        button,
+                        PointerButton::Primary,
+                        PointerButton::Secondary,
+                        PointerButton::PenEraser,
+                    ]
+                    .into_iter()
+                    .find(|button| self.pen_buttons.contains(*button))
+                    .unwrap_or(button);
                     self.pen_buttons.remove(button);
                     button
                 };
@@ -424,6 +445,9 @@ pub enum WindowEventTranslation {
     /// Resulting [`PointerEvent`].
     Pointer(PointerEvent),
 }
+
+/// What winit calls a pen's eraser on Windows. It would be a mouse's button to go forward.
+const ERASER: TabletToolButton = TabletToolButton::Other(4);
 
 /// The longest time between the release of a click and the press of the next that counts up, in
 /// nanoseconds.
@@ -1279,6 +1303,52 @@ mod tests {
             panic!("no move")
         };
         assert!(update.current.modifiers.shift());
+    }
+
+    /// On Wayland winit names the first button of a pen's barrel as it names its tip.
+    #[test]
+    fn a_pens_button_that_is_down_is_not_pressed_again() {
+        use PointerButton::Primary;
+        let mut hand = Hand::new();
+        for start in [0, 1000] {
+            let mut pen = |at: u64, state| pen(&mut hand, start + at, 10.0, state, Contact);
+            assert_eq!(
+                pen(0, Pressed),
+                Some((true, Primary, vec![Primary], 10.0, 1))
+            );
+            assert_eq!(pen(10, Pressed), None);
+            assert_eq!(pen(20, Released), None);
+            assert_eq!(pen(30, Released), Some((false, Primary, vec![], 10.0, 1)));
+        }
+
+        // The pen is taken away with both down, and comes back.
+        pen(&mut hand, 2000, 10.0, Pressed, Contact);
+        pen(&mut hand, 2010, 10.0, Pressed, Contact);
+        let kind = PointerKind::TabletTool(TabletToolKind::Pen);
+        let left = WindowEvent::PointerLeft {
+            device_id: None,
+            primary: true,
+            position: None,
+            kind,
+        };
+        hand.does(2020, &left);
+        assert!(pen(&mut hand, 3000, 10.0, Pressed, Contact).is_some());
+        assert!(pen(&mut hand, 3010, 10.0, Released, Contact).is_some());
+    }
+
+    /// Windows' flag for the eraser is 4, which is a mouse's button to go forward.
+    #[test]
+    fn the_eraser_of_a_pen_is_told_as_that() {
+        use PointerButton::PenEraser;
+        // The second with the barrel's button down as it is lifted.
+        for released in [Other(4), Barrel] {
+            let mut hand = Hand::new();
+            let down = pen(&mut hand, 0, 10.0, Pressed, Other(4));
+            assert_eq!(down, Some((true, PenEraser, vec![], 10.0, 1)));
+            let up = pen(&mut hand, 10, 10.0, Released, released);
+            assert_eq!(up, Some((false, PenEraser, vec![], 10.0, 1)));
+            assert!(hand.reducer.pen_buttons.is_empty());
+        }
     }
 
     #[test]

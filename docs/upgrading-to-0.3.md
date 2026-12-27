@@ -146,15 +146,16 @@ What the handler of each is given:
 
 A position is from the view's own top left corner, as before.
 
-`e.button` is `None` for a finger. A handler for the first button and for a finger asks for both:
+`e.button` is `None` for a finger, and for a mouse's sixth button. A handler for the first button and for a finger asks for both:
 
 ```rust
 use floem::prelude::*;
-use floem::ui_events::pointer::PointerButton;
+use floem::ui_events::pointer::{PointerButton, PointerType};
 
 fn pressed(view: Stack, press: fn()) -> impl IntoView {
     view.on_event_stop(listener::PointerDown, move |_, e| {
-        if e.button.is_none_or(|button| button == PointerButton::Primary) {
+        let is_finger = e.pointer.pointer_type == PointerType::Touch;
+        if is_finger || e.button == Some(PointerButton::Primary) {
             press();
         }
     })
