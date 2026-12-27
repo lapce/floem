@@ -165,9 +165,18 @@ impl Renderer {
         height: u32,
         scale: f64,
         font_embolden: crate::text::FontEmbolden,
+        transparent: bool,
     ) -> Result<ActiveRenderer, String> {
-        ActiveRenderer::new(gpu_resources, surface, width, height, scale, font_embolden)
-            .map_err(|err| err.to_string())
+        ActiveRenderer::new(
+            gpu_resources,
+            surface,
+            width,
+            height,
+            scale,
+            font_embolden,
+            transparent,
+        )
+        .map_err(|err| err.to_string())
     }
 
     #[cfg(all(not(feature = "vello"), not(feature = "skia")))]
@@ -178,9 +187,18 @@ impl Renderer {
         height: u32,
         scale: f64,
         font_embolden: crate::text::FontEmbolden,
+        transparent: bool,
     ) -> Result<ActiveRenderer, String> {
-        ActiveRenderer::new(gpu_resources, surface, width, height, scale, font_embolden)
-            .map_err(|err| err.to_string())
+        ActiveRenderer::new(
+            gpu_resources,
+            surface,
+            width,
+            height,
+            scale,
+            font_embolden,
+            transparent,
+        )
+        .map_err(|err| err.to_string())
     }
 
     pub fn new(
@@ -190,6 +208,7 @@ impl Renderer {
         scale: f64,
         size: Size,
         font_embolden: crate::text::FontEmbolden,
+        transparent: bool,
     ) -> Self {
         Self::start(
             window,
@@ -197,6 +216,7 @@ impl Renderer {
             scale,
             size,
             font_embolden,
+            transparent,
         )
     }
 
@@ -208,7 +228,7 @@ impl Renderer {
         size: Size,
         font_embolden: crate::text::FontEmbolden,
     ) -> Self {
-        Self::start(window, None, scale, size, font_embolden)
+        Self::start(window, None, scale, size, font_embolden, false)
     }
 
     #[allow(unused_variables)]
@@ -218,6 +238,7 @@ impl Renderer {
         scale: f64,
         size: Size,
         font_embolden: crate::text::FontEmbolden,
+        transparent: bool,
     ) -> Self {
         let size = Size::new(size.width.max(1.0), size.height.max(1.0));
 
@@ -237,6 +258,7 @@ impl Renderer {
                 size.height as u32,
                 scale,
                 font_embolden,
+                transparent,
             ) {
                 Ok(renderer) => return Self::Active(renderer),
                 Err(err) => Some(err),

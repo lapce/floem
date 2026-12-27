@@ -80,7 +80,7 @@ fn a_views_background_border_own_paint_and_outline_are_recorded_in_that_order() 
         runs(kinds(&record, id)),
         vec![
             ("fill", Some(RED)),
-            ("stroke", Some(GREEN)),
+            ("fill", Some(GREEN)),
             ("glyphs", Some(GREY)),
             ("stroke", Some(BLUE)),
         ],
@@ -319,7 +319,12 @@ fn an_image_is_recorded_at_its_window_rect() {
 #[test]
 fn a_border_is_recorded_as_the_tiny_skia_path_draws_it_on_any_backend() {
     let root = TestRoot::new();
-    let bordered = Empty::new().style(|s| s.size(40.0, 20.0).border(2.0).border_color(GREEN));
+    let bordered = Empty::new().style(|s| {
+        s.size(40.0, 20.0)
+            .border(2.0)
+            .border_color(GREEN)
+            .border_radius(4.0)
+    });
     let id = bordered.view_id();
     let mut harness =
         HeadlessHarness::new_with_size(root, Stack::new().children((bordered,)), 100.0, 100.0);

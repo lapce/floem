@@ -367,6 +367,7 @@ impl PaintState {
         scale: f64,
         size: Size,
         font_embolden: crate::text::FontEmbolden,
+        transparent: bool,
     ) -> Self {
         let renderer = Renderer::new(
             window.clone(),
@@ -375,6 +376,7 @@ impl PaintState {
             scale,
             size,
             font_embolden,
+            transparent,
         );
         Self::Initialized { renderer }
     }

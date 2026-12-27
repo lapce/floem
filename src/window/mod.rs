@@ -172,7 +172,12 @@ impl WindowConfig {
         self
     }
 
-    /// Sets whether the background of the window should be transparent.
+    /// Sets whether the background of the window should be transparent: what no view paints shows
+    /// what is behind the window.
+    ///
+    /// It depends on the system and the renderer. vger and vello can do it on macOS, and elsewhere
+    /// where the graphics driver offers a surface with premultiplied alpha. With skia and with the
+    /// CPU renderer the window on macOS is opaque, white or black where nothing is painted.
     ///
     /// The default is `false`.
     #[inline]

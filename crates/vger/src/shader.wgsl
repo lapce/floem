@@ -91,6 +91,10 @@ fn orth(a: vec2<f32>, b: vec2<f32>) -> vec2<f32> {
     return b - proj(a, b);
 }
 
+fn cross2(a: vec2<f32>, b: vec2<f32>) -> f32 {
+    return a.x * b.y - a.y * b.x;
+}
+
 fn rot90(p: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(-p.y, p.x);
 }
@@ -363,41 +367,44 @@ fn sdPrimBounds(prim: Prim) -> BBox {
     return b;
 }
 
-fn lineTest(p: vec2<f32>, A: vec2<f32>, B: vec2<f32>) -> bool {
-
-    let cs = i32(A.y < p.y) * 2 + i32(B.y < p.y);
-
-    if(cs == 0 || cs == 3) { return false; } // trivial reject
-
-    let v = B - A;
-
-    // Intersect line with x axis.
-    let t = (p.y-A.y)/v.y;
-
-    return (A.x + t*v.x) > p.x;
-
+/// Whether `p` is on the left of the line from A to B, where x goes right and y up. A point on the
+/// line counts as right of it if it goes up, whichever way round A and B are given, so that all
+/// that ask about one line agree.
+fn leftOfLine(p: vec2<f32>, A: vec2<f32>, B: vec2<f32>) -> bool {
+    if(A.y > B.y || (A.y == B.y && A.x > B.x)) {
+        return !(cross2(A - B, p - B) > 0.0);
+    }
+    return cross2(B - A, p - A) > 0.0;
 }
 
-/// Is the point with the area between the curve and line segment A C?
-fn bezierTest(p: vec2<f32>, A: vec2<f32>, B: vec2<f32>, C: vec2<f32>) -> bool {
-
-    // Compute barycentric coordinates of p.
-    // p = s * A + t * B + (1-s-t) * C
-    let v0 = B - A; let v1 = C - A; let v2 = p - A;
-    let det = v0.x * v1.y - v1.x * v0.y;
-    let s = (v2.x * v1.y - v1.x * v2.y) / det;
-    let t = (v0.x * v2.y - v2.x * v0.y) / det;
-
-    if(s < 0.0 || t < 0.0 || (1.0-s-t) < 0.0) {
-        return false; // outside triangle
+/// How the line from A to B winds around `p`: whether it crosses the ray from there to the right,
+/// and which way.
+fn lineWinding(p: vec2<f32>, A: vec2<f32>, B: vec2<f32>) -> i32 {
+    let up = A.y < p.y;
+    if(up == (B.y < p.y) || leftOfLine(p, A, B) != up) {
+        return 0;
     }
+    return select(-1, 1, up);
+}
+
+/// How the curve and the line from C back to A wind around `p`, which is between them if at all.
+fn bezierWinding(p: vec2<f32>, A: vec2<f32>, B: vec2<f32>, C: vec2<f32>) -> i32 {
+    // Compute barycentric coordinates of p.
+    // p = s * B + t * C + (1-s-t) * A
+    let v0 = B - A; let v1 = C - A; let v2 = p - A;
+    let det = cross2(v0, v1);
+    if(det == 0.0 || leftOfLine(p, A, C) != (det < 0.0)) {
+        return 0;
+    }
+    let s = cross2(v2, v1) / det;
+    let t = cross2(v0, v2) / det;
 
     // Transform to canonical coordinte space.
     let u = s * 0.5 + t;
-    let v = t;
-
-    return u*u < v;
-
+    if(u*u >= t) {
+        return 0;
+    }
+    return select(-1, 1, det > 0.0);
 }
 
 fn sdPrim(prim: Prim, p: vec2<f32>, filterWidth: f32) -> f32 {
@@ -446,41 +453,38 @@ fn sdPrim(prim: Prim, p: vec2<f32>, filterWidth: f32) -> f32 {
             d = sdBox(p - center, 0.5*size, prim.radius);
         }
         case 10u: { // vgerPathFill
+            var winding = 0;
+            for(var i=0; i<i32(prim.count); i = i+1) {
+                let j = i32(prim.start) + 3*i;
+                let a = cvs.cvs[j];
+                let b = cvs.cvs[j+1];
+                let c = cvs.cvs[j+2];
+                winding += lineWinding(p, a, c) + bezierWinding(p, a, b, c);
+            }
             for(var i=0; i<i32(prim.count); i = i+1) {
                 let j = i32(prim.start) + 3*i;
                 let a = cvs.cvs[j];
                 let b = cvs.cvs[j+1];
                 let c = cvs.cvs[j+2];
 
-                var skip = false;
-                let xmax = p.x + filterWidth;
-                let xmin = p.x - filterWidth;
-
                 // If the hull is far enough away, don't bother with
                 // a sdf.
-                if(a.x > xmax && b.x > xmax && c.x > xmax) {
-                    skip = true;
-                } else if(a.x < xmin && b.x < xmin && c.x < xmin) {
-                    skip = true;
+                let xmax = p.x + filterWidth;
+                let xmin = p.x - filterWidth;
+                if(min(a.x, min(b.x, c.x)) > xmax || max(a.x, max(b.x, c.x)) < xmin) {
+                    continue;
                 }
 
-                if(!skip) {
+                // An edge inside the shape, where another part goes over it, is no edge of it.
+                let on_left = leftOfLine(p, a, c) != (bezierWinding(p, a, b, c) != 0);
+                let across = winding + select(1, -1, on_left);
+                if((winding == 0) != (across == 0)) {
                     d = min(d, sdBezier(p, a, b, c));
                 }
-
-                if(lineTest(p, a, c)) {
-                    s = -s;
-                }
-
-                // Flip if inside area between curve and line.
-                if(!skip) {
-                    if(bezierTest(p, a, b, c)) {
-                        s = -s;
-                    }
-                }
-
             }
-            d = d * s;
+            if(winding != 0) {
+                d = -d;
+            }
             break;
         }
         case 11u: { // overrideColorSvg

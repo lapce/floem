@@ -19,8 +19,11 @@ use vello::kurbo::Stroke;
 use vello::util::RenderSurface;
 use vello::wgpu::Device;
 use vello::{AaConfig, RendererOptions, Scene};
-use wgpu::util::TextureBlitter;
-use wgpu::{Adapter, DeviceType, Queue, TextureAspect, TextureFormat};
+use wgpu::util::{TextureBlitter, TextureBlitterBuilder};
+use wgpu::{
+    Adapter, BlendComponent, BlendFactor, BlendOperation, BlendState, CompositeAlphaMode,
+    DeviceType, Queue, TextureAspect, TextureFormat,
+};
 
 pub struct VelloRenderer {
     device: Device,
@@ -56,6 +59,7 @@ impl VelloRenderer {
         height: u32,
         scale: f64,
         font_embolden: FontEmbolden,
+        transparent: bool,
     ) -> Result<Self> {
         let GpuResources {
             adapter,
@@ -88,7 +92,9 @@ impl VelloRenderer {
             .find(|it| matches!(it, TextureFormat::Rgba8Unorm | TextureFormat::Bgra8Unorm))
             .ok_or_else(|| anyhow::anyhow!("surface should support Rgba8Unorm or Bgra8Unorm"))?;
 
-        let latency = match adapter.get_info().backend {
+        let backend = adapter.get_info().backend;
+        let alpha_mode = alpha_mode(transparent, &surface_caps.alpha_modes, backend);
+        let latency = match backend {
             wgpu::Backend::Vulkan => 2,
             _ => 1,
         };
@@ -99,7 +105,7 @@ impl VelloRenderer {
             width,
             height,
             present_mode: wgpu::PresentMode::AutoVsync,
-            alpha_mode: wgpu::CompositeAlphaMode::Auto,
+            alpha_mode,
             view_formats: vec![],
             desired_maximum_frame_latency: latency,
         };
@@ -123,6 +129,26 @@ impl VelloRenderer {
 
         let target_view = target_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
+        let blitter = if alpha_mode == CompositeAlphaMode::Auto {
+            TextureBlitter::new(&device, texture_format)
+        } else {
+            // vello writes colors that are not multiplied by their alpha.
+            let as_it_is = BlendComponent {
+                src_factor: BlendFactor::One,
+                dst_factor: BlendFactor::Zero,
+                operation: BlendOperation::Add,
+            };
+            TextureBlitterBuilder::new(&device, texture_format)
+                .blend_state(BlendState {
+                    color: BlendComponent {
+                        src_factor: BlendFactor::SrcAlpha,
+                        ..as_it_is
+                    },
+                    alpha: as_it_is,
+                })
+                .build()
+        };
+
         let render_surface = RenderSurface {
             surface,
             config,
@@ -130,7 +156,7 @@ impl VelloRenderer {
             format: texture_format,
             target_texture,
             target_view,
-            blitter: TextureBlitter::new(&device, texture_format),
+            blitter,
         };
 
         let scene = Scene::new();
@@ -487,6 +513,26 @@ impl Renderer for VelloRenderer {
     }
 }
 
+/// How the system puts a window's surface over what is behind it. What is drawn is premultiplied.
+fn alpha_mode(
+    transparent: bool,
+    offered: &[CompositeAlphaMode],
+    backend: wgpu::Backend,
+) -> CompositeAlphaMode {
+    use CompositeAlphaMode::{Auto, PostMultiplied, PreMultiplied};
+    if !transparent {
+        return Auto;
+    }
+    if offered.contains(&PreMultiplied) {
+        return PreMultiplied;
+    }
+    // Metal's layers take premultiplied colors, and wgpu has this name for one that is not opaque.
+    if backend == wgpu::Backend::Metal && offered.contains(&PostMultiplied) {
+        return PostMultiplied;
+    }
+    Auto
+}
+
 impl VelloRenderer {
     fn render_capture_image(&mut self) -> Option<peniko::ImageBrush> {
         let width_align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT - 1;
@@ -585,7 +631,7 @@ impl VelloRenderer {
         Some(vello::peniko::ImageBrush::new(ImageData {
             data: Blob::new(Arc::new(cropped_buffer)),
             format: vello::peniko::ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
+            alpha_type: ImageAlphaType::Alpha,
             width: self.surface.config.width,
             height,
         }))
@@ -641,4 +687,32 @@ fn invert_alpha_mask_scene(
     item: impl FnOnce(&mut Scene),
 ) -> Scene {
     common_alpha_mask_scene(size, alpha_mask, item, Compose::SrcOut)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_surface_is_see_through_only_for_a_window_that_is_and_a_system_that_can() {
+        use CompositeAlphaMode::{Auto, Inherit, Opaque, PostMultiplied, PreMultiplied};
+        use wgpu::Backend::{Metal, Vulkan};
+        for (transparent, offered, backend, want) in [
+            (false, &[Opaque, PreMultiplied][..], Vulkan, Auto),
+            (false, &[Opaque, PostMultiplied], Metal, Auto),
+            (true, &[Opaque, PreMultiplied], Vulkan, PreMultiplied),
+            (
+                true,
+                &[PostMultiplied, PreMultiplied],
+                Vulkan,
+                PreMultiplied,
+            ),
+            (true, &[Opaque, PostMultiplied], Metal, PostMultiplied),
+            (true, &[Opaque, PostMultiplied], Vulkan, Auto),
+            (true, &[Opaque, Inherit], Vulkan, Auto),
+        ] {
+            let got = alpha_mode(transparent, offered, backend);
+            assert_eq!(got, want, "{transparent}, {offered:?}, {backend:?}");
+        }
+    }
 }

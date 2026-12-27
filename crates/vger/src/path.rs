@@ -59,19 +59,21 @@ impl PathScanner {
     }
 
     pub fn init(&mut self) {
-        // Close the path if necessary.
-        if let Some(first) = self.segments.first()
-            && let Some(last) = self.segments.last()
-        {
-            let start = first.cvs[0];
-            let end = last.cvs[2];
-            if start != end {
-                self.segments.push(PathSegment {
-                    cvs: [end, start.lerp(end, 0.5), start],
-                    next: None,
-                    previous: None,
-                })
+        // Close each part of the path if necessary.
+        let mut start = self.segments.first().map(|first| first.cvs[0]);
+        for i in 0..self.segments.len() {
+            let end = self.segments[i].cvs[2];
+            let next = self.segments.get(i + 1).map(|next| next.cvs[0]);
+            if next == Some(end) {
+                continue;
             }
+            if let Some(start) = start
+                && start != end
+            {
+                self.segments
+                    .push(PathSegment::new(end, start.lerp(end, 0.5), start));
+            }
+            start = next;
         }
 
         self.nodes.clear();

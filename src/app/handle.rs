@@ -162,6 +162,7 @@ impl ApplicationHandle {
                                 scale,
                                 size,
                                 *font_embolden,
+                                handle.transparent,
                             )
                         }
                         None => crate::paint::Renderer::new_cpu(
