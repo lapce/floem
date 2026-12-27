@@ -252,8 +252,9 @@ pub struct WindowState {
     pub(crate) listeners: FxHashMap<crate::event::listener::EventListenerKey, Vec<ViewId>>,
     /// Goes up once an event and all the messages it set off are through.
     pub(crate) turn: u64,
-    /// What a view began to listen for since the last layout: it may have no place yet.
-    pub(crate) listens_anew: FxHashSet<crate::event::listener::EventListenerKey>,
+    /// Whether a view began to listen for something since the last layout: it may have no place
+    /// yet.
+    pub(crate) has_new_listeners: bool,
     pub(crate) needs_layout: bool,
     pub(crate) needs_box_tree_from_layout: bool,
     pub(crate) needs_box_tree_commit: bool,
@@ -374,7 +375,7 @@ impl WindowState {
             needs_box_tree_commit: true,
             listeners: FxHashMap::default(),
             turn: 0,
-            listens_anew: FxHashSet::default(),
+            has_new_listeners: false,
             views_needing_box_tree_update: FxHashSet::default(),
             focus_nav_cache: FocusNavCache::default(),
             frame_start: root_view_id.now(),
@@ -1295,11 +1296,13 @@ impl WindowState {
         self.apply_overlay_parent_transforms();
 
         commit(&mut self.box_tree.borrow_mut());
+        if changed {
+            clear_hit_test_cache();
+        }
 
         let pointer = self.last_pointer;
         for damage_rect in &dirty_rects {
             if damage_rect.contains(pointer.0) {
-                clear_hit_test_cache();
                 if !self.pointer_is_inside {
                     continue;
                 }
