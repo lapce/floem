@@ -742,6 +742,31 @@ fn a_screenshot_shows_the_state_at_the_time_it_is_asked_for() {
 
 #[test]
 #[serial]
+fn a_picture_smaller_than_its_own_size_keeps_its_shadow_and_outline() {
+    use floem::peniko::Color;
+    const PICTURE: &str = r##"<svg width="200" height="100" viewBox="0 0 200 100" xmlns="http://www.w3.org/2000/svg"><path d="M0 0H200V100H0Z" fill="#0000ff"/></svg>"##;
+    let root = TestRoot::new();
+    let picture = Svg::new(PICTURE).style(|s| {
+        s.size(40.0, 20.0)
+            .box_shadow_color(Color::from_rgb8(255, 0, 0))
+            .box_shadow_h_offset(0.0)
+            .box_shadow_v_offset(20.0)
+            .outline(4.0)
+            .outline_color(Color::from_rgb8(0, 255, 0))
+    });
+    let view = Stack::new()
+        .children(picture)
+        .style(|s| s.size_full().background(Color::WHITE).padding(20.0));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
+    let id = harness.window_id();
+    let shot = drive(&mut harness, move |h| block_on(h.screenshot(id))).expect("screenshot");
+    assert_eq!(pixel(&shot, 40, 30), [0, 0, 255, 255], "the picture");
+    assert_eq!(pixel(&shot, 40, 18), [0, 255, 0, 255], "the outline");
+    assert_eq!(pixel(&shot, 40, 47), [255, 0, 0, 255], "the shadow");
+}
+
+#[test]
+#[serial]
 fn a_screenshot_draws_a_labels_text() {
     use floem::peniko::Color;
     let root = TestRoot::new();
