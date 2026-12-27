@@ -1115,6 +1115,59 @@ mod tests {
     }
 
     #[test]
+    fn what_a_handle_pastes_leaves_the_caret_in_view() {
+        let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+        let (mut harness, probe, _) = placed_input("one", |s| s.width(60.0).height(30.0));
+        let handle = probe.edit.borrow().handle();
+        harness.click(30.0, 15.0);
+        harness.rebuild();
+        let text_from = probe.drawn(&mut harness).x;
+        crate::Clipboard::set_contents("longer than the input is".into()).unwrap();
+        handle.paste();
+        harness.rebuild();
+        let caret = {
+            let from = probe.drawn(&mut harness);
+            probe.edit.borrow().caret_rect(Point::new(from.x, 0.0))
+        };
+        let content = probe.id.local_content_rect();
+        assert!(probe.drawn(&mut harness).x < text_from - 30.0, "scrolled");
+        assert!(
+            (content.x0..=content.x1).contains(&caret.x0),
+            "{caret:?} in {content:?}"
+        );
+    }
+
+    #[test]
+    fn a_right_press_is_heard_around_the_input_and_only_it_and_the_first_move_the_caret() {
+        use crate::event::listener::PointerDown;
+        use ui_events::pointer::PointerButton;
+        use winit::event::{ElementState, MouseButton};
+        let root = TestRoot::new();
+        let heard = RwSignal::new(Vec::new());
+        let input = TextInput::new("one two").style(|s| s.width(200.0).height(30.0));
+        let edit = input.edit.clone();
+        let view = Stack::new()
+            .children((input,))
+            .on_event_cont(PointerDown, move |_, press| {
+                heard.update(|heard| heard.push(press.button))
+            })
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+        harness.rebuild();
+        let mut caret_after = |button| {
+            for state in [ElementState::Pressed, ElementState::Released] {
+                harness.mouse_button(190.0, 15.0, state, button);
+            }
+            harness.rebuild();
+            edit.borrow().field().selected().range()
+        };
+        assert_eq!(caret_after(MouseButton::Middle), 0..0);
+        assert_eq!(caret_after(MouseButton::Right), 7..7);
+        let both = [PointerButton::Auxiliary, PointerButton::Secondary].map(Some);
+        assert_eq!(heard.get_untracked(), both);
+    }
+
+    #[test]
     fn a_handle_and_a_value_set_in_one_handler_go_in_the_order_of_the_calls() {
         use crate::Clipboard;
         use crate::event::{Event, ImeEvent, listener};
