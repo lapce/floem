@@ -315,7 +315,7 @@ fn a_click_on_a_moved_box_reaches_its_static_parent() {
 
 #[test]
 #[serial]
-fn a_moved_box_tabs_where_its_position_on_screen_puts_it() {
+fn a_moved_box_tabs_where_its_view_stands() {
     let root = TestRoot::new();
     let (view, moved, after) = tab_order_scene(Rc::default());
     let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
@@ -324,12 +324,12 @@ fn a_moved_box_tabs_where_its_position_on_screen_puts_it() {
     let mut order = Vec::new();
     for _ in 0..2 {
         press_tab(&mut harness);
-        order.push([after, moved].iter().position(|&id| harness.is_focused(id)));
+        order.push([moved, after].iter().position(|&id| harness.is_focused(id)));
     }
     assert_eq!(
         order,
         [Some(0), Some(1)],
-        "Tab order by index into [after, moved]"
+        "Tab order by index into [moved, after]"
     );
 }
 

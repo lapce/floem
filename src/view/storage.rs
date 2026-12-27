@@ -399,42 +399,29 @@ impl ViewStorage {
         }
     }
 
-    /// Appends the elements whose [`logical_parent`](Self::logical_parent) is `element`.
-    ///
-    /// Those whose box sits under `element`'s come first, in box order, then the child views
-    /// whose box sits elsewhere, in view order.
-    pub(crate) fn logical_children(
+    /// Appends what is directly below `element`: the parts that its view makes itself, in box
+    /// order, then its child views in the order they stand in, wherever their boxes are.
+    pub(crate) fn ordered_children(
         &self,
         box_tree: &BoxTree,
         element: ElementId,
         out: &mut SmallVec<[ElementId; 16]>,
     ) {
-        let in_box = box_tree
+        let parts = box_tree
             .children_of(element.0)
             .iter()
-            .filter_map(|&node| box_tree.element_id_of(node));
-        if !element.is_view() {
-            out.extend(in_box);
-            return;
+            .filter_map(|&node| box_tree.element_id_of(node))
+            .filter(|child| !child.is_view() && child.owning_id() == element.owning_id());
+        out.extend(parts);
+        if element.is_view()
+            && let Some(children) = self.children.get(element.owning_id())
+        {
+            out.extend(
+                children
+                    .iter()
+                    .filter_map(|&child| self.view_element(child)),
+            );
         }
-        let view = element.owning_id();
-        out.extend(in_box.filter(|&child| {
-            if child.is_view() {
-                self.logical_parent(box_tree, child) == Some(element)
-            } else {
-                child.owning_id() == view
-            }
-        }));
-        let Some(children) = self.children.get(view) else {
-            return;
-        };
-        out.extend(
-            children
-                .iter()
-                .filter(|&&child| !self.overlays.contains_key(child))
-                .filter_map(|&child| self.view_element(child))
-                .filter(|child| box_tree.parent_of(child.0) != Some(element.0)),
-        );
     }
 }
 

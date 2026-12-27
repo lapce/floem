@@ -2079,7 +2079,7 @@ impl RouteCx<'_, '_> {
 //
 // Ordering model:
 // - Explicit `FocusEntry.order` wins when present.
-// - Otherwise traversal falls back to geometric reading order (top-to-bottom, left-to-right).
+// - Otherwise Tab goes by the order of the views in their tree, wherever they are on the screen.
 //
 // Group model:
 // - If the current focused element has a `group`, traversal first attempts that group.
@@ -2090,69 +2090,12 @@ impl RouteCx<'_, '_> {
 // - Arrow navigation does not wrap (`WrapMode::Never`).
 
 impl RouteCx<'_, '_> {
-    /// Compare two rectangles by reading order for tab traversal tie-breaking.
-    ///
-    /// Uses y-first, then x, with a relative epsilon to avoid unstable ordering
-    /// from tiny floating-point deltas.
-    #[inline]
-    fn compare_tab_reading_rect(a: &Rect, b: &Rect) -> std::cmp::Ordering {
-        const RELATIVE_EPS: f64 = 1e-6;
-        let ay = a.y0;
-        let by = b.y0;
-        if (ay - by).abs() > f64::max(ay.abs(), by.abs()) * RELATIVE_EPS {
-            return ay.partial_cmp(&by).unwrap_or(std::cmp::Ordering::Equal);
-        }
-        let ax = a.x0;
-        let bx = b.x0;
-        ax.partial_cmp(&bx).unwrap_or(std::cmp::Ordering::Equal)
-    }
-
-    #[inline]
-    fn compare_tab_order_keys<O: Ord>(
-        a_order: &Option<O>,
-        a_rect: &Rect,
-        b_order: &Option<O>,
-        b_rect: &Rect,
-    ) -> std::cmp::Ordering {
-        match (a_order, b_order) {
-            (Some(ao), Some(bo)) => ao
-                .cmp(bo)
-                .then_with(|| Self::compare_tab_reading_rect(a_rect, b_rect)),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => Self::compare_tab_reading_rect(a_rect, b_rect),
-        }
-    }
-
-    /// Select initial Tab target when the window currently has no active focus.
-    ///
-    /// This mirrors browser-like behavior:
-    /// - `Tab` -> first enabled candidate in tab order.
-    /// - `Shift+Tab` -> last enabled candidate in tab order.
-    ///
-    /// The ordering rules here match the linear policy model:
-    /// explicit `order` first, then reading-order geometry.
-    #[inline]
-    fn initial_tab_target(entries: &[FocusEntry<ElementId>], backwards: bool) -> Option<ElementId> {
-        let mut indices: SmallVec<[usize; 128]> = entries
-            .iter()
-            .enumerate()
-            .filter_map(|(i, e)| e.enabled.then_some(i))
-            .collect();
-        if indices.is_empty() {
-            return None;
-        }
-        indices.sort_by(|&ia, &ib| {
-            let a = &entries[ia];
-            let b = &entries[ib];
-            Self::compare_tab_order_keys(&a.order, &a.rect, &b.order, &b.rect)
-        });
-        let idx = if backwards {
-            *indices.last().unwrap_or(&indices[0])
-        } else {
-            indices[0]
-        };
-        Some(entries[idx].id)
+    /// The elements of `entries`, which are in the order of the views, in the order of Tab: those
+    /// with an `order` of their own first.
+    fn tab_order(entries: &[FocusEntry<ElementId>]) -> SmallVec<[&FocusEntry<ElementId>; 64]> {
+        let mut stops: SmallVec<[_; 64]> = entries.iter().filter(|entry| entry.enabled).collect();
+        stops.sort_by_key(|entry| (entry.order.is_none(), entry.order));
+        stops
     }
 
     /// Resolve a starting element for directional keyboard navigation.
@@ -2277,144 +2220,74 @@ impl RouteCx<'_, '_> {
 
     /// Handle Tab / Shift+Tab keyboard focus traversal.
     ///
-    /// Behavior:
-    /// - No active focus: jumps to first/last candidate in linear tab order.
-    /// - Active focus: uses `DefaultPolicy` linear traversal (`Next`/`Prev`).
-    /// - If the focused element has a `group`, tries group-local traversal first.
-    /// - Falls back to full-space traversal if group traversal cannot produce a target.
+    /// - With nothing focused it goes to the first or the last stop.
+    /// - From a stop it goes to the next, and from the last to the first. In a `group` of more
+    ///   than one it stays in the group.
+    /// - From a focused view that is no stop it goes on from where that view stands.
     ///
     /// Candidates come from the cached full focus space to minimize repeated
     /// tree walks and allocations during key-repeat.
     pub(crate) fn element_tab_navigation(&mut self, backwards: bool) {
-        let active_focus = self
+        let focus = self
             .gcx
             .window_state
             .focus_state
             .current_path()
             .last()
             .copied();
-        let non_keyboard_anchor = active_focus.and_then(|current_focus| {
-            let mut box_tree = self.gcx.window_state.box_tree.borrow_mut();
-            if !Self::is_visible(&box_tree, current_focus) {
-                return None;
-            }
-            box_tree.element_meta(current_focus.0).and_then(|meta| {
-                if !meta.focus.is_focusable()
-                    || meta.focus.is_keyboard_navigable()
-                    || !meta.focus.enabled
-                {
-                    return None;
-                }
-                box_tree
-                    .world_bounds(current_focus.0)
-                    .map(|rect| (meta.focus.order, rect))
-            })
-        });
-        let current_group = if let Some(current_focus) = active_focus {
-            let box_tree = self.gcx.window_state.box_tree.borrow();
-            box_tree
-                .focus_nav_meta(current_focus.0)
-                .and_then(|m| m.group)
-        } else {
-            None
-        };
         let scope = self.containing_scope();
-        let box_tree = self.gcx.window_state.box_tree.clone();
-        let space = self.gcx.window_state.keyboard_focus_space();
-        let contained = scope.map(|scope| {
-            Self::entries_inside(&box_tree.borrow(), space.nodes.iter().cloned(), scope)
-        });
-        let entries = contained.as_deref().unwrap_or(space.nodes);
-        let space = FocusSpace {
-            nodes: entries,
-            autofocus: None,
-        };
+        let window_state = &mut *self.gcx.window_state;
+        let box_tree = window_state.box_tree.clone();
+        let entries = window_state.keyboard_focus_space().nodes;
+        let contained = scope
+            .map(|scope| Self::entries_inside(&box_tree.borrow(), entries.iter().cloned(), scope));
+        let entries = contained.as_deref().unwrap_or(entries);
+        let mut stops = Self::tab_order(entries);
 
-        let next = if entries.is_empty() {
-            None
-        } else if active_focus.is_none() {
-            Self::initial_tab_target(entries, backwards)
-        } else {
-            let current_focus = active_focus.unwrap();
-            if !entries.iter().any(|e| e.id == current_focus) {
-                if let Some((anchor_order, anchor_rect)) = non_keyboard_anchor {
-                    let mut indices: SmallVec<[usize; 128]> = entries
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, e)| e.enabled.then_some(i))
-                        .collect();
-                    if indices.is_empty() {
-                        None
-                    } else {
-                        indices.sort_by(|&ia, &ib| {
-                            let a = &entries[ia];
-                            let b = &entries[ib];
-                            Self::compare_tab_order_keys(&a.order, &a.rect, &b.order, &b.rect)
-                        });
-
-                        let compare_to_anchor = |entry: &FocusEntry<ElementId>| {
-                            Self::compare_tab_order_keys(
-                                &entry.order,
-                                &entry.rect,
-                                &anchor_order,
-                                &anchor_rect,
-                            )
-                        };
-
-                        let idx = if backwards {
-                            indices
-                                .iter()
-                                .rev()
-                                .find(|&&i| compare_to_anchor(&entries[i]).is_lt())
-                                .copied()
-                                .unwrap_or(*indices.last().unwrap_or(&indices[0]))
-                        } else {
-                            indices
-                                .iter()
-                                .find(|&&i| compare_to_anchor(&entries[i]).is_gt())
-                                .copied()
-                                .unwrap_or(indices[0])
-                        };
-
-                        Some(entries[idx].id)
-                    }
-                } else {
-                    Self::initial_tab_target(entries, backwards)
-                }
+        let current = stops.iter().position(|stop| Some(stop.id) == focus);
+        let next = if let Some(at) = current {
+            let group = stops[at].group;
+            let is_with = |stop: &&FocusEntry<ElementId>| stop.group == group;
+            let at = if group.is_some() && stops.iter().filter(|stop| is_with(stop)).count() > 1 {
+                stops.retain(|stop| is_with(stop));
+                stops.iter().position(|stop| Some(stop.id) == focus)
             } else {
-                let navigation = if backwards {
-                    FocusNavigation::Prev
-                } else {
-                    FocusNavigation::Next
+                Some(at)
+            };
+            at.map(|at| match backwards {
+                true => at.checked_sub(1).unwrap_or(stops.len() - 1),
+                false => (at + 1) % stops.len(),
+            })
+        } else {
+            let mut box_tree = box_tree.borrow_mut();
+            let from = focus.filter(|&focus| Self::is_visible(&box_tree, focus));
+            let from = from.and_then(|focus| {
+                let meta = box_tree.element_meta(focus.0)?.focus;
+                (meta.is_focusable() && meta.enabled).then_some((focus, meta.order))
+            });
+            // How many stops come before the focused view.
+            let before = from.map(|(focus, order)| {
+                let earlier = crate::window::state::elements_before(&mut box_tree, focus);
+                let key = (order.is_none(), order);
+                let is_before = |stop: &&&FocusEntry<ElementId>| {
+                    let stop_key = (stop.order.is_none(), stop.order);
+                    stop_key < key || stop_key == key && earlier.contains(&stop.id)
                 };
-                let policy = DefaultPolicy {
-                    wrap: WrapMode::Scope,
-                };
-                if let Some(group) = current_group {
-                    let mut grouped: SmallVec<[FocusEntry<ElementId>; 64]> = entries
-                        .iter()
-                        .filter(|&e| e.group == Some(group))
-                        .cloned()
-                        .collect();
-                    if grouped.iter().any(|e| e.id == current_focus) && grouped.len() > 1 {
-                        let grouped_space = FocusSpace {
-                            nodes: &grouped,
-                            autofocus: None,
-                        };
-                        if let Some(next) = policy.next(current_focus, navigation, &grouped_space) {
-                            Some(next)
-                        } else {
-                            policy.next(current_focus, navigation, &space)
-                        }
-                    } else {
-                        grouped.clear();
-                        policy.next(current_focus, navigation, &space)
-                    }
-                } else {
-                    policy.next(current_focus, navigation, &space)
-                }
+                stops.iter().filter(is_before).count()
+            });
+            match (before, backwards) {
+                (Some(before), true) => before.checked_sub(1),
+                (Some(before), false) => Some(before).filter(|&at| at < stops.len()),
+                (None, _) => None,
             }
+            .or(if backwards {
+                stops.len().checked_sub(1)
+            } else {
+                Some(0)
+            })
         };
+        let next = next.and_then(|at| stops.get(at)).map(|stop| stop.id);
+        drop(stops);
 
         if let Some(next) = next {
             self.update_focus(next, true);
@@ -3259,7 +3132,7 @@ mod tests {
     }
 
     #[test]
-    fn overlay_content_tabs_in_its_place_among_the_roots_children() {
+    fn overlay_content_tabs_where_the_overlay_stands() {
         let root = TestRoot::new();
         let tab_stop = || {
             Empty::new().style(|s| {
@@ -3273,10 +3146,10 @@ mod tests {
         let ids = [a.view_id(), b.view_id(), in_overlay.view_id()];
         let opener = Stack::new()
             .children((
+                a,
                 Overlay::new()
                     .children(in_overlay)
                     .style(|s| s.absolute().inset(0.0)),
-                a,
                 b,
             ))
             .style(|s| s.size(100.0, 100.0));
@@ -3287,11 +3160,9 @@ mod tests {
             press_tab(&mut harness);
             order.push(ids.iter().position(|&id| harness.is_focused(id)));
         }
-        // The overlay joins the root when its parent's children attach, after the content the
-        // window already holds.
         assert_eq!(
             order,
-            [Some(0), Some(1), Some(2)],
+            [Some(0), Some(2), Some(1)],
             "Tab order across views at one position, by index into [a, b, in_overlay]"
         );
     }
