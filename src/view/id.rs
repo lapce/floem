@@ -201,6 +201,7 @@ impl ViewId {
         }
         if self.try_root() == Some(*self) {
             root_removed(*self);
+            crate::message::drop_held_states_of_window(*self);
         }
         // Get parent before removing, for stacking cache invalidation
         let parent = self.parent();
@@ -233,6 +234,7 @@ impl ViewId {
             // Remove from primary SlotMap last
             s.view_ids.remove(*self);
         });
+        crate::message::drop_held_states_of_view(*self);
         crate::accessibility::forget(*self);
         if let Some(parent) = parent {
             crate::accessibility::mark(parent, SemanticsMark::Children);
@@ -356,6 +358,11 @@ impl ViewId {
         })
     }
 
+    /// The view, once it has been put in under its parent or as a window's.
+    pub(crate) fn view_put_in(&self) -> Option<Rc<RefCell<Box<dyn View>>>> {
+        VIEW_STORAGE.with_borrow(|s| s.views.get(*self).cloned())
+    }
+
     /// Add a child View to this Id's list of children
     pub fn add_child(&self, child: Box<dyn View>) {
         let child_id = child.id();
@@ -367,7 +374,7 @@ impl ViewId {
         VIEW_STORAGE.with_borrow_mut(|s| {
             s.children.entry(*self).unwrap().or_default().push(child_id);
             s.parent.insert(child_id, Some(*self));
-            s.views.insert(child_id, Rc::new(RefCell::new(child)));
+            s.put_in(child_id, child);
             let parent_element_id = box_tree_parent_element_id_for_child(s, *self, child_id);
             s.box_tree(child_id)
                 .borrow_mut()
@@ -414,7 +421,7 @@ impl ViewId {
                 let child_id = child.id();
                 s.children.entry(*self).unwrap().or_default().push(child_id);
                 s.parent.insert(child_id, Some(*self));
-                s.views.insert(child_id, Rc::new(RefCell::new(child)));
+                s.put_in(child_id, child);
                 let parent_element_id = box_tree_parent_element_id_for_child(s, *self, child_id);
                 box_tree
                     .borrow_mut()
@@ -451,8 +458,7 @@ impl ViewId {
                 children_nodes.push(child_taffy_node);
                 children_ids.push(child_view_id);
                 s.parent.insert(child_view_id, Some(*self));
-                s.views
-                    .insert(child_view_id, Rc::new(RefCell::new(child_view.into_any())));
+                s.put_in(child_view_id, child_view.into_any());
                 let parent_element_id =
                     box_tree_parent_element_id_for_child(s, *self, child_view_id);
 
@@ -507,8 +513,7 @@ impl ViewId {
                 children_ids.push(child_view_id);
                 children_nodes.push(child_taffy_node);
                 s.parent.insert(child_view_id, Some(*self));
-                s.views
-                    .insert(child_view_id, Rc::new(RefCell::new(child_view)));
+                s.put_in(child_view_id, child_view);
                 let parent_element_id =
                     box_tree_parent_element_id_for_child(s, *self, child_view_id);
                 box_tree
@@ -534,7 +539,7 @@ impl ViewId {
     pub fn set_view(&self, view: Box<dyn View>) {
         VIEW_STORAGE.with_borrow_mut(|s| {
             if s.view_ids.contains_key(*self) {
-                s.views.insert(*self, Rc::new(RefCell::new(view)));
+                s.put_in(*self, view);
             }
         });
     }

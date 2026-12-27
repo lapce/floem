@@ -34,6 +34,90 @@ thread_local! {
     pub(crate) static DEFERRED_UPDATE_MESSAGES: RefCell<DeferredUpdateMessages> = Default::default();
     /// Window requests made on views waiting to go in, in the order made.
     static HELD_UPDATE_MESSAGES: RefCell<HeldUpdateMessages> = Default::default();
+    /// The states sent to views that are made and not put in yet.
+    static HELD_STATES: RefCell<HashMap<ViewId, HeldStates>> = Default::default();
+}
+
+/// What a view is told once it is put in, in the order sent.
+#[derive(Default)]
+struct HeldStates {
+    states: Vec<Box<dyn Any>>,
+    deferred: Vec<Box<dyn Any>>,
+}
+
+/// A state that is no more than a call to give a view what is held for it.
+struct GiveHeld;
+
+/// Which of a view's two queues a state came by.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum StateQueue {
+    Update,
+    Deferred,
+}
+
+impl HeldStates {
+    fn of(&mut self, queue: StateQueue) -> &mut Vec<Box<dyn Any>> {
+        match queue {
+            StateQueue::Update => &mut self.states,
+            StateQueue::Deferred => &mut self.deferred,
+        }
+    }
+}
+
+/// Gives the view of `id` what was held for it and then `state`, or holds `state` until the view
+/// is put in.
+pub(crate) fn update_view(cx: &mut UpdateCx, id: ViewId, state: Box<dyn Any>, queue: StateQueue) {
+    let Some(view) = id.view_put_in() else {
+        HELD_STATES.with_borrow_mut(|held| held.entry(id).or_default().of(queue).push(state));
+        return;
+    };
+    let held = HELD_STATES.with_borrow_mut(|held| {
+        let of_view = held.get_mut(&id)?;
+        let states = std::mem::take(of_view.of(queue));
+        if of_view.states.is_empty() && of_view.deferred.is_empty() {
+            held.remove(&id);
+        }
+        Some(states)
+    });
+    for state in held.into_iter().flatten().chain([state]) {
+        if !state.is::<GiveHeld>() {
+            view.borrow_mut().update(cx, state);
+        }
+    }
+    crate::accessibility::mark(id, crate::box_tree::SemanticsMark::Rebuild);
+}
+
+/// The view of `id` is put in: has it given what is held for it. What it is sent before that comes
+/// after what is held.
+pub(crate) fn view_put_in(id: ViewId) {
+    let (states, deferred) = HELD_STATES.with_borrow(|held| {
+        held.get(&id).map_or((false, false), |held| {
+            (!held.states.is_empty(), !held.deferred.is_empty())
+        })
+    });
+    if states {
+        let state = Box::new(GiveHeld);
+        id.add_update_message(UpdateMessage::State { id, state });
+    }
+    if deferred {
+        id.update_state_deferred(GiveHeld);
+    }
+}
+
+/// Drops the states held for `id`, which is removed.
+pub(crate) fn drop_held_states_of_view(id: ViewId) {
+    // Dropped outside the borrow, as that can run app code.
+    let _dropped = HELD_STATES.try_with(|held| held.borrow_mut().remove(&id));
+}
+
+/// Drops the states held for the views made in the window with `root`, which is removed.
+pub(crate) fn drop_held_states_of_window(root: ViewId) {
+    // Dropped outside the borrow, as that can run app code.
+    let _dropped = HELD_STATES.try_with(|held| {
+        let mut held = held.borrow_mut();
+        let of_window = held.extract_if(|id, _| id.try_root() == Some(root));
+        of_window.collect::<Vec<_>>()
+    });
 }
 
 /// Queues `msg` for the window of `root`, behind what it was told before.
@@ -64,6 +148,7 @@ pub(crate) fn clear_queues() {
     clear(&UPDATE_MESSAGES);
     clear(&CENTRAL_DEFERRED_UPDATE_MESSAGES);
     clear(&DEFERRED_UPDATE_MESSAGES);
+    clear(&HELD_STATES);
     clear(&crate::app::APP_UPDATE_EVENTS);
 }
 
@@ -934,5 +1019,188 @@ mod leaving_tests {
         harness.settle().unwrap();
         let ran: Vec<_> = log.take().into_iter().map(|(_, what)| what).collect();
         assert_eq!(ran, ["update", "event", "listener", "update"]);
+    }
+}
+
+/// Views that are told things before they are put into the window.
+#[cfg(test)]
+mod early_state_tests {
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+
+    use super::*;
+    use crate::context::UpdateCx;
+    use crate::headless::{HeadlessHarness, TestRoot};
+    use crate::view::{AnyView, HasViewId, IntoView, ParentView};
+    use crate::views::{Decorators, Empty, Label, Stack, Tab};
+
+    type Log = Rc<RefCell<Vec<u32>>>;
+
+    /// A view that writes down the numbers it is told.
+    struct Told {
+        id: ViewId,
+        log: Log,
+    }
+
+    impl Told {
+        fn new(log: &Log) -> Self {
+            Self {
+                id: ViewId::new(),
+                log: log.clone(),
+            }
+        }
+    }
+
+    impl View for Told {
+        fn id(&self) -> ViewId {
+            self.id
+        }
+
+        fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn Any>) {
+            let number = *state.downcast::<u32>().expect("a number");
+            self.log.borrow_mut().push(number);
+        }
+    }
+
+    /// A window that shows what `make` made with it once `shown` is set.
+    fn shown_later<R>(make: impl FnOnce() -> (AnyView, R)) -> (HeadlessHarness, RwSignal<bool>, R) {
+        let root = TestRoot::new();
+        let shown = RwSignal::new(false);
+        let (made, rest) = make();
+        let made = Cell::new(Some(made));
+        let view = Stack::new().children(move || match shown.get() {
+            true => made.take().expect("shown once"),
+            false => Empty::new().into_any(),
+        });
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+        harness.settle().unwrap();
+        (harness, shown, rest)
+    }
+
+    #[test]
+    fn a_tab_made_before_it_is_shown_has_its_pages() {
+        let (mut harness, shown, page) = shown_later(|| {
+            let page = Empty::new().style(|s| s.size(20.0, 10.0));
+            let id = page.view_id();
+            let page = Cell::new(Some(page));
+            let tab = Tab::new(|| Some(0), || [0], |n| *n, move |_| page.take().unwrap());
+            (tab.into_any(), id)
+        });
+        shown.set(true);
+        harness.settle().unwrap();
+        assert!(page.parent().is_some());
+        assert_eq!(harness.layout_rect_in_parent(page).width(), 20.0);
+    }
+
+    #[test]
+    fn a_label_made_before_it_is_shown_has_its_last_text() {
+        let text = RwSignal::new("a".to_string());
+        let (mut harness, shown, label) = shown_later(|| {
+            let label = Label::new(move || text.get());
+            let id = label.view_id();
+            (label.into_any(), id)
+        });
+        text.set("some words".to_string());
+        harness.settle().unwrap();
+        shown.set(true);
+        harness.settle().unwrap();
+        assert_eq!(label.debug_name(), "Label: \"some words\"");
+    }
+
+    #[test]
+    fn what_a_view_is_told_before_it_is_shown_comes_first_and_in_order() {
+        let log = Log::default();
+        let (mut harness, shown, id) = shown_later(|| {
+            let view = Told::new(&log);
+            let id = view.id;
+            (view.into_any(), id)
+        });
+        for n in [1u32, 2] {
+            id.update_state(n);
+            harness.settle().unwrap();
+        }
+        assert_eq!(log.take(), []);
+        // In the queue before the call that `put_in` sends, and after it.
+        id.update_state(3u32);
+        shown.set(true);
+        id.update_state(4u32);
+        harness.settle().unwrap();
+        id.update_state(5u32);
+        harness.settle().unwrap();
+        assert_eq!(log.take(), [1, 2, 3, 4, 5]);
+        assert!(HELD_STATES.with_borrow(HashMap::is_empty));
+    }
+
+    #[test]
+    fn deferred_state_told_before_a_view_is_shown_comes_first_and_in_order() {
+        let log = Log::default();
+        let (mut harness, shown, id) = shown_later(|| {
+            let view = Told::new(&log);
+            let id = view.id;
+            (view.into_any(), id)
+        });
+        for n in [1u32, 2] {
+            id.update_state_deferred(n);
+            harness.settle().unwrap();
+        }
+        assert_eq!(log.take(), []);
+        shown.set(true);
+        harness.settle().unwrap();
+        assert_eq!(log.take(), [1, 2]);
+        assert!(HELD_STATES.with_borrow(HashMap::is_empty));
+    }
+
+    #[test]
+    fn deferred_state_sent_as_a_view_is_shown_comes_after_what_it_was_told_before() {
+        let log = Log::default();
+        let (mut harness, shown, id) = shown_later(|| {
+            let view = Told::new(&log);
+            let id = view.id;
+            (view.into_any(), id)
+        });
+        id.update_state_deferred(1u32);
+        harness.settle().unwrap();
+        id.update_state_deferred(2u32);
+        shown.set(true);
+        id.update_state_deferred(3u32);
+        harness.settle().unwrap();
+        assert_eq!(log.take(), [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_view_in_one_that_waits_is_told_at_once() {
+        let log = Log::default();
+        let (mut harness, _shown, id) = shown_later(|| {
+            let view = Told::new(&log);
+            let id = view.id;
+            (Stack::new().children((view,)).into_any(), id)
+        });
+        id.update_state(1u32);
+        harness.settle().unwrap();
+        assert_eq!(log.take(), [1]);
+    }
+
+    #[test]
+    fn nothing_is_kept_for_a_view_that_is_removed_or_whose_window_closes() {
+        let held = || HELD_STATES.with_borrow(|held| held.len());
+        // While a window is left, the queues are not cleared as a whole.
+        let _other = HeadlessHarness::new(TestRoot::new(), Empty::new());
+        let (mut harness, _shown, id) = shown_later(|| {
+            let view = Told::new(&Log::default());
+            let id = view.id;
+            (view.into_any(), id)
+        });
+        let removed = Told::new(&Log::default()).id;
+        id.update_state(1u32);
+        removed.update_state(1u32);
+        removed.update_state_deferred(1u32);
+        harness.settle().unwrap();
+        assert_eq!(held(), 2);
+        removed.remove();
+        assert_eq!(held(), 1);
+        drop(harness);
+        assert_eq!(held(), 0);
     }
 }
