@@ -57,6 +57,7 @@
 - **`TextInput` undoes and redoes**, and has `on_change`, the keys of each system and a caret that a finger's tap places. An app can refuse or change what is typed [#1413](https://github.com/lapce/floem/pull/1413).
 - `Scroll` can keep an area in view, and tells when its content changes size [#1000](https://github.com/lapce/floem/pull/1000). `VirtualStack` measures its items and scrolls to one [#760](https://github.com/lapce/floem/pull/760) [#1329](https://github.com/lapce/floem/pull/1329) [#1330](https://github.com/lapce/floem/pull/1330).
 - **Scrolling as in a browser.** A mouse wheel glides to where a notch takes it, and rests there within a fifth of a second of the last one [#1358](https://github.com/lapce/floem/pull/1358). A swipe stays with the view it began over, and on its axis. On Wayland the content goes on after a swipe on a touchpad, as on macOS [#1359](https://github.com/lapce/floem/pull/1359). The wheel's event says what scrolls and where in a gesture it is, and `EventCx::pass_to` hands an event to another view [#1357](https://github.com/lapce/floem/pull/1357).
+- **Fingers and pens.** A finger or a pen on the window is a pointer of its own, with the events that the mouse has [#1403](https://github.com/lapce/floem/pull/1403) [#1409](https://github.com/lapce/floem/pull/1409).
 - A window paints at whole frames of its screen [#1355](https://github.com/lapce/floem/pull/1355), on macOS 14 and later at the display's own [#1356](https://github.com/lapce/floem/pull/1356), and on Windows at the screen's exact rate, also while a title bar is held [#1361](https://github.com/lapce/floem/pull/1361). Transitions, animations and `Timer::next_frame` read one time in a frame, `ViewId::now`.
 - `Overlay`, and `Clip` with rounded corners [#884](https://github.com/lapce/floem/pull/884).
 - `L10n` and the feature `localization` translate an app's text with Fluent [#948](https://github.com/lapce/floem/pull/948) [#950](https://github.com/lapce/floem/pull/950).
@@ -108,6 +109,8 @@
 
 ### Bug Fixes
 - Editor: moving, copying and pasting whole lines keeps every line a line, and edits on empty lines, at line ends and beside wide characters no longer panic [#1314](https://github.com/lapce/floem/pull/1314).
+- Editor: a right click keeps the selection under it, and only the first button of the mouse selects. Only that one starts a drag, moves a slider or a `Resizable`, and sends `Click` and `DoubleClick` [#1406](https://github.com/lapce/floem/pull/1406).
+- A menu that an app opens on a press ends that press, and the capture of the pointer with it. On macOS the view that opened it heard the next click on another view [#1415](https://github.com/lapce/floem/pull/1415).
 - Editor: every editor on a document moves its cursors with the text [#1308](https://github.com/lapce/floem/pull/1308).
 - Editor: a cursor does not get stuck at the end of a wrapped line [#894](https://github.com/lapce/floem/pull/894) [#901](https://github.com/lapce/floem/pull/901) [#911](https://github.com/lapce/floem/pull/911) [#912](https://github.com/lapce/floem/pull/912).
 - A caret in wrapped text is in the row of its letter, also with a line height below the font's own and where the direction changes from one row to the next [#1407](https://github.com/lapce/floem/pull/1407).
@@ -124,6 +127,7 @@
 - Editor: an editor without the focus neither blinks nor takes text from an input method [#738](https://github.com/lapce/floem/pull/738) [#807](https://github.com/lapce/floem/pull/807) [#896](https://github.com/lapce/floem/pull/896).
 - Editor: the current line's color stays out of the gutter [#891](https://github.com/lapce/floem/pull/891).
 - Editor: a backtick is closed as a quote is [#723](https://github.com/lapce/floem/pull/723).
+- Editor: each selection stays on its text when a bracket or a quote is typed around several, and typing on no longer replaces other text or panics [#1416](https://github.com/lapce/floem/pull/1416).
 - Editor: `InsertsValueIter` gives two inserts at one place, as an undo has them, the same `old_offset` [#1395](https://github.com/lapce/floem/pull/1395).
 - Editor: a rope tells the right deletions and inserts of a delta that replaces text or inserts twice at one place, in `iter_deletions` and `iter_inserts`, and the right letter's end in `at_or_next_codepoint_boundary` [#1399](https://github.com/lapce/floem/pull/1399).
 - Editor: it fills the room it is given when that grows [#893](https://github.com/lapce/floem/pull/893).
@@ -145,7 +149,7 @@
 - A scroll view in a tab keeps its place when another tab was shown [#722](https://github.com/lapce/floem/pull/722).
 - A removed view's cleanup runs before its signals go [#1225](https://github.com/lapce/floem/pull/1225), also when its window closes [#1213](https://github.com/lapce/floem/pull/1213) or when it goes before it was attached [#1370](https://github.com/lapce/floem/pull/1370), and a message still on its way to it does no harm [#1306](https://github.com/lapce/floem/pull/1306).
 - With several windows, what a view asks of its window reaches that window [#1317](https://github.com/lapce/floem/pull/1317). `Window::move_by` and `set_outer_bounds` do what they say [#1315](https://github.com/lapce/floem/pull/1315).
-- A context menu on Linux opens its submenus [#735](https://github.com/lapce/floem/pull/735).
+- A context menu on Linux opens its submenus [#735](https://github.com/lapce/floem/pull/735). Letting go of the button that opened it chooses no item [#1415](https://github.com/lapce/floem/pull/1415).
 - A timer that is cancelled does not run, and a debounced action is not lost [#1322](https://github.com/lapce/floem/pull/1322).
 - An image, a gradient and a stroke are drawn as given: curves [#834](https://github.com/lapce/floem/pull/834) [#839](https://github.com/lapce/floem/pull/839), clipped and transformed text [#842](https://github.com/lapce/floem/pull/842), svgs at their size and in their color [#740](https://github.com/lapce/floem/pull/740) [#797](https://github.com/lapce/floem/pull/797) [#886](https://github.com/lapce/floem/pull/886) [#1208](https://github.com/lapce/floem/pull/1208), a dropdown's arrow on Vello [#831](https://github.com/lapce/floem/pull/831), glyphs with ligatures [#939](https://github.com/lapce/floem/pull/939) and right-to-left text [#922](https://github.com/lapce/floem/pull/922).
 - The edge of a box, a border or a line on a whole pixel is sharp on the GPU, and two boxes that touch show no line of what is behind them [#1384](https://github.com/lapce/floem/pull/1384).

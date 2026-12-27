@@ -148,6 +148,7 @@ pub struct HeadlessHarness {
     window: WindowId,
     root: ViewId,
     modifiers: Modifiers,
+    queues_events: bool,
     keyboard: crate::keyboard_layout::Keyboard,
     diagnostics: Option<crate::diagnostics::DiagnosticsGuard>,
     automation: std::cell::OnceCell<(
@@ -342,6 +343,7 @@ impl HeadlessHarness {
             window,
             root,
             modifiers: Modifiers::empty(),
+            queues_events: false,
             keyboard: Default::default(),
             diagnostics: Some(crate::diagnostics::DiagnosticsGuard::for_harness()),
             automation: std::cell::OnceCell::new(),
@@ -483,6 +485,13 @@ impl HeadlessHarness {
         self.with_window(run_updates);
     }
 
+    /// Whether the events sent from now on come in a burst, with no update between them. What
+    /// runs the updates, such as [`Self::rebuild`], runs those of all of them.
+    #[doc(hidden)]
+    pub fn queue_events(&mut self, queue: bool) {
+        self.queues_events = queue;
+    }
+
     /// Get the root view ID.
     pub fn root_id(&self) -> ViewId {
         self.root
@@ -501,7 +510,10 @@ impl HeadlessHarness {
         self.assert_open();
         with_app(|app| {
             if let Some(window) = app.window_mut(self.window) {
-                window.event(event);
+                window.input(event);
+                if self.queues_events {
+                    return;
+                }
                 run_updates(window);
             }
             app.pump();
@@ -521,6 +533,9 @@ impl HeadlessHarness {
     /// The update passes a real window runs when it next paints, then the frame, then the app's
     /// work they queue.
     fn after_event(&self, app: &mut HeadlessApp) {
+        if self.queues_events {
+            return;
+        }
         if let Some(window) = app.window_mut(self.window) {
             run_updates(window);
             #[cfg(test)]
@@ -582,7 +597,7 @@ impl HeadlessHarness {
         }
     }
 
-    fn mouse_button(
+    pub(crate) fn mouse_button(
         &self,
         x: f64,
         y: f64,
@@ -605,7 +620,11 @@ impl HeadlessHarness {
     fn clone_send(&self, event: winit::event::WindowEvent) -> EventResult {
         self.assert_open();
         with_app(|app| {
-            app.send_window_event(self.window, event);
+            if self.queues_events {
+                app.deliver_window_event(self.window, event);
+            } else {
+                app.send_window_event(self.window, event);
+            }
             self.after_event(app);
         });
         EventResult {

@@ -5,7 +5,7 @@ use ui_events::{
     keyboard::{Code, KeyState, KeyboardEvent},
     pointer::{
         PointerButton, PointerButtonEvent, PointerEvent, PointerGestureEvent, PointerInfo,
-        PointerState, PointerUpdate,
+        PointerState, PointerType, PointerUpdate,
     },
 };
 use winit::window::Theme;
@@ -40,6 +40,15 @@ pub use wheel::{PointerWheelEvent, ScrollDelta, ScrollPhase, ScrollSource};
 pub use dispatch::*;
 
 use crate::ElementId;
+
+/// Whether a press or a release is of the mouse's first button, or of a finger, which has none.
+pub(crate) fn is_first_button(press: &PointerButtonEvent) -> bool {
+    match press.button {
+        Some(button) => button == PointerButton::Primary,
+        // Some buttons of a mouse have no name either.
+        None => press.pointer.pointer_type != PointerType::Mouse,
+    }
+}
 
 use std::any::Any;
 
@@ -1273,6 +1282,17 @@ pub enum DragEvent {
 /// 3. Synthetic events may be generated (e.g., Click from PointerDown+Up)
 /// 4. Default behaviors execute if not prevented (drag thresholds, tab navigation)
 /// 5. Pending events (synthetic or user-emitted) are processed
+///
+/// Several keys, presses and moves can come before the window updates its views. Each of them
+/// meets what the one before it did: the signals it set, the events it fired with
+/// [`ViewId::route_event`](crate::ViewId::route_event), the views it took away and the focus it
+/// asked for. The views are styled, laid out and painted once for all of them, so what a handler
+/// reads of a view's place may be from before the last key or move. A press and a release find the
+/// views laid out anew.
+///
+/// A view that its style hides or disables keeps the focus until the views are styled, and so may
+/// hear one more key. To have the next key go elsewhere, take the view away or give the focus to
+/// another.
 pub enum Event {
     /// Pointer events from mice, pens, and touch input.
     ///
@@ -1310,7 +1330,7 @@ pub enum Event {
     /// - [`PointerEvent::Leave`]: Clears all hover state, firing synthetic `PointerLeave` events
     ///   for all currently-hovered elements.
     /// - [`PointerEvent::Cancel`]: Aborts any active drag (`DragSourceEvent::Cancel` fires).
-    ///   Releases pointer capture unconditionally.
+    ///   Releases pointer capture unconditionally. Clears all hover state, as a leave does.
     /// - [`PointerEvent::Enter`], [`PointerEvent::Gesture`]: No preventable default action.
     ///
     /// # Example

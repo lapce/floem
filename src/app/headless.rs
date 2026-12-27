@@ -2172,7 +2172,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_automation_click_on_an_app_delivers_its_release_before_the_update_pass() {
+    fn the_release_of_an_automation_click_on_an_app_meets_what_its_press_took_away() {
         use crate::automation::{SyntheticButton, SyntheticInput};
         use crate::event::listener;
         use crate::view::{HasViewId, IntoView, ParentView, ViewId};
@@ -2224,8 +2224,8 @@ pub(crate) mod tests {
         .expect("input");
         assert_eq!(
             *old_alive_at_release.lock().unwrap(),
-            Some(true),
-            "the swapped-out child is still alive at the release"
+            Some(false),
+            "the swapped-out child is gone at the release"
         );
         app.stop();
     }
