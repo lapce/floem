@@ -135,7 +135,7 @@
 - Editor: the current line's color stays out of the gutter [#891](https://github.com/lapce/floem/pull/891).
 - Editor: a backtick is closed as a quote is [#723](https://github.com/lapce/floem/pull/723).
 - Editor: each selection stays on its text when a bracket or a quote is typed around several, and typing on no longer replaces other text or panics [#1416](https://github.com/lapce/floem/pull/1416).
-- Editor: a letter typed over selections that touch leaves a caret at each, and a closing bracket typed over a selection takes its place [#1431](https://github.com/lapce/floem/pull/1431).
+- Editor: a letter typed over selections that touch leaves a caret at each, and a closing bracket typed over a selection takes its place. An undo of several letters that came at once, as from an input method, puts the cursor back [#1431](https://github.com/lapce/floem/pull/1431).
 - Editor: `InsertsValueIter` gives two inserts at one place, as an undo has them, the same `old_offset` [#1395](https://github.com/lapce/floem/pull/1395).
 - Editor: a rope tells the right deletions and inserts of a delta that replaces text or inserts twice at one place, in `iter_deletions` and `iter_inserts`, and the right letter's end in `at_or_next_codepoint_boundary` [#1399](https://github.com/lapce/floem/pull/1399).
 - Editor: it fills the room it is given when that grows [#893](https://github.com/lapce/floem/pull/893).
