@@ -1432,4 +1432,51 @@ mod tests {
         assert_eq!(height(|s| s.max_height(1000.0)), full);
         assert_eq!(height(|s| s.height(1000.0)), full);
     }
+
+    /// Where the focus is after Tab, or Shift+Tab with `backwards`, in an open list. The dropdown
+    /// stands between two stops.
+    fn after_tab_in_a_list(backwards: bool) -> &'static str {
+        let root = TestRoot::new();
+        let stop = || Empty::new().style(|s| s.size(20.0, 20.0).keyboard_navigable());
+        let (first, before, after, last) = (stop(), stop(), stop(), stop());
+        let dropdown = Dropdown::new(1, 1..=3).style(|s| s.width(80.0));
+        let (dropdown_id, first_id) = (dropdown.view_id(), first.view_id());
+        let names = [
+            (first_id, "first"),
+            (before.view_id(), "before"),
+            (dropdown_id, "dropdown"),
+            (after.view_id(), "after"),
+            (last.view_id(), "last"),
+        ];
+        let view = Stack::vertical().children((first, before, dropdown, after, last));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 300.0);
+        harness.rebuild();
+        dropdown_id.request_focus();
+        harness.rebuild();
+        let settle = |harness: &mut HeadlessHarness| {
+            harness.settle().unwrap();
+            harness.advance_clock(std::time::Duration::from_millis(100));
+            harness.settle().unwrap();
+        };
+        harness.key_press(Key::Character(" ".into()), Code::Space, Modifiers::empty());
+        settle(&mut harness);
+        assert!(
+            names.iter().all(|&(id, _)| !harness.is_focused(id)),
+            "the list has the focus"
+        );
+        let modifiers = match backwards {
+            true => Modifiers::SHIFT,
+            false => Modifiers::empty(),
+        };
+        harness.key_press(Key::Named(NamedKey::Tab), Code::Tab, modifiers);
+        settle(&mut harness);
+        let focused = names.iter().find(|&&(id, _)| harness.is_focused(id));
+        focused.map_or("none", |&(_, name)| name)
+    }
+
+    #[test]
+    fn tab_in_an_open_list_goes_on_from_its_dropdown() {
+        assert_eq!(after_tab_in_a_list(false), "after");
+        assert_eq!(after_tab_in_a_list(true), "dropdown");
+    }
 }

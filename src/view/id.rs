@@ -1415,11 +1415,13 @@ impl ViewId {
     /// This is useful for overlays that are children of the window root but should pull their style cx from the creating view
     pub fn set_style_parent(&self, parent_id: ViewId) {
         self.state().borrow_mut().style_cx_parent = Some(parent_id);
+        crate::bump_focus_nav_meta_revision();
     }
 
     /// Clear the custom style parent
     pub fn clear_style_parent(&self) {
         self.state().borrow_mut().style_cx_parent = None;
+        crate::bump_focus_nav_meta_revision();
     }
 
     /// Registers a `ParentView` call on this view and returns its index. Its children keep its

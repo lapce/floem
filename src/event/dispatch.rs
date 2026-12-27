@@ -3167,6 +3167,39 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_overlay_of_the_window_tabs_behind_its_style_parent() {
+        let root = TestRoot::new();
+        let stop = || Empty::new().style(|s| s.size(20.0, 20.0).keyboard_navigable());
+        let (a, in_a, b, of_a, of_a_too, of_none) =
+            (stop(), stop(), stop(), stop(), stop(), stop());
+        let ids = [&a, &in_a, &of_a, &of_a_too, &b, &of_none].map(|view| view.view_id());
+        let [_, _, of_a_id, of_a_too_id, _, _] = ids;
+        let owner = Stack::new().children((a, in_a));
+        let owner_id = owner.view_id();
+        let mut harness =
+            HeadlessHarness::new_with_size(root, Stack::new().children((owner, b)), 100.0, 100.0);
+        let window = owner_id.window();
+        for overlay in [of_none, of_a, of_a_too] {
+            window.add_overlay(|| overlay);
+        }
+        of_a_id.set_style_parent(owner_id);
+        of_a_too_id.set_style_parent(owner_id);
+        harness.rebuild();
+
+        let tabbed = |harness: &mut HeadlessHarness| {
+            ids.map(|_| {
+                press_tab(harness);
+                let at = ids.iter().position(|&id| harness.is_focused(id));
+                at.expect("a stop has the focus")
+            })
+        };
+        assert_eq!(tabbed(&mut harness), [0, 1, 2, 3, 4, 5]);
+        of_a_id.clear_style_parent();
+        // Behind the last overlay now, from which Tab goes on.
+        assert_eq!(tabbed(&mut harness), [2, 0, 1, 3, 4, 5]);
+    }
+
     /// Moves `child`'s box under `new_parent`'s, after its children, leaving the view tree as it is.
     fn move_box(harness: &mut HeadlessHarness, child: ViewId, new_parent: ViewId) {
         child

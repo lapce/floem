@@ -399,6 +399,23 @@ impl ViewStorage {
         }
     }
 
+    /// The child views of a window's `root` that have a style parent in the window, each behind that
+    /// view.
+    pub(crate) fn children_with_style_parent(
+        &self,
+        root: ElementId,
+    ) -> SmallVec<[(ElementId, ElementId); 4]> {
+        let root = root.owning_id();
+        let children = self.children.get(root).into_iter().flatten();
+        children
+            .filter_map(|&child| {
+                let owner = self.states.get(child)?.borrow().style_cx_parent?;
+                let is_below = owner != root && self.root.get(owner) == Some(&root);
+                is_below.then_some((self.view_element(owner)?, self.view_element(child)?))
+            })
+            .collect()
+    }
+
     /// Appends what is directly below `element`: the parts that its view makes itself, in box
     /// order, then its child views in the order they stand in, wherever their boxes are.
     pub(crate) fn ordered_children(

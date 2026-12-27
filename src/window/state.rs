@@ -97,12 +97,14 @@ fn build_focus_space_for_scope<'a>(
 }
 
 /// Calls `visit` with each element from `root` down and how deep it is, a view before the views in
-/// it, and those in the order they stand in. It ends when `visit` returns `false`.
+/// it, and those in the order they stand in. An overlay with a style parent comes right behind that
+/// view and what is in it. It ends when `visit` returns `false`.
 fn walk_views(
     tree: &mut BoxTree,
     root: ElementId,
     mut visit: impl FnMut(&mut BoxTree, ElementId, u8) -> bool,
 ) {
+    let owned = VIEW_STORAGE.with_borrow(|storage| storage.children_with_style_parent(root));
     let mut stack = vec![(root, 0u8)];
     let mut children = SmallVec::<[ElementId; 16]>::new();
     while let Some((element, depth)) = stack.pop() {
@@ -112,9 +114,14 @@ fn walk_views(
         if !visit(tree, element, depth) {
             return;
         }
+        let overlays = owned.iter().rev().filter(|(owner, _)| *owner == element);
+        stack.extend(overlays.map(|&(_, overlay)| (overlay, depth)));
         let next_depth = depth.saturating_add(1);
         children.clear();
         VIEW_STORAGE.with_borrow(|storage| storage.ordered_children(tree, element, &mut children));
+        if element == root {
+            children.retain(|child| owned.iter().all(|(_, overlay)| overlay != child));
+        }
         stack.extend(children.iter().rev().map(|&child| (child, next_depth)));
     }
 }
