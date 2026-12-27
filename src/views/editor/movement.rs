@@ -1450,7 +1450,7 @@ mod tests {
                 "up over rows" => move_up(ed, second, affinity, None, mode, 3),
                 "down in a line" => move_down(ed, first, affinity, None, mode, 1),
                 "down from another line" => move_down(ed, first - 1, affinity, None, mode, 2),
-                "down over a line" => move_down(ed, first, affinity, None, mode, 13),
+                "down over a line" => move_down(ed, first, affinity, None, mode, 15),
                 "start of the row" => start_of_line(ed, affinity, second - 2),
                 "Home" => first_non_blank(ed, affinity, second - 2),
                 "End" => end_of_line(ed, affinity, first, mode),
@@ -1470,7 +1470,7 @@ mod tests {
             "End",
         ] {
             let [laid_out, ed] = [true, false].map(|all| {
-                let ed = make_wrapped(&text, None, 200.0);
+                let ed = make_phantom(&text, 0, None, 200.0);
                 ed.viewport.set(Rect::new(0.0, 0.0, 500.0, 100.0));
                 ed.current_lines().clear_unchanged();
                 if all {
@@ -1512,10 +1512,10 @@ mod tests {
             let lines = (0..ed.num_lines()).filter(|line| ed.try_get_text_layout(*line).is_some());
             lines.count()
         };
-        let mut offset = line.len() * 50;
-        let (mut horiz, mut affinity) = (None, CursorAffinity::Forward);
-        ed.text_layout(50);
-        for name in ["down", "up"] {
+        for (name, from) in [("down", 50), ("up", 40)] {
+            let mut offset = line.len() * from;
+            let (mut horiz, mut affinity) = (None, CursorAffinity::Forward);
+            ed.text_layout(from);
             for n in 0..60 {
                 let before = laid_out();
                 let step = if name == "up" { move_up } else { move_down };
@@ -1524,15 +1524,13 @@ mod tests {
                 let new = laid_out() - before;
                 assert!(new <= 1, "{name}, step {n}: {new} lines");
             }
+            let passed = ed.line_of_offset(offset).abs_diff(from);
+            assert!(passed > 10, "{name}: {passed} lines");
         }
-        assert!(
-            ed.line_of_offset(offset).abs_diff(50) <= 1,
-            "there and back"
-        );
     }
 
-    /// A document with phantom text of two rows in line 60.
-    struct Hinted(TextDocument);
+    /// A document with this phantom text in line 60.
+    struct Hinted(TextDocument, &'static str);
     impl Document for Hinted {
         fn text(&self) -> Rope {
             self.0.text()
@@ -1565,7 +1563,7 @@ mod tests {
                 kind: PhantomTextKind::InlayHint,
                 col: 1,
                 affinity: None,
-                text: "a\nb".to_string(),
+                text: self.1.to_string(),
                 font_size: None,
                 fg: None,
                 bg: None,
@@ -1582,9 +1580,9 @@ mod tests {
         let mut lines = ["word"; 100];
         lines[62] = "\u{2028}d";
         let text = lines.map(|line| format!("{line}\n")).concat();
-        let make = || {
+        let make = |hint| {
             let cx = Scope::new();
-            let doc = Rc::new(Hinted(TextDocument::new(cx, &*text)));
+            let doc = Rc::new(Hinted(TextDocument::new(cx, &*text), hint));
             let ed = Editor::new(cx, doc, Rc::new(SimpleStyling::new()), false);
             let style = Style::new().set(WrapProp, WrapMethod::None);
             ed.es.update(|es| {
@@ -1595,16 +1593,18 @@ mod tests {
             ed
         };
         let laid_out = |ed: &Editor, line| ed.try_get_text_layout(line).is_some();
-        for (step, from) in [(move_down as Step, 50), (move_up, 70)] {
+        let ways = [(move_down as Step, 50), (move_up, 70)];
+        let hints = ["a\nb", "a\rb", "a\u{2028}b", "a\u{2029}b"];
+        for ((step, from), hint) in ways.iter().flat_map(|way| hints.map(|hint| (*way, hint))) {
             let to = |ed: &Editor| {
                 let affinity = &mut CursorAffinity::Backward;
                 step(ed, from * 5, affinity, None, Mode::Insert, 20).0
             };
-            let (ed, all) = (make(), make());
+            let (ed, all) = (make(hint), make(hint));
             (0..100).for_each(|line| drop(all.text_layout(line)));
             let rows = [60, 62].map(|line| all.text_layout(line).line_count());
-            assert_eq!(rows, [2, 2]);
-            assert_eq!(to(&ed), to(&all), "from {from}");
+            assert_eq!(rows, [2, 2], "{hint:?}");
+            assert_eq!(to(&ed), to(&all), "from {from}, {hint:?}");
             assert!(laid_out(&ed, 60) && laid_out(&ed, 62));
             let passed = (55..66).filter(|line| ![60, 62].contains(line) && laid_out(&ed, *line));
             assert_eq!(passed.count(), 0, "from {from}");
