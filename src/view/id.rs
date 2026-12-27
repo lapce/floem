@@ -1413,13 +1413,18 @@ impl ViewId {
 
     /// Set the custom style parent to make it so that a view will pull it's style context from a different parent.
     /// This is useful for overlays that are children of the window root but should pull their style cx from the creating view
+    ///
+    /// Tab goes by it too: an overlay of the window comes right behind its style parent and what is
+    /// in that, and one without a style parent behind the app's view.
     pub fn set_style_parent(&self, parent_id: ViewId) {
         self.state().borrow_mut().style_cx_parent = Some(parent_id);
+        crate::bump_focus_nav_meta_revision();
     }
 
     /// Clear the custom style parent
     pub fn clear_style_parent(&self) {
         self.state().borrow_mut().style_cx_parent = None;
+        crate::bump_focus_nav_meta_revision();
     }
 
     /// Registers a `ParentView` call on this view and returns its index. Its children keep its
