@@ -1312,4 +1312,58 @@ mod tests {
         assert!(harness.is_focused(second));
         assert_eq!(selected(1), 0..3, "asked for with the focus");
     }
+
+    #[test]
+    fn a_dialog_that_closes_gives_an_input_the_focus_and_selects_nothing() {
+        use crate::style::FocusScope;
+        use crate::views::{Empty, dyn_container};
+        use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+        let root = TestRoot::new();
+        let is_open = RwSignal::new(false);
+        let input =
+            TextInput::new("one").style(|s| s.width(200.0).height(30.0).keyboard_navigable());
+        let (edit, id) = (input.edit.clone(), input.view_id());
+        let dialog = dyn_container(
+            move || is_open.get(),
+            move |is_open| {
+                if !is_open {
+                    return Empty::new().into_any();
+                }
+                let buttons = [(); 2]
+                    .map(|()| Empty::new().style(|s| s.size(50.0, 20.0).keyboard_navigable()));
+                buttons[0].view_id().request_focus();
+                Stack::new()
+                    .children(buttons)
+                    .style(|s| s.focus_scope(FocusScope::new().restore_focus(true).contain(true)))
+                    .into_any()
+            },
+        );
+        let view = Stack::vertical()
+            .children((input.into_any(), dialog.into_any()))
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+        harness.rebuild();
+        let mut press = |harness: &mut HeadlessHarness, key| {
+            harness.key_press(Key::Named(key), Code::Unidentified, Modifiers::empty());
+            harness.rebuild();
+        };
+        for by_tab in [true, false] {
+            if by_tab {
+                press(&mut harness, NamedKey::Tab);
+                press(&mut harness, NamedKey::End);
+            } else {
+                harness.click(190.0, 15.0);
+            }
+            assert!(harness.is_focused(id));
+            is_open.set(true);
+            harness.rebuild();
+            assert!(!harness.is_focused(id), "the dialog has it");
+            press(&mut harness, NamedKey::Tab);
+            is_open.set(false);
+            harness.rebuild();
+            assert!(harness.is_focused(id), "by tab: {by_tab}");
+            let selected = edit.borrow().field().selected().range();
+            assert_eq!(selected, 3..3, "by tab: {by_tab}");
+        }
+    }
 }
