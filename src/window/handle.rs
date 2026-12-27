@@ -653,7 +653,9 @@ impl WindowHandle {
             if self.has_pending_updates() {
                 self.update_before_input();
             }
-        } else if matches!(event, Event::Key(_) | Event::Ime(_)) && self.focus_waits_for_style() {
+        } else if matches!(event, Event::Key(_) | Event::Ime(_))
+            && self.key_target_waits_for_style()
+        {
             self.settle_styles(MAX_UPDATE_ROUNDS);
             self.settle_input();
         }
@@ -690,15 +692,15 @@ impl WindowHandle {
         }
     }
 
-    /// Whether a view that a key goes to may be about to hide or be disabled: the one with the focus
-    /// or one around it.
-    fn focus_waits_for_style(&self) -> bool {
+    /// Whether a view that a key goes to may be about to hide or be disabled: its target or one
+    /// around it.
+    fn key_target_waits_for_style(&self) -> bool {
         let waiting = &self.window_state.style_dirty;
         if waiting.is_empty() {
             return false;
         }
-        let path = self.window_state.focus_state.current_path();
-        path.iter().any(|id| waiting.contains_key(&id.owning_id()))
+        let target = self.window_state.key_target().map(|id| id.owning_id());
+        std::iter::successors(target, |view| view.parent()).any(|view| waiting.contains_key(&view))
     }
 
     /// Handles what the last event left for the update that the next event is to meet.
@@ -6644,6 +6646,39 @@ mod burst_tests {
 
     fn named(harness: &mut HeadlessHarness, key: NamedKey, code: Code, modifiers: Modifiers) {
         harness.key_press(Key::Named(key), code, modifiers);
+    }
+
+    #[test]
+    fn an_app_view_that_a_key_disables_hears_no_second_one() {
+        for is_focused in [false, true] {
+            for (key, code) in [(NamedKey::F1, Code::F1), (NamedKey::Enter, Code::Enter)] {
+                let root = TestRoot::new();
+                let log = Log::default();
+                let heard = log.clone();
+                let is_done = RwSignal::new(false);
+                let view = Stack::new()
+                    .style(move |s| {
+                        s.size(SIDE, SIDE)
+                            .keyboard_navigable()
+                            .set_disabled(is_done.get())
+                    })
+                    .on_event_stop(listener::KeyDown, move |_, _| {
+                        heard.borrow_mut().push("app".into());
+                        is_done.set(true);
+                    });
+                let id = view.view_id();
+                let mut harness = burst(view, root);
+                if is_focused {
+                    id.request_focus();
+                }
+                harness.rebuild();
+                harness.queue_events(true);
+                for _ in 0..2 {
+                    named(&mut harness, key, code, Modifiers::empty());
+                }
+                assert_eq!(read(&log), ["app"], "{key:?}, focused: {is_focused}");
+            }
+        }
     }
 
     #[test]
