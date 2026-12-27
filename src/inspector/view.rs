@@ -477,7 +477,7 @@ fn view_tree(
                 .min_size(0., 0.)
                 .class(RowClass, |s| {
                     s.width_full()
-                        .hover(|s| s.with_theme(|s, t| s.background(t.bg_elevated())))
+                        .hover(|s| s.with_theme(|s, t| s.background(t.bg_hover())))
                 })
         }),
     )
