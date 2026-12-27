@@ -581,10 +581,12 @@ impl<'a> GlobalEventCx<'a> {
         Effect::batch(move || RouteCx::new_lifecycle(&mut self).update_hover_from_path(path));
     }
 
-    /// Update focus to a specific element without dispatching an event to views.
-    pub fn update_focus(mut self, element_id: ElementId, keyboard_navigation: bool) {
+    /// Gives `element_id` the focus because the app asks for it, without dispatching an event to
+    /// views. The focus shows as the one before it did.
+    pub fn update_focus(mut self, element_id: ElementId) {
         Effect::batch(move || {
-            RouteCx::new_lifecycle(&mut self).update_focus(element_id, keyboard_navigation)
+            let shows = self.window_state.keyboard_navigation;
+            RouteCx::new_lifecycle(&mut self).move_focus(element_id, shows, false)
         });
     }
 
@@ -1715,14 +1717,20 @@ impl RouteCx<'_, '_> {
 impl RouteCx<'_, '_> {
     /// Update focus to a new element, firing FocusGained/FocusLost events.
     pub fn update_focus(&mut self, element_id: ElementId, keyboard_navigation: bool) {
+        self.move_focus(element_id, keyboard_navigation, keyboard_navigation);
+    }
+
+    /// `keyboard_navigation` is whether the focus shows as the keyboard's, and `by_keyboard` whether
+    /// a key moves it there.
+    fn move_focus(&mut self, element_id: ElementId, keyboard_navigation: bool, by_keyboard: bool) {
         let new_focus = self.resolve_focus_targets(element_id, |box_tree, id| {
-            if keyboard_navigation {
+            if by_keyboard {
                 Self::is_effectively_keyboard_navigable(box_tree, id)
             } else {
                 Self::is_effectively_focusable(box_tree, id)
             }
         });
-        self.set_focus_path(new_focus, keyboard_navigation);
+        self.set_focus_path(new_focus, keyboard_navigation, by_keyboard);
     }
 
     /// Gives the focus to what a press on `hit` is for: the nearest view from there up that can
@@ -1732,13 +1740,14 @@ impl RouteCx<'_, '_> {
             Self::is_effectively_focusable(box_tree, id)
                 && !id.owning_id().has_disabled_pointer(listener::PointerDown)
         });
-        self.set_focus_path(new_focus, false);
+        self.set_focus_path(new_focus, false, false);
     }
 
     fn set_focus_path(
         &mut self,
         mut new_focus: SmallVec<[ElementId; 16]>,
         keyboard_navigation: bool,
+        by_keyboard: bool,
     ) {
         new_focus.reverse();
 
@@ -1815,7 +1824,7 @@ impl RouteCx<'_, '_> {
                     target: new_focus,
                     phases: Phases::STANDARD,
                 },
-                Event::Focus(FocusEvent::Gained(keyboard_navigation)),
+                Event::Focus(FocusEvent::Gained(by_keyboard)),
             ));
         }
 
@@ -1986,7 +1995,7 @@ impl RouteCx<'_, '_> {
                     target: new_focus,
                     phases: Phases::STANDARD,
                 },
-                Event::Focus(FocusEvent::Gained(keyboard_navigation)),
+                Event::Focus(FocusEvent::Gained(false)),
             ));
         }
         self.gcx.window_state.keyboard_navigation = keyboard_navigation;
@@ -4440,6 +4449,32 @@ mod focus_visible_tests {
             }
             panic!("Tab never reached {id:?}");
         }
+    }
+
+    #[test]
+    fn an_app_focuses_a_view_after_tab_that_tab_passes_over() {
+        let root = TestRoot::new();
+        let navigable = || Empty::new().style(|s| s.size(10., 10.).keyboard_navigable());
+        let views = [
+            navigable(),
+            Empty::new().style(|s| s.size(10., 10.).focusable()),
+            navigable(),
+        ];
+        let [first, passed_over, last] = views.each_ref().map(|view| view.view_id());
+        let view = Stack::horizontal().children(views);
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 100.);
+        harness.rebuild();
+        let tab = |harness: &mut HeadlessHarness| {
+            harness.key_down(Key::Named(NamedKey::Tab), Code::Tab, Modifiers::empty());
+            harness.rebuild();
+        };
+        tab(&mut harness);
+        assert!(harness.is_focused(first));
+        tab(&mut harness);
+        assert!(harness.is_focused(last), "Tab passes over it");
+        passed_over.request_focus();
+        harness.rebuild();
+        assert!(harness.is_focused(passed_over));
     }
 
     #[test]

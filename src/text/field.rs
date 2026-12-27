@@ -400,6 +400,12 @@ impl TextField {
         self.place(range.end, self.resting(), true);
     }
 
+    /// Whether the letter at a point is selected.
+    pub fn selects_at(&self, point: Point) -> bool {
+        let range = self.selected.range();
+        !range.is_empty() && range.contains(&self.lines.letter_at(point))
+    }
+
     /// Selects up to a point.
     pub fn drag(&mut self, point: Point) {
         self.commit_preedit();

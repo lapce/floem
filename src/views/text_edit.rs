@@ -9,6 +9,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use floem_editor_core::editor::EditType;
+use floem_reactive::Emitter;
 use floem_renderer::Renderer;
 use peniko::color::palette;
 use peniko::kurbo::{Point, Rect, Size};
@@ -104,9 +105,84 @@ struct Finger {
     lifted: Option<u8>,
 }
 
+/// Edits a [`TextInput`](super::TextInput) or a [`TextArea`](super::TextArea) from outside of it,
+/// such as from a menu or a button.
+///
+/// It comes from the field's `handle`, before the field goes into the views, and can be copied.
+///
+/// ```rust
+/// # use floem::prelude::*;
+/// use floem::menu::Menu;
+///
+/// let name = RwSignal::new(String::new());
+/// let input = TextInput::new_rw(name);
+/// let handle = input.handle();
+/// input.context_menu(move || {
+///     Menu::new()
+///         .item("Cut", |item| item.action(move || handle.cut()))
+///         .item("Copy", |item| item.action(move || handle.copy()))
+///         .item("Paste", |item| item.action(move || handle.paste()))
+///         .separator()
+///         .item("Select All", |item| item.action(move || handle.select_all()))
+/// });
+/// ```
+///
+/// A right click leaves the selection if it is in it, and else puts the caret where it is.
+///
+/// Each does what its key does in the field, and tells of a change as that does. It is done once
+/// the window handles what it was asked for, soon after the call, and in the order of the calls: a
+/// read of the clipboard right after [`copy`](Self::copy) has what was there before.
+/// The field need not have the focus, and does not get it. One that is disabled only selects and
+/// copies, and with one that is gone nothing happens.
+#[derive(Clone, Copy, Debug)]
+pub struct TextFieldHandle {
+    field: ViewId,
+    /// Comes to the field as a value does that is set beside it: in the order of the calls.
+    asks: Emitter<KeyCommand>,
+}
+
+impl TextFieldHandle {
+    /// Puts the selected text on the clipboard and takes it out of the field.
+    pub fn cut(&self) {
+        self.ask(KeyCommand::Cut);
+    }
+
+    /// Puts the selected text on the clipboard.
+    pub fn copy(&self) {
+        self.ask(KeyCommand::Copy);
+    }
+
+    /// Puts the clipboard's text in, in place of the selected text.
+    pub fn paste(&self) {
+        self.ask(KeyCommand::Paste);
+    }
+
+    /// Selects the whole text.
+    pub fn select_all(&self) {
+        self.ask(KeyCommand::SelectAll);
+    }
+
+    /// Takes back the last step of what was edited.
+    pub fn undo(&self) {
+        self.ask(KeyCommand::Undo);
+    }
+
+    /// Does again what was undone last.
+    pub fn redo(&self) {
+        self.ask(KeyCommand::Redo);
+    }
+
+    fn ask(&self, command: KeyCommand) {
+        if self.field.is_valid() {
+            self.asks.emit(command);
+        }
+    }
+}
+
 pub(crate) struct TextEdit {
     /// The view that has the focus.
     id: ViewId,
+    handle: TextFieldHandle,
     field: TextField,
     one_line: bool,
     /// The event that tells of a change, with the text.
@@ -145,6 +221,8 @@ impl TextEdit {
     ) -> Rc<RefCell<Self>> {
         id.state().borrow_mut().switches_input_method = true;
         let text = value.follow(move |value| id.update_state(Message::Value(value)));
+        let asks = Emitter::new();
+        asks.on(move |command: &KeyCommand| id.update_state(command.clone()));
         let style = LineStyle {
             attrs: AttrsList::new(Attrs::new()),
             align: None,
@@ -153,6 +231,7 @@ impl TextEdit {
         };
         Rc::new(RefCell::new(Self {
             id,
+            handle: TextFieldHandle { field: id, asks },
             field: TextField::new(&text, one_line, style, None),
             one_line,
             changed_event,
@@ -173,6 +252,10 @@ impl TextEdit {
             blink: None,
             input_window: None,
         }))
+    }
+
+    pub fn handle(&self) -> TextFieldHandle {
+        self.handle
     }
 
     pub fn text(&self) -> String {
@@ -369,10 +452,9 @@ impl TextEdit {
 
     /// What the text is written in, where the placeholder's own look does not say otherwise.
     fn attrs(&self, placeholder: Option<&PlaceholderLook>) -> AttrsList {
-        let mut attrs = Attrs::new().font_size(self.font.size() as f32);
-        if !self.one_line {
-            attrs = attrs.line_height(self.look.line_height());
-        }
+        let mut attrs = Attrs::new()
+            .font_size(self.font.size() as f32)
+            .line_height(self.look.line_height());
         let style = placeholder.and_then(|look| look.font_style());
         if let Some(style) = style.or(self.font.style()) {
             attrs = attrs.font_style(style);
@@ -474,7 +556,7 @@ impl TextEdit {
     /// selection may have changed: the view lays out, brings the caret into view and calls
     /// [`place_input_window`](Self::place_input_window), and then returns what this returns.
     pub fn event(&mut self, cx: &mut EventCx<'_>, place: &Place) -> Option<EventPropagation> {
-        self.act(cx, |edit, cx| edit.handle(cx, place))
+        self.act(cx, |edit, cx| edit.answer(cx, place))
     }
 
     /// Puts in a line break, as [`event`](Self::event) would.
@@ -493,17 +575,7 @@ impl TextEdit {
         handle: impl FnOnce(&mut Self, &mut EventCx<'_>) -> Option<EventPropagation>,
     ) -> Option<EventPropagation> {
         let mut done = handle(self, cx);
-        if std::mem::take(&mut self.changed) {
-            self.id.route_event_with_caused_by(
-                (self.changed_event)(self.text()),
-                RouteKind::Directed {
-                    target: self.id.element_id(),
-                    phases: Phases::TARGET,
-                },
-                Some(cx.event.clone()),
-            );
-            self.told = Some(cx.window_state.turn);
-            self.id.request_semantics();
+        if self.tell(cx.window_state.turn, || Some(cx.event.clone())) {
             done = done.or(Some(EventPropagation::Stop));
         }
         if done.is_some() {
@@ -512,7 +584,40 @@ impl TextEdit {
         done
     }
 
-    fn handle(&mut self, cx: &mut EventCx<'_>, place: &Place) -> Option<EventPropagation> {
+    /// Tells of the text if it was changed. Returns whether it was.
+    fn tell(&mut self, turn: u64, caused_by: impl FnOnce() -> Option<Event>) -> bool {
+        let changed = std::mem::take(&mut self.changed);
+        if changed {
+            self.id.route_event_with_caused_by(
+                (self.changed_event)(self.text()),
+                RouteKind::Directed {
+                    target: self.id.element_id(),
+                    phases: Phases::TARGET,
+                },
+                caused_by(),
+            );
+            self.told = Some(turn);
+            self.id.request_semantics();
+        }
+        changed
+    }
+
+    /// Does what a [`TextFieldHandle`] asks. Returns whether the view does after it what it does
+    /// after an [`event`](Self::event).
+    pub fn run_command(&mut self, cx: &mut UpdateCx<'_>, command: KeyCommand) -> bool {
+        let edits = !matches!(command, KeyCommand::Copy | KeyCommand::SelectAll);
+        if edits && self.id.is_disabled() {
+            return false;
+        }
+        let ran = self.run(command);
+        let done = self.tell(cx.window_state.turn, || None) || ran;
+        if done {
+            self.acted_at = now_here();
+        }
+        done
+    }
+
+    fn answer(&mut self, cx: &mut EventCx<'_>, place: &Place) -> Option<EventPropagation> {
         if let Some(action) = AccessibilityAction::extract(&cx.event) {
             return self.perform(&action.request);
         }
@@ -547,6 +652,19 @@ impl TextEdit {
                 let select = state.modifiers.contains(Modifiers::SHIFT);
                 self.press(in_text(point), state.count, select);
                 Some(EventPropagation::Stop)
+            }
+            // A menu may open for what is selected.
+            Event::Pointer(PointerEvent::Down(PointerButtonEvent {
+                button: Some(PointerButton::Secondary),
+                state,
+                ..
+            })) => {
+                let point = in_text(state.logical_point());
+                if self.field.selects_at(point) {
+                    return None;
+                }
+                self.press(point, 1, false);
+                Some(EventPropagation::Continue)
             }
             Event::Pointer(PointerEvent::Move(moved)) => {
                 self.finger.take_if(|finger| {
@@ -620,10 +738,6 @@ impl TextEdit {
                     self.flush_input_method();
                     return Some(EventPropagation::Stop);
                 }
-                if event.key == Key::Named(NamedKey::Escape) {
-                    self.id.clear_focus();
-                    return Some(EventPropagation::Stop);
-                }
                 let command = command(System::HERE, event, place.page)?;
                 self.run(command).then_some(EventPropagation::Stop)
             }
@@ -665,7 +779,8 @@ impl TextEdit {
         self.drag.take_if(|drag| drag.pointer == pointer.pointer_id);
     }
 
-    /// Does what a key asks. Returns whether the key is used up.
+    /// Does what a key asks. Returns whether the key is used up. One of the clipboard or of undo is
+    /// also with nothing to do, or the app would do it to something else.
     fn run(&mut self, command: KeyCommand) -> bool {
         self.commit_preedit();
         match command {
@@ -681,15 +796,18 @@ impl TextEdit {
                 self.changed |= self.field.delete_selected(EditType::Cut);
             }
             KeyCommand::Paste => {
-                let Ok(text) = Clipboard::get_contents() else {
-                    return false;
-                };
-                return self.edit(|field| !text.is_empty() && field.paste(&text));
+                if let Ok(text) = Clipboard::get_contents() {
+                    self.edit(|field| !text.is_empty() && field.paste(&text));
+                }
             }
             KeyCommand::Type(text) => return self.edit(|field| field.type_text(&text)),
             KeyCommand::Delete(motion) => return self.edit(|field| field.delete(motion)),
-            KeyCommand::Undo => return self.edit(TextField::undo),
-            KeyCommand::Redo => return self.edit(TextField::redo),
+            KeyCommand::Undo => {
+                self.edit(TextField::undo);
+            }
+            KeyCommand::Redo => {
+                self.edit(TextField::redo);
+            }
         }
         true
     }

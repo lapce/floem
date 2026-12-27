@@ -6,14 +6,15 @@ use std::rc::Rc;
 use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
 use peniko::kurbo::Point;
 use taffy::AvailableSpace;
-use ui_events::keyboard::{Key, KeyState, KeyboardEvent, NamedKey};
+use ui_events::keyboard::{Key, KeyState, KeyboardEvent, Modifiers, NamedKey};
 
 use super::Decorators;
-use super::text_edit::{Place, TextEdit};
+use super::text_edit::{Place, TextEdit, TextFieldHandle};
 use crate::context::{EventCx, PaintCx, StyleCx, UpdateCx};
 use crate::event::{
-    Event, EventPropagation, KeyEvent, Phase, Phases, RouteKind, TextOverflowChanged,
+    CustomEvent, Event, EventPropagation, KeyEvent, Phase, Phases, RouteKind, TextOverflowChanged,
 };
+use crate::text::keys::KeyCommand;
 use crate::view::{IntoText, IntoValue, LayoutNodeCx, View};
 use crate::{ViewId, custom_event, style_class};
 
@@ -166,7 +167,8 @@ impl TextInput {
         })
     }
 
-    /// Runs `on_enter` with the text each time Enter is pressed in the input.
+    /// Runs `on_enter` with the text each time Enter is pressed in the input. Enter with Shift or
+    /// another key held goes on to the views around it, as Enter does in an input without this.
     ///
     /// It is [`on_event_stop`](Decorators::on_event_stop) with [`TextInputEnter`]. Each call adds
     /// a handler.
@@ -179,6 +181,19 @@ impl TextInput {
         self.on_event_stop(TextInputEnter::listener(), move |_cx, text| {
             on_enter(text.clone())
         })
+    }
+
+    /// Something to cut, copy, paste, select and undo with from outside, as from a menu. See
+    /// [`TextFieldHandle`].
+    pub fn handle(&self) -> TextFieldHandle {
+        self.edit.borrow().handle()
+    }
+
+    /// Whether something listens for the input's Enter.
+    fn tells_enter(&self) -> bool {
+        let state = self.id.state();
+        let listeners = &state.borrow().event_listeners;
+        listeners.contains_key(&<TextInputEnter as CustomEvent>::listener_key())
     }
 
     fn lay_out_again(&self) {
@@ -353,6 +368,13 @@ impl View for TextInput {
             self.id.request_paint();
             return;
         }
+        if let Some(command) = state.downcast_ref::<KeyCommand>() {
+            if self.edit.borrow_mut().run_command(cx, command.clone()) {
+                self.refresh();
+                self.show_caret();
+            }
+            return;
+        }
         let updated = self.edit.borrow_mut().update(cx, state);
         match updated {
             Ok(true) => {
@@ -373,10 +395,15 @@ impl View for TextInput {
                 KeyboardEvent {
                     state: KeyState::Down,
                     key: Key::Named(NamedKey::Enter),
+                    modifiers,
                     ..
                 },
             ..
         }) = &cx.event
+            && !modifiers.intersects(
+                Modifiers::SHIFT | Modifiers::CONTROL | Modifiers::ALT | Modifiers::META,
+            )
+            && self.tells_enter()
             && cx.window_state.is_focused(self.id)
             && !self.edit.borrow().is_composing()
         {
@@ -1024,6 +1051,318 @@ mod tests {
             };
             assert!(!disabled(""), "nothing composed");
             assert!(disabled("ni"));
+        }
+    }
+
+    #[test]
+    fn a_text_input_follows_its_line_height() {
+        use crate::text::LineHeightValue;
+        let height = RwSignal::new(20.0);
+        for text in ["hi", ""] {
+            let (mut harness, probe, _) = {
+                let root = TestRoot::new();
+                let buffer = RwSignal::new(text.to_string());
+                let input = TextInput::new_rw(buffer)
+                    .placeholder("Name")
+                    .style(move |s| {
+                        s.padding(0.0)
+                            .border(0.0)
+                            .width(200.0)
+                            .line_height(LineHeightValue::Pt(height.get()))
+                    });
+                let probe = Probe {
+                    id: input.view_id(),
+                    edit: input.edit.clone(),
+                    text_node: input.text_node,
+                };
+                let view = Stack::vertical().children((input,)).into_view();
+                (
+                    HeadlessHarness::new_with_size(root, view, 400.0, 400.0),
+                    probe,
+                    buffer,
+                )
+            };
+            for pt in [20.0, 44.0] {
+                height.set(pt);
+                harness.rebuild();
+                let what = format!("{text:?} at {pt}");
+                assert_eq!(probe.id.local_rect().height(), f64::from(pt), "{what}");
+                let caret = probe.edit.borrow().caret_rect(Point::ZERO);
+                assert_eq!(caret.height(), f64::from(pt), "the caret of {what}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_menu_of_an_input_cuts_by_its_handle() {
+        let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+        let root = TestRoot::new();
+        let text = RwSignal::new("one two".to_string());
+        let input = TextInput::new_rw(text).style(|s| s.width(200.0).height(30.0));
+        let handle = input.handle();
+        let mut harness = HeadlessHarness::new_with_size(root, input.into_view(), 400.0, 200.0);
+        harness.rebuild();
+        harness.double_click(5.0, 15.0);
+        harness.secondary_click(5.0, 15.0);
+        handle.cut();
+        harness.rebuild();
+        assert_eq!(text.get_untracked(), " two");
+        assert_eq!(crate::Clipboard::get_contents().unwrap(), "one");
+        harness.secondary_click(190.0, 15.0);
+        handle.paste();
+        harness.rebuild();
+        assert_eq!(text.get_untracked(), " twoone");
+    }
+
+    #[test]
+    fn what_a_handle_pastes_leaves_the_caret_in_view() {
+        let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+        let (mut harness, probe, _) = placed_input("one", |s| s.width(60.0).height(30.0));
+        let handle = probe.edit.borrow().handle();
+        harness.click(30.0, 15.0);
+        harness.rebuild();
+        let text_from = probe.drawn(&mut harness).x;
+        crate::Clipboard::set_contents("longer than the input is".into()).unwrap();
+        handle.paste();
+        harness.rebuild();
+        let caret = {
+            let from = probe.drawn(&mut harness);
+            probe.edit.borrow().caret_rect(Point::new(from.x, 0.0))
+        };
+        let content = probe.id.local_content_rect();
+        assert!(probe.drawn(&mut harness).x < text_from - 30.0, "scrolled");
+        assert!(
+            (content.x0..=content.x1).contains(&caret.x0),
+            "{caret:?} in {content:?}"
+        );
+    }
+
+    #[test]
+    fn a_right_press_is_heard_around_the_input_and_only_it_and_the_first_move_the_caret() {
+        use crate::event::listener::PointerDown;
+        use ui_events::pointer::PointerButton;
+        use winit::event::{ElementState, MouseButton};
+        let root = TestRoot::new();
+        let heard = RwSignal::new(Vec::new());
+        let input = TextInput::new("one two").style(|s| s.width(200.0).height(30.0));
+        let edit = input.edit.clone();
+        let view = Stack::new()
+            .children((input,))
+            .on_event_cont(PointerDown, move |_, press| {
+                heard.update(|heard| heard.push(press.button))
+            })
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+        harness.rebuild();
+        let mut caret_after = |button| {
+            for state in [ElementState::Pressed, ElementState::Released] {
+                harness.mouse_button(190.0, 15.0, state, button);
+            }
+            harness.rebuild();
+            edit.borrow().field().selected().range()
+        };
+        assert_eq!(caret_after(MouseButton::Middle), 0..0);
+        assert_eq!(caret_after(MouseButton::Right), 7..7);
+        let both = [PointerButton::Auxiliary, PointerButton::Secondary].map(Some);
+        assert_eq!(heard.get_untracked(), both);
+    }
+
+    #[test]
+    fn a_handle_and_a_value_set_in_one_handler_go_in_the_order_of_the_calls() {
+        use crate::Clipboard;
+        use crate::event::{Event, ImeEvent, listener};
+        use crate::views::{Empty, TextArea};
+        let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+        for one_line in [true, false] {
+            let root = TestRoot::new();
+            let text = RwSignal::new("foo".to_string());
+            let (field, handle) = if one_line {
+                let input = TextInput::new_rw(text);
+                let handle = input.handle();
+                (input.into_any(), handle)
+            } else {
+                let area = TextArea::new_rw(text);
+                let handle = area.handle();
+                (area.into_any(), handle)
+            };
+            let id = field.view_id();
+            let ask = RwSignal::new(0);
+            let view = Stack::vertical()
+                .children((
+                    Empty::new().style(|s| s.size(200.0, 30.0)).on_event_stop(
+                        listener::Click,
+                        move |_, _| match ask.get_untracked() {
+                            0 => {
+                                text.set("foobar".to_string());
+                                handle.select_all();
+                                id.request_focus();
+                            }
+                            1 => {
+                                handle.select_all();
+                                handle.copy();
+                                text.set(String::new());
+                            }
+                            _ => {
+                                text.set("two".to_string());
+                                handle.select_all();
+                                handle.copy();
+                            }
+                        },
+                    ),
+                    field.style(|s| s.width(200.0)),
+                ))
+                .into_view();
+            let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
+            harness.rebuild();
+            harness.click(10.0, 10.0);
+            harness.rebuild();
+            harness.dispatch_event(Event::Ime(ImeEvent::Commit("one".to_string())));
+            harness.rebuild();
+            assert_eq!(text.get_untracked(), "one", "set, select, type: {one_line}");
+            for (what, copied, left) in [(1, "one", ""), (2, "two", "two")] {
+                ask.set(what);
+                harness.click(10.0, 10.0);
+                harness.rebuild();
+                assert_eq!(Clipboard::get_contents().unwrap(), copied, "{one_line}");
+                assert_eq!(text.get_untracked(), left, "{one_line}");
+            }
+        }
+    }
+
+    #[test]
+    fn enter_is_told_where_somebody_listens_and_goes_on_else() {
+        use crate::event::listener::KeyDown;
+        use crate::views::TextInputEnter;
+        use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+        const NONE: Modifiers = Modifiers::empty();
+        const HELD: [Modifiers; 4] = [
+            Modifiers::SHIFT,
+            Modifiers::CONTROL,
+            Modifiers::ALT,
+            Modifiers::META,
+        ];
+        for listens in ["by on_enter", "by the event", "not"] {
+            let root = TestRoot::new();
+            let (told, went_on) = (RwSignal::new(0), RwSignal::new(Vec::new()));
+            let tell = move || told.update(|told| *told += 1);
+            let input = TextInput::new("one").style(|s| s.width(200.0).height(30.0));
+            let input = match listens {
+                "by on_enter" => input.on_enter(move |_| tell()),
+                "by the event" => {
+                    input.on_event_stop(TextInputEnter::listener(), move |_, _| tell())
+                }
+                _ => input,
+            };
+            let view = Stack::new()
+                .children((input,))
+                .on_event_cont(KeyDown, move |_, event| {
+                    went_on.update(|all| all.push(event.modifiers))
+                })
+                .into_view();
+            let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+            harness.rebuild();
+            harness.click(10.0, 10.0);
+            let mut press = |held| {
+                let enter = Key::Named(NamedKey::Enter);
+                harness.key_press(enter, Code::Enter, held);
+            };
+            press(NONE);
+            let expected = if listens == "not" { vec![NONE] } else { vec![] };
+            assert_eq!(went_on.get_untracked(), expected, "{listens}");
+            assert_eq!(told.get_untracked(), 1 - expected.len(), "{listens}");
+            HELD.into_iter().for_each(&mut press);
+            assert_eq!(went_on.get_untracked()[expected.len()..], HELD, "{listens}");
+            assert_eq!(told.get_untracked(), 1 - expected.len(), "{listens}");
+        }
+    }
+
+    #[test]
+    fn tab_into_an_input_selects_its_text_and_a_focus_by_the_app_does_not() {
+        use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+        let root = TestRoot::new();
+        let inputs = ["one", "two"].map(|text| {
+            TextInput::new(text).style(|s| s.width(200.0).height(30.0).keyboard_navigable())
+        });
+        let edits = inputs.each_ref().map(|input| input.edit.clone());
+        let [first, second] = inputs.each_ref().map(|input| input.view_id());
+        let selected = |n: usize| edits[n].borrow().field().selected().range();
+        let handle = inputs[1].handle();
+        let view = Stack::vertical().children(inputs).into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+        harness.rebuild();
+        harness.click(5.0, 10.0);
+        harness.key_press(Key::Named(NamedKey::Tab), Code::Tab, Modifiers::empty());
+        harness.rebuild();
+        assert!(harness.is_focused(second));
+        assert_eq!(selected(1), 0..3, "by Tab");
+
+        first.request_focus();
+        harness.rebuild();
+        assert!(harness.is_focused(first));
+        assert!(selected(0).is_empty(), "by the app: {:?}", selected(0));
+
+        // As a shortcut that goes to a search does.
+        harness.click(5.0, 40.0);
+        first.request_focus();
+        harness.rebuild();
+        assert!(selected(1).is_empty(), "by a click");
+        handle.select_all();
+        second.request_focus();
+        harness.rebuild();
+        assert!(harness.is_focused(second));
+        assert_eq!(selected(1), 0..3, "asked for with the focus");
+    }
+
+    #[test]
+    fn a_dialog_that_closes_gives_an_input_the_focus_and_selects_nothing() {
+        use crate::style::FocusScope;
+        use crate::views::Empty;
+        use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+        let root = TestRoot::new();
+        let is_open = RwSignal::new(false);
+        let input =
+            TextInput::new("one").style(|s| s.width(200.0).height(30.0).keyboard_navigable());
+        let (edit, id) = (input.edit.clone(), input.view_id());
+        let dialog = Stack::new().children_from(
+            move || is_open.get(),
+            move |is_open| {
+                let buttons = [(); 2]
+                    .map(|()| Empty::new().style(|s| s.size(50.0, 20.0).keyboard_navigable()));
+                if !is_open {
+                    return vec![];
+                }
+                buttons[0].view_id().request_focus();
+                let scope = FocusScope::new().restore_focus(true).contain(true);
+                let dialog = Stack::new().children(buttons);
+                vec![dialog.style(move |s| s.focus_scope(scope))]
+            },
+        );
+        let view = Stack::vertical()
+            .children((input.into_any(), dialog.into_any()))
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+        harness.rebuild();
+        let press = |harness: &mut HeadlessHarness, key| {
+            harness.key_press(Key::Named(key), Code::Unidentified, Modifiers::empty());
+            harness.rebuild();
+        };
+        for by_tab in [true, false] {
+            if by_tab {
+                press(&mut harness, NamedKey::Tab);
+                press(&mut harness, NamedKey::End);
+            } else {
+                harness.click(190.0, 15.0);
+            }
+            assert!(harness.is_focused(id));
+            is_open.set(true);
+            harness.rebuild();
+            assert!(!harness.is_focused(id), "the dialog has it");
+            press(&mut harness, NamedKey::Tab);
+            is_open.set(false);
+            harness.rebuild();
+            assert!(harness.is_focused(id), "by tab: {by_tab}");
+            let selected = edit.borrow().field().selected().range();
+            assert_eq!(selected, 3..3, "by tab: {by_tab}");
         }
     }
 }

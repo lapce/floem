@@ -137,7 +137,7 @@ fn an_unwrapped_label_wider_than_its_text_aligns_it_in_its_width() {
 }
 
 #[test]
-fn an_empty_text_inputs_caret_is_its_font_size_high_centred_in_its_content_box() {
+fn an_empty_text_inputs_caret_is_its_line_height_high() {
     register_font();
     const CARET: Color = Color::from_rgb8(0x12, 0x34, 0x56);
     let root = TestRoot::new();
@@ -170,9 +170,8 @@ fn an_empty_text_inputs_caret_is_its_font_size_high_centred_in_its_content_box()
     assert_eq!(carets.len(), 1, "one caret: {carets:?}");
     assert_eq!(
         (carets[0].y0 - content.y0, carets[0].height()),
-        (2.0, f64::from(FONT_SIZE)),
-        "the caret's top below the content top, and its height: an empty layout is the font \
-         size high, centred in the 20 px content box"
+        (0.0, f64::from(LINE_HEIGHT)),
+        "the caret's top below the content top, and its height"
     );
 }
 

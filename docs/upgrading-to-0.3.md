@@ -374,6 +374,8 @@ fn code(code: RwSignal<String>) -> impl IntoView {
 
 An app that kept Enter by listening for the key uses `on_enter`, which has the text. `TextInput` acts differently in a few things too: see [below](#text-inputs-1).
 
+A menu, a button or a shortcut of the app edits an input through its `handle()`, a `TextFieldHandle`, which has `cut`, `copy`, `paste`, `select_all`, `undo` and `redo`.
+
 A text of several lines, such as a message, has a view of its own. An app that used a `text_editor` for that without what an editor has for code can use it:
 
 ```rust
@@ -782,6 +784,10 @@ impl IntoView for Note {
 - Ctrl+Right with no word left goes to the end of the text, and Ctrl+Delete deletes up to there. They used to do nothing.
 - A finger puts the caret where it taps, and one that moves leaves it.
 - What a key does goes by the keys held with it. Alt with an arrow does nothing in an input on Linux and Windows and goes on to the views around it. It used to act as the arrow alone.
+- Escape goes on to the views around the input, which keeps the focus. It used to take the focus away and go no further. An app that wants that listens for the key on the input and calls `Window::current().clear_focus()`.
+- Enter goes on to the views around an input that has no `on_enter`, and so does Enter with Shift, Ctrl, Alt or Cmd held. They used to go no further, so that no dialog heard them.
+- The input follows the `line_height` of its style: its height, its caret and what is selected. It used to be as high as the font says.
+- A press of the right button puts the caret there, unless it is in what is selected. It used to do nothing.
 
 ### The editor
 
