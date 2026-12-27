@@ -79,7 +79,7 @@
 - The effects of a handler's writes run once, when the handler returns [#1227](https://github.com/lapce/floem/pull/1227), no effect runs inside another [#1211](https://github.com/lapce/floem/pull/1211), and a memo computes when something reads it [#1210](https://github.com/lapce/floem/pull/1210) [#1264](https://github.com/lapce/floem/pull/1264).
 - A line break inside a text that is pasted into a `TextInput` or set in it is a space [#1413](https://github.com/lapce/floem/pull/1413).
 - `TextInput` follows `line_height`, and leaves Escape, and Enter where nothing listens for it, to the views around it [#1427](https://github.com/lapce/floem/pull/1427). See [Text inputs](docs/upgrading-to-0.3.md#text-inputs-1).
-- Up and Down in a `TextInput` with a selection put the caret at its start and its end. The key goes on to the views around the input, as before [#1433](https://github.com/lapce/floem/pull/1433).
+- Up and Down in a `TextInput` with a selection put the caret at its start and its end. The key goes on to the views around the input, as before [#1434](https://github.com/lapce/floem/pull/1434).
 - A right click in a `TextInput` puts the caret there, unless it is on what is selected [#1427](https://github.com/lapce/floem/pull/1427).
 - A click's count goes on past 4, up to 255, and every button has one [#1267](https://github.com/lapce/floem/pull/1267) [#1348](https://github.com/lapce/floem/pull/1348).
 - The views are laid out and painted once for all the keys and moves that come together, and each of them still meets what the one before it did [#1418](https://github.com/lapce/floem/pull/1418). See [Events](docs/upgrading-to-0.3.md#events).
@@ -142,8 +142,8 @@
 - Editor: taking a selection away no longer panics [#890](https://github.com/lapce/floem/pull/890).
 - Editor: the commands to the next unmatched bracket go to the bracket, and not behind it [#1397](https://github.com/lapce/floem/pull/1397).
 - Editor: `WordCursor::find_enclosing_pair` finds a pair that holds a bracket with no partner before the cursor [#1402](https://github.com/lapce/floem/pull/1402).
-- Editor: the line under what an input method composes has the theme's text color. It was white on every theme [#1433](https://github.com/lapce/floem/pull/1433).
-- An input method's window stays at the caret when the window's scale changes [#1433](https://github.com/lapce/floem/pull/1433).
+- Editor: the line under what an input method composes has the theme's text color. It was white on every theme [#1434](https://github.com/lapce/floem/pull/1434).
+- An input method's window stays at the caret when the window's scale changes [#1434](https://github.com/lapce/floem/pull/1434).
 - A press on a label's padding finds the right place in its text [#768](https://github.com/lapce/floem/pull/768).
 - Text input: selecting with the keys and the pointer [#823](https://github.com/lapce/floem/pull/823) [#915](https://github.com/lapce/floem/pull/915), a paste of several lines [#924](https://github.com/lapce/floem/pull/924), a caret that stays where it was put [#922](https://github.com/lapce/floem/pull/922) [#930](https://github.com/lapce/floem/pull/930) [#931](https://github.com/lapce/floem/pull/931), shortcuts with caps lock on [#923](https://github.com/lapce/floem/pull/923), and a placeholder in its own style [#902](https://github.com/lapce/floem/pull/902).
 - A view does not get an event meant for the view over it, or for the scroll bar over it [#885](https://github.com/lapce/floem/pull/885) [#997](https://github.com/lapce/floem/pull/997).
