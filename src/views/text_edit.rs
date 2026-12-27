@@ -9,6 +9,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use floem_editor_core::editor::EditType;
+use floem_reactive::Emitter;
 use floem_renderer::Renderer;
 use peniko::color::palette;
 use peniko::kurbo::{Point, Rect, Size};
@@ -133,16 +134,14 @@ struct Finger {
 /// read of the clipboard right after [`copy`](Self::copy) has what was there before.
 /// The field need not have the focus, and does not get it. One that is disabled only selects and
 /// copies, and with one that is gone nothing happens.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub struct TextFieldHandle {
     field: ViewId,
+    /// Comes to the field as a value does that is set beside it: in the order of the calls.
+    asks: Emitter<KeyCommand>,
 }
 
 impl TextFieldHandle {
-    pub(crate) fn new(field: ViewId) -> Self {
-        Self { field }
-    }
-
     /// Puts the selected text on the clipboard and takes it out of the field.
     pub fn cut(&self) {
         self.ask(KeyCommand::Cut);
@@ -175,7 +174,7 @@ impl TextFieldHandle {
 
     fn ask(&self, command: KeyCommand) {
         if self.field.is_valid() {
-            self.field.update_state(command);
+            self.asks.emit(command);
         }
     }
 }
@@ -183,6 +182,7 @@ impl TextFieldHandle {
 pub(crate) struct TextEdit {
     /// The view that has the focus.
     id: ViewId,
+    handle: TextFieldHandle,
     field: TextField,
     one_line: bool,
     /// The event that tells of a change, with the text.
@@ -220,6 +220,8 @@ impl TextEdit {
         changed_event: fn(String) -> Event,
     ) -> Rc<RefCell<Self>> {
         let text = value.follow(move |value| id.update_state(Message::Value(value)));
+        let asks = Emitter::new();
+        asks.on(move |command: &KeyCommand| id.update_state(command.clone()));
         let style = LineStyle {
             attrs: AttrsList::new(Attrs::new()),
             align: None,
@@ -228,6 +230,7 @@ impl TextEdit {
         };
         Rc::new(RefCell::new(Self {
             id,
+            handle: TextFieldHandle { field: id, asks },
             field: TextField::new(&text, one_line, style, None),
             one_line,
             changed_event,
@@ -248,6 +251,10 @@ impl TextEdit {
             blink: None,
             input_window: None,
         }))
+    }
+
+    pub fn handle(&self) -> TextFieldHandle {
+        self.handle
     }
 
     pub fn text(&self) -> String {
@@ -548,7 +555,7 @@ impl TextEdit {
     /// selection may have changed: the view lays out, brings the caret into view and calls
     /// [`place_input_window`](Self::place_input_window), and then returns what this returns.
     pub fn event(&mut self, cx: &mut EventCx<'_>, place: &Place) -> Option<EventPropagation> {
-        self.act(cx, |edit, cx| edit.handle(cx, place))
+        self.act(cx, |edit, cx| edit.answer(cx, place))
     }
 
     /// Puts in a line break, as [`event`](Self::event) would.
@@ -609,7 +616,7 @@ impl TextEdit {
         done
     }
 
-    fn handle(&mut self, cx: &mut EventCx<'_>, place: &Place) -> Option<EventPropagation> {
+    fn answer(&mut self, cx: &mut EventCx<'_>, place: &Place) -> Option<EventPropagation> {
         if let Some(action) = AccessibilityAction::extract(&cx.event) {
             return self.perform(&action.request);
         }

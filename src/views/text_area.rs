@@ -220,7 +220,7 @@ impl TextArea {
     /// Something to cut, copy, paste, select and undo with from outside, as from a menu. See
     /// [`TextFieldHandle`].
     pub fn handle(&self) -> TextFieldHandle {
-        TextFieldHandle::new(self.id)
+        self.edit.borrow().handle()
     }
 
     /// Lays the area out for a change that the app made.
@@ -1844,13 +1844,13 @@ mod tests {
         handle.select_all();
         handle.cut();
         a.harness.rebuild();
-        assert_eq!(a.text.get_untracked(), "one");
+        assert_eq!(a.shown_text(), "one");
         handle.copy();
         a.harness.rebuild();
         assert_eq!(crate::Clipboard::get_contents().unwrap(), "one");
         handle.paste();
         a.harness.rebuild();
-        assert_eq!(a.text.get_untracked(), "one");
+        assert_eq!(a.shown_text(), "one");
         disabled.set(false);
         a.harness.rebuild();
         handle.select_all();

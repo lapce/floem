@@ -186,7 +186,7 @@ impl TextInput {
     /// Something to cut, copy, paste, select and undo with from outside, as from a menu. See
     /// [`TextFieldHandle`].
     pub fn handle(&self) -> TextFieldHandle {
-        TextFieldHandle::new(self.id)
+        self.edit.borrow().handle()
     }
 
     /// Whether something listens for the input's Enter.
@@ -1112,6 +1112,68 @@ mod tests {
         handle.paste();
         harness.rebuild();
         assert_eq!(text.get_untracked(), " twoone");
+    }
+
+    #[test]
+    fn a_handle_and_a_value_set_in_one_handler_go_in_the_order_of_the_calls() {
+        use crate::Clipboard;
+        use crate::event::{Event, ImeEvent, listener};
+        use crate::views::{Empty, TextArea};
+        let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+        for one_line in [true, false] {
+            let root = TestRoot::new();
+            let text = RwSignal::new("foo".to_string());
+            let (field, handle) = if one_line {
+                let input = TextInput::new_rw(text);
+                let handle = input.handle();
+                (input.into_any(), handle)
+            } else {
+                let area = TextArea::new_rw(text);
+                let handle = area.handle();
+                (area.into_any(), handle)
+            };
+            let id = field.view_id();
+            let ask = RwSignal::new(0);
+            let view = Stack::vertical()
+                .children((
+                    Empty::new().style(|s| s.size(200.0, 30.0)).on_event_stop(
+                        listener::Click,
+                        move |_, _| match ask.get_untracked() {
+                            0 => {
+                                text.set("foobar".to_string());
+                                handle.select_all();
+                                id.request_focus();
+                            }
+                            1 => {
+                                handle.select_all();
+                                handle.copy();
+                                text.set(String::new());
+                            }
+                            _ => {
+                                text.set("two".to_string());
+                                handle.select_all();
+                                handle.copy();
+                            }
+                        },
+                    ),
+                    field.style(|s| s.width(200.0)),
+                ))
+                .into_view();
+            let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
+            harness.rebuild();
+            harness.click(10.0, 10.0);
+            harness.rebuild();
+            harness.dispatch_event(Event::Ime(ImeEvent::Commit("one".to_string())));
+            harness.rebuild();
+            assert_eq!(text.get_untracked(), "one", "set, select, type: {one_line}");
+            for (what, copied, left) in [(1, "one", ""), (2, "two", "two")] {
+                ask.set(what);
+                harness.click(10.0, 10.0);
+                harness.rebuild();
+                assert_eq!(Clipboard::get_contents().unwrap(), copied, "{one_line}");
+                assert_eq!(text.get_untracked(), left, "{one_line}");
+            }
+        }
     }
 
     #[test]
