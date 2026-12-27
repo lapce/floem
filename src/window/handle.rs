@@ -1,5 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::{
     cell::{Cell, RefCell},
     mem,
@@ -79,7 +79,10 @@ use crate::{
 };
 
 /// How often an update goes round for views that never come to rest.
-const MAX_UPDATE_ROUNDS: usize = 32;
+pub(crate) const MAX_UPDATE_ROUNDS: usize = 32;
+/// How often a window handles the messages that came of its messages before it goes on to its
+/// layout. A chain of ten is a long one.
+const MAX_MESSAGE_ROUNDS: usize = 100;
 
 /// The top-level window handle that owns the winit `Window`.
 /// Meant only for use with the root view of the application.
@@ -143,6 +146,7 @@ pub(crate) struct WindowHandle {
     put_at: Option<Point>,
     /// The size the platform last applied at once, until the window is laid out at it.
     size_applied: Option<PhysicalSize<u32>>,
+    told_of_no_rest: bool,
     /// Whether the window was told to close. What it is told after that is dropped.
     closing: bool,
     /// The last context menu a headless window was asked to show.
@@ -447,6 +451,7 @@ impl WindowHandle {
             makes_momentum,
             put_at: None,
             size_applied: None,
+            told_of_no_rest: false,
             closing: false,
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             native_window_menu: None,
@@ -1083,6 +1088,12 @@ impl WindowHandle {
         } else {
             // Their releases go to another window.
             self.window_state.trigger_presses.clear();
+            if mem::take(&mut self.window_state.key_trigger_state) {
+                for id in self.window_state.focus_state.current_path().to_vec() {
+                    self.window_state
+                        .mark_style_dirty_selector(id, StyleSelector::Active);
+                }
+            }
             self.event(Event::Window(WindowEvent::FocusLost));
         }
     }
@@ -1595,7 +1606,7 @@ impl WindowHandle {
         let mut iterations = 0usize;
         loop {
             loop {
-                self.process_update_messages();
+                let is_handled = self.process_update_messages();
                 let needs_style = self.needs_style();
                 let needs_layout = self.needs_layout();
                 let needs_box_update = self.needs_box_tree_update();
@@ -1609,6 +1620,7 @@ impl WindowHandle {
                     && !has_pending_box_updates
                     && !needs_box_update
                     && !has_pending_focus
+                    && is_handled
                 {
                     break;
                 }
@@ -1635,7 +1647,10 @@ impl WindowHandle {
                 }
 
                 iterations += 1;
-                if iterations >= MAX_UPDATE_ROUNDS || start.elapsed() >= budget {
+                if !is_handled || iterations >= MAX_UPDATE_ROUNDS {
+                    self.tell_of_no_rest();
+                }
+                if !is_handled || iterations >= MAX_UPDATE_ROUNDS || start.elapsed() >= budget {
                     self.set_window_semantics();
                     return false;
                 }
@@ -1647,6 +1662,9 @@ impl WindowHandle {
             self.process_deferred_update_messages();
 
             iterations += 1;
+            if iterations >= MAX_UPDATE_ROUNDS {
+                self.tell_of_no_rest();
+            }
             if iterations >= MAX_UPDATE_ROUNDS || start.elapsed() >= budget {
                 self.set_window_semantics();
                 return false;
@@ -1660,6 +1678,7 @@ impl WindowHandle {
         let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Complete));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
 
+        self.told_of_no_rest = false;
         true
     }
 
@@ -1738,60 +1757,9 @@ impl WindowHandle {
 
     /// Processes updates and runs style and layout if needed.
     pub(crate) fn process_update_no_paint(&mut self) {
-        loop {
-            loop {
-                self.process_update_messages();
-                let needs_style = self.needs_style();
-                let needs_layout = self.needs_layout();
-                let needs_box_update = self.needs_box_tree_update();
-                let needs_box = self.needs_box_tree_commit();
-                let has_pending_box_updates =
-                    !self.window_state.views_needing_box_tree_update.is_empty();
-                let has_pending_focus = self.window_state.pending_focus.is_some();
-                if !needs_layout
-                    && !needs_style
-                    && !needs_box
-                    && !has_pending_box_updates
-                    && !needs_box_update
-                    && !has_pending_focus
-                {
-                    break;
-                }
-
-                if needs_style {
-                    self.style();
-                }
-                self.settle_focus(MAX_UPDATE_ROUNDS);
-
-                if self.needs_layout() {
-                    self.layout();
-                }
-
-                if self.needs_box_tree_update() {
-                    self.update_box_tree_from_layout();
-                }
-
-                // Process any pending individual box tree updates after layout
-                if !self.window_state.views_needing_box_tree_update.is_empty() {
-                    self.process_pending_box_tree_updates();
-                }
-
-                if self.needs_box_tree_commit() {
-                    self.commit_box_tree();
-                }
-            }
-            if !self.has_deferred_update_messages() {
-                break;
-            }
-            self.process_deferred_update_messages();
+        if !self.process_update_budgeted(Instant::now(), Duration::MAX) {
+            Application::request_update();
         }
-
-        self.set_cursor();
-        self.set_window_semantics();
-
-        let root_element_id = self.window_state.root_view_id.element_id();
-        let event = Event::Window(WindowEvent::UpdatePhase(UpdatePhaseEvent::Complete));
-        GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
     }
 
     fn process_central_messages(&self) {
@@ -1832,14 +1800,17 @@ impl WindowHandle {
         });
     }
 
-    pub(crate) fn process_update_messages(&mut self) {
+    /// Handles what waits and what comes of it. Returns whether that came to an end.
+    pub(crate) fn process_update_messages(&mut self) -> bool {
         set_current_root(self.id.root());
         let mut opens_menu = false;
-        loop {
+        let mut is_handled = false;
+        for _ in 0..MAX_MESSAGE_ROUNDS {
             self.process_central_messages();
             let msgs =
                 UPDATE_MESSAGES.with(|msgs| msgs.borrow_mut().remove(&self.id).unwrap_or_default());
             if self.closing {
+                is_handled = true;
                 break;
             }
             if msgs.is_empty() {
@@ -1848,6 +1819,7 @@ impl WindowHandle {
                     self.end_presses();
                     continue;
                 }
+                is_handled = true;
                 break;
             }
             // A view built in this batch sends messages to itself (`update_state` and the like)
@@ -2131,6 +2103,10 @@ impl WindowHandle {
             }
         }
         self.window_state.turn += 1;
+        if opens_menu {
+            self.end_presses();
+        }
+
         // After all messages are processed, re-parent any scopes that couldn't find
         // a parent scope earlier (because the view tree wasn't fully assembled yet).
         crate::view::process_pending_scope_reparents();
@@ -2139,6 +2115,7 @@ impl WindowHandle {
             UpdatePhaseEvent::ProcessingMessages,
         ));
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
+        is_handled
     }
 
     /// Ends the press of each button, with the captures and the drag it was to begin. A menu of the
@@ -2181,6 +2158,41 @@ impl WindowHandle {
 
     fn needs_box_tree_update(&mut self) -> bool {
         self.window_state.needs_box_tree_from_layout
+    }
+
+    /// The views that an update which gave up still has something to do for, and the events that
+    /// wait for them.
+    fn unsettled(&self) -> (Vec<ViewId>, Vec<crate::event::listener::EventListenerKey>) {
+        let mut views = Vec::new();
+        let mut events = Vec::new();
+        CENTRAL_UPDATE_MESSAGES.with_borrow(|msgs| {
+            for (id, msg) in msgs.iter().filter(|(id, _)| id.try_root() == Some(self.id)) {
+                views.push(*id);
+                if let UpdateMessage::RouteEvent { event, .. } = msg {
+                    events.extend(event.listener_keys());
+                }
+            }
+        });
+        views.extend(self.window_state.style_dirty.keys());
+        if let Some(PendingFocus::Focus(id)) = self.window_state.pending_focus {
+            views.push(id.owning_id());
+        }
+        let mut seen = HashSet::new();
+        views.retain(|id| id.is_valid() && seen.insert(*id));
+        let mut seen = HashSet::new();
+        events.retain(|key| seen.insert(*key));
+        (views, events)
+    }
+
+    /// Once until the window comes to rest, as every event and frame until then gives up too.
+    fn tell_of_no_rest(&mut self) {
+        if !mem::replace(&mut self.told_of_no_rest, true) {
+            let (views, events) = self.unsettled();
+            tracing::warn!(
+                "The window's views do not come to rest: a listener or an effect changes them, or \
+                 fires an event, again and again. Still to do for {views:?}, events {events:?}.",
+            );
+        }
     }
 
     fn needs_style(&mut self) -> bool {
@@ -2730,7 +2742,7 @@ mod tests {
         let display = super::super::frame_clock::tests::TestDisplay::new();
         let (mut window, mock) = window_that_loses_its_frames();
         window.frame_clock = display.clock();
-        let (_gpu, waits_for_gpu) = std::sync::mpsc::channel();
+        let (_gpu, waits_for_gpu) = crate::ext_event::channel();
         let pending = PaintState::new_pending(
             mock,
             waits_for_gpu,
@@ -3798,6 +3810,42 @@ mod focus_tests {
                 .style(move |s| s.apply_if(!shown.get(), |s| s.hide()));
             (view.into_any(), id, Rc::new(move || shown.set(true)))
         });
+    }
+
+    #[test]
+    fn a_view_that_cannot_have_the_focus_leaves_it_where_it_is() {
+        for what in ["plain", "hidden", "in a hidden one", "disabled"] {
+            let root = TestRoot::new();
+            let heard = Rc::new(RefCell::new(Vec::new()));
+            let (lost, gained) = (heard.clone(), heard.clone());
+            let holder = focusable()
+                .on_event_cont(listener::FocusLost, move |_, _| {
+                    lost.borrow_mut().push("lost")
+                })
+                .on_event_cont(listener::FocusGained, move |_, _| {
+                    gained.borrow_mut().push("gained")
+                });
+            let holder_id = holder.view_id();
+            let other = match what {
+                "plain" => Empty::new().style(|s| s.size(10., 10.)),
+                "hidden" => focusable().style(|s| s.hide()),
+                "disabled" => focusable().style(|s| s.set_disabled(true)),
+                _ => focusable(),
+            };
+            let other_id = other.view_id();
+            let is_hidden = what == "in a hidden one";
+            let around = Stack::new()
+                .children((other,))
+                .style(move |s| s.apply_if(is_hidden, |s| s.hide()));
+            let view = Stack::vertical().children((holder.into_any(), around.into_any()));
+            let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+            holder_id.request_focus();
+            harness.rebuild();
+            other_id.request_focus();
+            harness.rebuild();
+            assert!(harness.is_focused(holder_id), "{what}");
+            assert_eq!(*heard.borrow(), ["gained"], "{what}");
+        }
     }
 
     /// A palette over a page that goes as the first page, whose view had the focus, comes back.
@@ -7394,5 +7442,177 @@ mod burst_tests {
         harness.pointer_down(10.0, SIDE + 10.0);
         let heard = read(&log);
         assert_eq!(heard.last().map(String::as_str), Some("first: press"));
+    }
+}
+
+/// Views that never come to rest. Each runs on a thread of its own, as one without a bound would
+/// run for ever.
+#[cfg(test)]
+mod restless_tests {
+    use std::{cell::Cell, rc::Rc, sync::mpsc::channel, time::Duration};
+
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+
+    use crate::{
+        event::{CustomEvent, RouteKind, listener},
+        headless::{HeadlessHarness, TestRoot},
+        view::{HasViewId, ParentView, View},
+        views::{Decorators, Empty, Stack},
+    };
+
+    #[derive(Clone)]
+    pub struct Again;
+    crate::custom_event!(Again);
+
+    #[track_caller]
+    fn ends(what: &str, f: impl FnOnce() + Send + 'static) {
+        let (sender, receiver) = channel();
+        std::thread::spawn(move || {
+            f();
+            sender.send(()).unwrap();
+        });
+        let ended = receiver.recv_timeout(Duration::from_secs(20));
+        assert_eq!(ended, Ok(()), "{what}: it runs on, or has failed");
+    }
+
+    /// `view` beside one that counts the clicks on it, and claims that it still hears them.
+    fn beside_a_button(
+        root: TestRoot,
+        view: impl View + 'static,
+    ) -> (HeadlessHarness, Rc<Cell<u32>>) {
+        let clicks = Rc::new(Cell::new(0));
+        let count = clicks.clone();
+        let button = Empty::new()
+            .style(|s| s.size(20., 20.))
+            .on_event_stop(listener::Click, move |_, _| count.set(count.get() + 1));
+        let view = Stack::vertical().children((button, view));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 100.);
+        harness.rebuild();
+        (harness, clicks)
+    }
+
+    fn named(harness: &HeadlessHarness, name: &str) -> bool {
+        let (views, _) = harness.with_window(|window| window.unsettled());
+        views.iter().any(|id| id.debug_name().contains(name))
+    }
+
+    #[test]
+    fn an_app_that_changes_something_in_each_layout_goes_on() {
+        for by in ["a resize", "a rebuild", "an event"] {
+            ends(by, move || {
+                let width = RwSignal::new(20.);
+                let is_on = Rc::new(Cell::new(false));
+                let on = is_on.clone();
+                let root = TestRoot::new();
+                let view = Empty::new()
+                    .debug_name("Restless")
+                    .style(move |s| s.size(width.get(), 20.))
+                    .on_event_cont(listener::LayoutChanged, move |_, _| {
+                        if on.get() {
+                            width.update(|w| *w = if *w > 50. { 20. } else { *w + 1. });
+                        }
+                    });
+                let (mut harness, clicks) = beside_a_button(root, view);
+                is_on.set(true);
+                width.set(30.);
+                match by {
+                    "a resize" => drop(harness.set_size(300., 100.)),
+                    "a rebuild" => harness.rebuild(),
+                    _ => drop(harness.pointer_move(5., 5.)),
+                }
+                assert!(named(&harness, "Restless"), "{by}");
+                harness.click(5., 5.);
+                assert_eq!(clicks.get(), 1, "{by}");
+                is_on.set(false);
+                harness.settle().expect("it is at rest");
+            });
+        }
+    }
+
+    #[test]
+    fn two_views_that_hand_the_focus_to_each_other_end() {
+        ends("the focus", || {
+            let root = TestRoot::new();
+            let view = || Empty::new().style(|s| s.size(20., 20.).focusable());
+            let (a, b) = (view().debug_name("First"), view().debug_name("Second"));
+            let (a_id, b_id) = (a.view_id(), b.view_id());
+            let a = a.on_event_cont(listener::FocusGained, move |_, _| b_id.request_focus());
+            let b = b.on_event_cont(listener::FocusGained, move |_, _| a_id.request_focus());
+            let (mut harness, clicks) = beside_a_button(root, Stack::new().children((a, b)));
+            a_id.request_focus();
+            harness.rebuild();
+            assert!(named(&harness, "First") || named(&harness, "Second"));
+            harness.click(5., 5.);
+            assert_eq!(clicks.get(), 1);
+        });
+    }
+
+    #[test]
+    fn a_long_chain_and_many_messages_at_once_are_done_in_one_update() {
+        let root = TestRoot::new();
+        let (left, states) = (Rc::new(Cell::new(50)), Rc::new(Cell::new(0)));
+        let view = Empty::new();
+        let id = view.view_id();
+        let fire = move || {
+            let phases = crate::event::Phases::TARGET;
+            let target = id.element_id();
+            let route = RouteKind::Directed { target, phases };
+            id.route_event(crate::event::Event::new_custom(Again), route);
+        };
+        let (more, heard) = (left.clone(), states.clone());
+        let view = view.on_event_stop(Again::listener(), move |_, _| {
+            heard.set(heard.get() + 1);
+            if more.get() > 0 {
+                more.set(more.get() - 1);
+                fire();
+            }
+        });
+        let harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+        for _ in 0..10_000 {
+            fire();
+        }
+        assert!(harness.with_window(|window| {
+            window.process_update_budgeted(crate::platform::Instant::now(), Duration::MAX)
+        }));
+        assert_eq!((left.get(), states.get()), (0, 10_050));
+    }
+
+    #[test]
+    fn an_event_that_fires_itself_again_ends() {
+        ends("the event", || {
+            let root = TestRoot::new();
+            let is_on = Rc::new(Cell::new(true));
+            let on = is_on.clone();
+            let view = Empty::new().debug_name("Restless");
+            let id = view.view_id();
+            let fire = move || {
+                let target = id.element_id();
+                id.route_event(
+                    crate::event::Event::new_custom(Again),
+                    RouteKind::Directed {
+                        target,
+                        phases: crate::event::Phases::TARGET,
+                    },
+                );
+            };
+            let view = view.on_event_stop(Again::listener(), move |_, _| {
+                if on.get() {
+                    fire();
+                }
+            });
+            let (mut harness, clicks) = beside_a_button(root, view);
+            fire();
+            harness.rebuild();
+            assert!(named(&harness, "Restless"));
+            let (_, events) = harness.with_window(|window| window.unsettled());
+            assert_eq!(events, [Again::listener_key()]);
+            let is_told = |harness: &HeadlessHarness| harness.with_window(|w| w.told_of_no_rest);
+            assert!(is_told(&harness));
+            harness.click(5., 5.);
+            assert_eq!(clicks.get(), 1);
+            is_on.set(false);
+            harness.settle().expect("it is at rest");
+            assert!(!is_told(&harness), "the next one is told of too");
+        });
     }
 }
