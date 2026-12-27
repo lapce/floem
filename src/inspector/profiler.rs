@@ -69,7 +69,7 @@ fn info_row(name: String, view: impl IntoView + 'static) -> impl IntoView {
         ))
         .style(|s| {
             s.padding(5.0)
-                .with_theme(|s, t| s.hover(|s| s.background(t.bg_elevated())))
+                .with_theme(|s, t| s.hover(|s| s.background(t.bg_hover())))
         })
 }
 

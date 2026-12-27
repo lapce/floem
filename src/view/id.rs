@@ -874,6 +874,19 @@ impl ViewId {
             .unwrap_or_default()
     }
 
+    /// The view's box less its border, in its own coordinates.
+    pub(crate) fn local_padding_rect(&self) -> Rect {
+        let border = self.layout().map(|layout| layout.border);
+        let border = border.unwrap_or(taffy::Rect::ZERO).map(f64::from);
+        let rect = self.local_rect();
+        Rect::new(
+            rect.x0 + border.left,
+            rect.y0 + border.top,
+            rect.x1 - border.right,
+            rect.y1 - border.bottom,
+        )
+    }
+
     /// The content box of the layout node `child_node`, in the coordinates of `parent_node`.
     ///
     /// `None` if either has no layout, or if `child_node` is not under `parent_node`. A view that lays

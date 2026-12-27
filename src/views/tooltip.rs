@@ -1,13 +1,14 @@
 #![deny(missing_docs)]
 use crate::style::PropExtractorExt;
-use peniko::kurbo::Point;
+use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+use peniko::kurbo::{Point, Size};
 use std::cell::RefCell;
 use std::rc::Rc;
 use ui_events::pointer::PointerEvent;
 
 use crate::{
     context::{EventCx, UpdateCx},
-    event::{Event, EventPropagation, Phase},
+    event::{Event, EventPropagation, Phase, listener},
     platform::Duration,
     prop, prop_extractor, style_class,
     timer::Timer,
@@ -103,6 +104,28 @@ pub fn tooltip<V: IntoView + 'static, T: IntoView + 'static>(
     Tooltip::new(child, tip)
 }
 
+/// The size of a view with its margin.
+fn outer_size(id: ViewId) -> Size {
+    let margin = id.layout().map(|layout| layout.margin.sum_axes());
+    let margin = margin.unwrap_or(taffy::Size::ZERO);
+    id.visual_rect_no_clip().size() + Size::new(margin.width.into(), margin.height.into())
+}
+
+/// Where a tip of `size` goes in the window: right of the pointer and below it, by `clear`. It
+/// goes over the pointer where there is no room below, and else as far as the window has it.
+fn place(size: Size, window: Size, pointer: Point, clear: f64) -> Point {
+    let last = window - size;
+    let over = pointer.y - clear - size.height;
+    let mut place = pointer + (clear, clear);
+    if place.y > last.height && over >= 0.0 {
+        place.y = over;
+    }
+    Point::new(
+        place.x.min(last.width).max(0.0),
+        place.y.min(last.height).max(0.0),
+    )
+}
+
 impl View for Tooltip {
     fn id(&self) -> ViewId {
         self.id
@@ -118,12 +141,24 @@ impl View for Tooltip {
             && !is_dragging
         {
             let clear = 10. / cx.window_state.user_scale;
-            let point = self.id.visual_origin() + self.hover_point.unwrap().0.to_vec2();
-            let point = point + (clear, clear);
+            let pointer = self.id.visual_origin() + self.hover_point.unwrap().0.to_vec2();
             let overlay = self.id.window().add_overlay(|| {
-                (self.tip)()
-                    .class(TooltipClass)
-                    .style(move |s| s.inset_left(point.x).inset_top(point.y))
+                let inset = RwSignal::new(pointer + (clear, clear));
+                let tip = (self.tip)();
+                let id = tip.id();
+                tip.class(TooltipClass)
+                    .style(move |s| s.inset_left(inset.get().x).inset_top(inset.get().y))
+                    .on_event_cont(listener::UpdatePhaseBoxTreeCommit, move |cx, _| {
+                        let place = place(
+                            outer_size(id),
+                            cx.window_state.layout_size(),
+                            pointer,
+                            clear,
+                        );
+                        if inset.get_untracked() != place {
+                            inset.set(place);
+                        }
+                    })
             });
             if let Some(overlay) = overlay {
                 overlay.set_style_parent(self.id);
@@ -390,6 +425,54 @@ mod tests {
             let at = made.take().expect("it shows").visual_rect().origin();
             let right = (30.0 + 10.0 / scale, 40.0 + 10.0 / scale);
             assert_eq!((at.x, at.y), right, "at {scale}");
+        }
+    }
+
+    #[test]
+    fn a_tooltip_stays_in_the_window_and_clear_of_the_pointer() {
+        for scale in [1.0, 2.0] {
+            // In a window of 200 by 200 at each scale. The tip has a margin of 5.
+            for (size, pointer, expected) in [
+                ((80.0, 30.0), (10.0, 20.0), (25.0, 35.0)),
+                ((80.0, 30.0), (190.0, 20.0), (115.0, 35.0)),
+                ((80.0, 30.0), (10.0, 190.0), (25.0, 145.0)),
+                ((80.0, 30.0), (190.0, 190.0), (115.0, 145.0)),
+                ((300.0, 30.0), (100.0, 20.0), (5.0, 35.0)),
+                ((80.0, 300.0), (10.0, 100.0), (25.0, 5.0)),
+                ((80.0, 120.0), (10.0, 100.0), (25.0, 75.0)),
+            ] {
+                let made = Rc::new(Cell::new(None));
+                let make = made.clone();
+                let root = TestRoot::new();
+                let child = Empty::new().style(|s| s.size_full());
+                let view = Tooltip::new(child, move || {
+                    let tip = Empty::new().style(move |s| {
+                        s.size(size.0, size.1).margin(5.0).padding(0.0).border(0.0)
+                    });
+                    make.set(Some(tip.view_id()));
+                    tip
+                })
+                .style(|s| s.size_full().set(Delay, Duration::from_millis(100)));
+                let side = 200.0 * scale;
+                let mut harness = HeadlessHarness::new_with_size(root, view, side, side);
+                root.id().window().set_scale(scale);
+                harness.settle().unwrap();
+                harness.pointer_move(pointer.0, pointer.1);
+                harness.settle().unwrap();
+                harness.advance_clock(Duration::from_millis(100));
+                harness.settle().unwrap();
+                let at = made
+                    .take()
+                    .expect("it shows")
+                    .visual_rect_no_clip()
+                    .origin();
+                // Ten pixels of the screen are fewer points at a larger scale.
+                let near = |at: f64, expected: f64| (at - expected).abs() <= 5.0 * (scale - 1.0);
+                assert!(
+                    near(at.x, expected.0) && near(at.y, expected.1),
+                    "{size:?} for {pointer:?} at {scale}: {at:?}, not {expected:?}"
+                );
+            }
         }
     }
 

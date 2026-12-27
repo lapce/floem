@@ -116,6 +116,29 @@ impl DesignSystem {
         self.bg_base.map_lightness(|l| l + adjustment)
     }
 
+    /// The background under the pointer of what is on the window's own.
+    pub(crate) fn bg_hover(&self) -> Color {
+        if self.is_dark {
+            self.bg_elevated()
+        } else {
+            self.light_hover()
+        }
+    }
+
+    /// The background under the pointer of what is raised.
+    pub(crate) fn bg_elevated_hover(&self) -> Color {
+        if self.is_dark {
+            self.bg_overlay()
+        } else {
+            self.light_hover()
+        }
+    }
+
+    // Nothing is lighter than what is raised in a light window.
+    fn light_hover(&self) -> Color {
+        self.bg_base.map_lightness(|l| l - 0.05)
+    }
+
     pub fn bg_disabled(&self) -> Color {
         let adjustment = if self.is_dark { -0.05 } else { -0.1 };
         self.bg_base.map_lightness(|l| l + adjustment)
@@ -248,6 +271,12 @@ impl ThemeExpr {
     pub fn bg_overlay(self) -> ContextValue<Color> {
         self.map(|t| t.bg_overlay())
     }
+    pub(crate) fn bg_hover(self) -> ContextValue<Color> {
+        self.map(|t| t.bg_hover())
+    }
+    pub(crate) fn bg_elevated_hover(self) -> ContextValue<Color> {
+        self.map(|t| t.bg_elevated_hover())
+    }
     pub fn bg_disabled(self) -> ContextValue<Color> {
         self.map(|t| t.bg_disabled())
     }
@@ -324,7 +353,8 @@ pub trait StyleThemeExt: Sized {
     /// theme's padding too.
     fn theme_border(self) -> Self;
 
-    /// The theme's raised background while the pointer is over the view.
+    /// A background a step from the window's while the pointer is over the view, lighter in a dark
+    /// theme and darker in a light one.
     fn theme_hover(self) -> Self;
 
     /// An outline in the theme's primary colour while the view has the keyboard's focus. It makes
@@ -354,7 +384,7 @@ impl StyleThemeExt for Style {
     }
 
     fn theme_hover(self) -> Self {
-        self.apply(Style::new().hover(|s| s.with_theme(|s, t| s.background(t.bg_elevated()))))
+        self.apply(Style::new().hover(|s| s.with_theme(|s, t| s.background(t.bg_hover()))))
     }
 
     fn theme_focus(self) -> Self {
@@ -549,7 +579,7 @@ fn default_look(system: DesignSystem) -> Style {
                         .color(t.text_muted())
                         .unset_cursor()
                 })
-                .hover(|s| s.background(t.bg_overlay()))
+                .hover(|s| s.background(t.bg_elevated_hover()))
                 .active(move |s| {
                     s.background(t.map(|theme| {
                         let adjustment = if theme.is_dark { 0.1 } else { -0.2 };
@@ -569,15 +599,15 @@ fn default_look(system: DesignSystem) -> Style {
         .with_theme(|s, t| {
             s.background(t.bg_base())
                 .color(t.text())
-                .active(|s| s.background(t.bg_elevated()))
+                .active(|s| s.background(t.bg_hover()))
                 .disabled(|s| {
-                    s.background(t.map(|t| t.bg_elevated().with_alpha(0.3)))
+                    s.background(t.bg_disabled())
                         .color(t.text_muted())
                         .unset_cursor()
                 })
         })
         .transition(Background, Transition::linear(100.millis()))
-        .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_overlay()))))
+        .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_elevated_hover()))))
         .cursor(CursorStyle::Pointer)
         .theme_border()
         .theme_hover()
@@ -585,8 +615,7 @@ fn default_look(system: DesignSystem) -> Style {
 
     let labeled_checkbox_style = Style::new()
         .with_theme(|s, t| {
-            s.hover(|s| s.background(t.map(|t| t.primary_muted().with_alpha(0.7))))
-                .column_gap(t.padding())
+            s.column_gap(t.padding())
                 .padding(t.padding())
                 .border_radius(t.border_radius())
                 .active(|s| {
@@ -597,9 +626,7 @@ fn default_look(system: DesignSystem) -> Style {
                     s.unset_cursor()
                         .color(t.text_muted())
                         .class(CheckboxClass, |s| {
-                            s.background(t.bg_disabled())
-                                .color(t.text_muted())
-                                .hover(|s| s.background(t.map(|t| t.bg_elevated().with_alpha(0.3))))
+                            s.background(t.bg_disabled()).color(t.text_muted())
                         })
                 })
         })
@@ -609,7 +636,7 @@ fn default_look(system: DesignSystem) -> Style {
             s.class(CheckboxClass, |s| {
                 s.with_theme(|s, t| s.border_color(t.primary()))
             })
-            .with_theme(|s, t| s.hover(|s| s.background(t.bg_overlay())))
+            .with_theme(|s, t| s.hover(|s| s.background(t.bg_elevated_hover())))
         })
         .theme_hover()
         .apply(focus_ring());
@@ -621,7 +648,7 @@ fn default_look(system: DesignSystem) -> Style {
         .with_theme(|s, t| {
             s.background(t.bg_base())
                 .active(|s| s.background(t.bg_base()))
-                .hover(|s| s.background(t.bg_elevated()))
+                .hover(|s| s.background(t.bg_hover()))
                 .disabled(|s| {
                     s.background(t.bg_disabled())
                         .color(t.text_muted())
@@ -630,7 +657,7 @@ fn default_look(system: DesignSystem) -> Style {
         })
         .cursor(CursorStyle::Pointer)
         .transition(Background, Transition::linear(100.millis()))
-        .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_overlay()))))
+        .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_elevated_hover()))))
         .border_radius(100.pct())
         .flex_shrink(0.0)
         .apply(border(false))
@@ -651,16 +678,14 @@ fn default_look(system: DesignSystem) -> Style {
             s.column_gap(t.padding())
                 .padding(t.padding())
                 .border_radius(t.border_radius())
-                .hover(|s| s.background(t.map(|t| t.primary_muted().with_alpha(0.7))))
-                .active(|s| s.class(RadioButtonClass, |s| s.background(t.bg_elevated())))
+                .active(|s| s.class(RadioButtonClass, |s| s.background(t.bg_hover())))
                 .selected(|s| s.disabled(|s| s.color(t.bg_elevated())))
                 .disabled(|s| s.color(t.text_muted()).unset_cursor())
         })
         .cursor(CursorStyle::Pointer)
         .transition(Background, Transition::linear(100.millis()))
-        .focus(|s| {
-            s.with_theme(|s, t| s.hover(|s| s.background(t.map(|t| t.primary().with_alpha(0.7)))))
-        });
+        .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_elevated_hover()))))
+        .theme_hover();
 
     let toggle_button_style = Style::new()
         .height(1.75.em())
@@ -673,7 +698,7 @@ fn default_look(system: DesignSystem) -> Style {
                         .color(t.bg_base())
                         .set_context_opt(Foreground, t.map(|t| Some(Brush::Solid(t.bg_base()))))
                 })
-                .hover(|s| s.background(t.bg_overlay()))
+                .hover(|s| s.background(t.bg_elevated_hover()))
         })
         .aspect_ratio(2.0)
         // .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_overlay()))))
@@ -692,14 +717,14 @@ fn default_look(system: DesignSystem) -> Style {
                     t.map(|t| Brush::Solid(t.primary_muted().with_alpha(0.5))),
                 )
                 .cursor_color(t.primary_muted())
-                .hover(|s| s.background(t.bg_elevated()))
+                .hover(|s| s.background(t.bg_hover()))
                 .disabled(|s| {
                     s.background(t.bg_disabled())
                         .color(t.text_muted())
                         .unset_cursor()
                 })
         })
-        .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_overlay()))))
+        .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_elevated_hover()))))
         .theme_border()
         .apply(focus_ring())
         .cursor(CursorStyle::Text);
@@ -716,7 +741,7 @@ fn default_look(system: DesignSystem) -> Style {
                         .color(t.text())
                         .border_color(t.primary())
                 })
-                .hover(|s| s.background(t.bg_elevated()).color(t.text()))
+                .hover(|s| s.background(t.bg_hover()).color(t.text()))
         })
         .border_color(Color::TRANSPARENT)
         .transition(Background, Transition::linear(100.millis()))
@@ -821,7 +846,7 @@ fn default_look(system: DesignSystem) -> Style {
                 .class(dropdown::DropdownPreviewClass, |s| {
                     s.gap(0.75.em()).class(SvgClass, |s| {
                         s.with_theme(|s, t| {
-                            s.hover(|s| s.background(t.bg_elevated()))
+                            s.hover(|s| s.background(t.bg_hover()))
                                 .border_radius(t.border_radius())
                                 .color(t.text())
                         })
@@ -855,7 +880,10 @@ fn default_look(system: DesignSystem) -> Style {
                     .border_radius(t.border_radius())
                     .background(t.bg_elevated())
                     .outline(3)
-                    .file_hover(|s| s.background(t.bg_overlay()).outline_color(t.primary()))
+                    .file_hover(|s| {
+                        s.background(t.bg_elevated_hover())
+                            .outline_color(t.primary())
+                    })
             })
             .cursor(CursorStyle::Pointer)
             .transition(Background, Transition::linear(100.millis()))
@@ -868,7 +896,7 @@ pub(crate) mod tests {
     use crate::window::Window;
     use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-    use peniko::kurbo::Size;
+    use peniko::kurbo::{Point, Size};
     use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
     use winit::window::Theme as OsTheme;
 
@@ -1219,6 +1247,152 @@ pub(crate) mod tests {
         );
     }
 
+    #[test]
+    fn a_control_changes_under_the_pointer_by_a_step_that_one_sees() {
+        let grey = |color: Color| f64::from(color.to_rgba8().g);
+        for (theme, system) in [
+            (OsTheme::Light, DesignSystem::light()),
+            (OsTheme::Dark, DesignSystem::dark()),
+        ] {
+            let made = Rc::new(RefCell::new(Vec::new()));
+            let keep = made.clone();
+            let mut harness = window(true, theme, move || {
+                let mut views = keep.borrow_mut();
+                let page = system.bg_base();
+                let mut on = |name, under, view: AnyView| {
+                    views.push((name, view.id(), under));
+                    view
+                };
+                let row = Label::new("row").class(RowClass).into_any();
+                let row = on("a row of a dropdown", system.bg_overlay(), row);
+                let views = [
+                    on("a button", page, Button::new().children("b").into_any()),
+                    on("a toggle", page, ToggleButton::new(false).into_any()),
+                    on("a checkbox", page, Checkbox::new(false).into_any()),
+                    on(
+                        "a text input",
+                        page,
+                        TextInput::new(String::new()).into_any(),
+                    ),
+                    on(
+                        "a tab selector",
+                        page,
+                        Label::new("t").class(TabSelectorClass).into_any(),
+                    ),
+                    Stack::new().children(row).class(RowListClass).into_any(),
+                ];
+                Stack::vertical()
+                    .children(views)
+                    .style(|s| s.items_start())
+                    .into_any()
+            });
+            for (name, id, under) in made.take() {
+                let mut background = |at: Point| {
+                    harness.pointer_move(at.x, at.y);
+                    harness.settle().unwrap();
+                    harness.advance_clock(std::time::Duration::from_secs(1));
+                    harness.settle().unwrap();
+                    match harness.computed_style(id).get(Background) {
+                        Some(Brush::Solid(color)) => grey(color),
+                        _ => grey(under),
+                    }
+                };
+                let rest = background(Point::new(790., 590.));
+                let step = background(id.visual_rect().center()) - rest;
+                assert!(
+                    (8.0..=30.0).contains(&step.abs()),
+                    "{name}, {theme:?}: from {rest} by {step}"
+                );
+                assert!(theme == OsTheme::Dark || step < 0.0, "{name} darkens");
+            }
+        }
+    }
+
+    /// The background of each view that `views` names, at rest and under the pointer. The box of a
+    /// control with a label is the control's first child.
+    fn backgrounds(
+        theme: OsTheme,
+        views: impl FnOnce() -> Vec<(&'static str, AnyView)>,
+    ) -> Vec<(&'static str, [Option<Brush>; 2])> {
+        let made = Rc::new(RefCell::new(Vec::new()));
+        let keep = made.clone();
+        let mut harness = window(true, theme, move || {
+            let (names, views): (Vec<_>, Vec<_>) = views().into_iter().unzip();
+            keep.replace(
+                names
+                    .into_iter()
+                    .zip(views.iter().map(|v| v.id()))
+                    .collect(),
+            );
+            Stack::vertical()
+                .children(views)
+                .style(|s| s.items_start())
+                .into_any()
+        });
+        let seen = made.take().into_iter().map(|(name, id)| {
+            let shown = match name.strip_prefix("the box of ") {
+                Some(_) => id.children()[0],
+                None => id,
+            };
+            let at = [Point::new(790., 590.), shown.visual_rect().center()];
+            let seen = at.map(|at| {
+                harness.pointer_move(at.x, at.y);
+                harness.settle().unwrap();
+                harness.advance_clock(Duration::from_secs(1));
+                harness.settle().unwrap();
+                harness.computed_style(shown).get(Background)
+            });
+            (name, seen)
+        });
+        seen.collect()
+    }
+
+    #[test]
+    fn the_rows_of_controls_with_labels_look_alike_under_the_pointer() {
+        for (theme, system) in [
+            (OsTheme::Light, DesignSystem::light()),
+            (OsTheme::Dark, DesignSystem::dark()),
+        ] {
+            let found = backgrounds(theme, || {
+                vec![
+                    ("a checkbox", Checkbox::new(false).label("a").into_any()),
+                    ("a radio", RadioButton::new(1, 2).label("a").into_any()),
+                ]
+            });
+            for (name, seen) in found {
+                let hover = Some(Brush::Solid(system.bg_hover()));
+                assert_eq!(seen, [None, hover], "{name}, {theme:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_disabled_control_is_as_gray_as_the_others() {
+        fn off(view: impl IntoView + 'static) -> AnyView {
+            view.into_any().style(|s| s.set_disabled(true)).into_any()
+        }
+        for (theme, system) in [
+            (OsTheme::Light, DesignSystem::light()),
+            (OsTheme::Dark, DesignSystem::dark()),
+        ] {
+            let found = backgrounds(theme, || {
+                let radio = || RadioButton::new(1, 2).label("a");
+                vec![
+                    ("a button", off(Button::new().children("b"))),
+                    ("a text input", off(TextInput::new(String::new()))),
+                    ("a radio", off(RadioButton::new(1, 2))),
+                    ("a checkbox", off(Checkbox::new(true))),
+                    ("the box of a radio", off(radio())),
+                    ("the box of a checkbox", off(Checkbox::new(true).label("a"))),
+                ]
+            });
+            for (name, seen) in found {
+                let gray = Some(Brush::Solid(system.bg_disabled()));
+                assert_eq!(seen, [gray.clone(), gray], "{name}, {theme:?}");
+            }
+        }
+    }
+
     /// What a look sets, read from the style a view shows it with.
     #[derive(Debug, PartialEq)]
     struct Look {
@@ -1309,7 +1483,7 @@ pub(crate) mod tests {
 
                 assert_eq!(shown(State::Plain, |s| s.theme_hover()), plain(), "{at}");
                 let hovered = Look {
-                    background: solid(system.bg_elevated()),
+                    background: solid(system.bg_hover()),
                     ..plain()
                 };
                 assert_eq!(shown(State::Hovered, |s| s.theme_hover()), hovered, "{at}");

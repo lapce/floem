@@ -784,6 +784,7 @@ fn main() {
 - A border without a color has the text color of its view. It used to be black, and still is where no text color is set. Set `border_color` for another.
 - An svg takes only its own color. It used to take the text color of the view around it. Set `color` or `svg_color` on the svg.
 - `active` styles hold for as long as the button is held. They used to go when the pointer left the view.
+- An image that has only its width given, or that a column stretches, keeps its proportions and gets the height for it. It had its own height and was squeezed. Set both for another shape.
 - With vger, `cx.fill` fills all that a path goes around, by the nonzero rule as its docs say and the other renderers do. It left out what the path went around twice, such as the middle of a five-pointed star drawn in one line. For a hole, as in a ring, the inner part goes the other way round: `path.extend(inner.to_path(0.1).reverse_subpaths())`. Where two parts of one path only touch, vger lets their common edge show a little.
 - `5.minutes()` is 5 minutes. For a whole number it used to be 5 seconds.
 - A selected `RadioButton` has the selected state in styles, so a rule of the app's for it starts to work.
