@@ -838,12 +838,10 @@ impl RouteCx<'_, '_> {
         }
 
         // Keyboard trigger → queue a synthetic Click on the focused element.
-        if self.event.is_keyboard_trigger()
-            && let Some(focus) = self.gcx.window_state.focus_state.current_path().last()
-        {
+        if let Some(focus) = focus_of_click(self.gcx.window_state, &self.event) {
             self.pending_events.push((
                 RouteKind::Directed {
-                    target: *focus,
+                    target: focus,
                     phases: Phases::STANDARD,
                 },
                 Event::Interaction(InteractionEvent::Click),
@@ -2648,6 +2646,7 @@ impl RouteCx<'_, '_> {
                     // Toggle the active state.
                     KeyState::Down if !key.repeat => {
                         self.gcx.window_state.key_trigger_state ^= true;
+                        self.gcx.window_state.trigger_goes_down(key.code);
                     }
 
                     // Auto-repeat while key is held:
@@ -2850,7 +2849,13 @@ impl RouteCx<'_, '_> {
     }
 }
 
-trait KeyEventExt {
+/// What a key clicks: the view with the focus, if it had it as the key went down.
+fn focus_of_click(window_state: &WindowState, event: &Event) -> Option<ElementId> {
+    let focus = *window_state.focus_state.current_path().last()?;
+    window_state.clicks_by_key(focus, event).then_some(focus)
+}
+
+pub(crate) trait KeyEventExt {
     fn is_shortcut_like(&self) -> bool;
 }
 

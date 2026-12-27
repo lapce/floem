@@ -334,7 +334,7 @@ impl<T: 'static + Clone + PartialEq + core::fmt::Debug> View for Dropdown<T> {
         }
 
         if cx.event.is_pointer_down()
-            || (cx.phase == Phase::Target && cx.event.is_keyboard_trigger())
+            || (cx.phase == Phase::Target && cx.window_state.clicks_by_key(self.id, &cx.event))
         {
             self.swap_state(cx.window_state);
             return EventPropagation::Stop;
