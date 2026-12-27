@@ -309,6 +309,12 @@ impl ViewStorage {
         }
     }
 
+    /// Puts in the view of `id`, which is then given what it was told before.
+    pub(crate) fn put_in(&mut self, id: ViewId, view: AnyView) {
+        self.views.insert(id, Rc::new(RefCell::new(view)));
+        crate::message::view_put_in(id);
+    }
+
     /// The root of the views built on a thread that has had no window.
     pub(crate) fn root_without_window(&self) -> ViewId {
         self.stale_nodes.1.owning_id()
