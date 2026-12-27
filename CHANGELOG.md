@@ -150,6 +150,8 @@
 - Editor: taking a selection away no longer panics [#890](https://github.com/lapce/floem/pull/890).
 - Editor: the commands to the next unmatched bracket go to the bracket, and not behind it [#1397](https://github.com/lapce/floem/pull/1397).
 - Editor: `WordCursor::find_enclosing_pair` finds a pair that holds a bracket with no partner before the cursor [#1402](https://github.com/lapce/floem/pull/1402).
+- Files that are dragged over the window leave a view that moves away or hides under them at once, and enter the one that comes there. They did at their next move [#1436](https://github.com/lapce/floem/pull/1436).
+- The wheel, turned right after a click on a row that was cut off, scrolls. The list went back to the row [#1436](https://github.com/lapce/floem/pull/1436).
 - Editor: the line under what an input method composes has the theme's text color. It was white on every theme [#1434](https://github.com/lapce/floem/pull/1434).
 - An input method's window stays at the caret when the window's scale changes [#1434](https://github.com/lapce/floem/pull/1434).
 - A press on a label's padding finds the right place in its text [#768](https://github.com/lapce/floem/pull/768).

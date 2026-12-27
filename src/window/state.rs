@@ -1335,12 +1335,8 @@ impl WindowState {
             clear_hit_test_cache();
         }
 
-        let pointer = self.last_pointer;
         for damage_rect in &dirty_rects {
-            if damage_rect.contains(pointer.0) {
-                if !self.pointer_is_inside {
-                    continue;
-                }
+            if self.hovers_at().is_some_and(|at| damage_rect.contains(at)) {
                 let root_element_id = self.root_view_id.element_id();
                 crate::event::GlobalEventCx::new(
                     self,
@@ -1355,6 +1351,12 @@ impl WindowState {
             self.request_paint = true;
         }
         self.needs_box_tree_commit = false;
+    }
+
+    /// Where files are dragged over the window, or else the pointer is in it.
+    pub(crate) fn hovers_at(&self) -> Option<Point> {
+        let files = self.files_over.as_ref().map(|(_, at)| *at);
+        files.or(self.pointer_is_inside.then_some(self.last_pointer.0))
     }
 
     /// Reconcile overlay local transforms after box-tree reparenting.

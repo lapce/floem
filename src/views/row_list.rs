@@ -206,6 +206,48 @@ mod tests {
         }
     }
 
+    /// The window hands on all events that wait, and updates the views then.
+    #[test]
+    fn enter_right_after_end_accepts_the_last_row() {
+        let (selection, accepted) = (RwSignal::new(None), RwSignal::new(Vec::new()));
+        let (mut harness, list) = three_rows(selection, accepted, RwSignal::new(Vec::new()));
+        list.request_focus();
+        harness.settle().unwrap();
+        harness.queue_events(true);
+        for (key, code) in [(NamedKey::End, Code::End), (NamedKey::Enter, Code::Enter)] {
+            harness.key_press(Key::Named(key), code, Modifiers::empty());
+        }
+        harness.queue_events(false);
+        harness.settle().unwrap();
+        assert_eq!(accepted.get_untracked(), [2]);
+    }
+
+    #[test]
+    fn the_wheel_right_after_a_click_on_a_row_that_is_cut_scrolls() {
+        let selection = RwSignal::new(None);
+        let mut ids = Vec::new();
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                let rows: Vec<_> = (0..30)
+                    .map(|_| Empty::new().style(|s| s.size(50.0, 20.0).flex_shrink(0.0)))
+                    .collect();
+                ids.extend(rows.iter().map(|row| row.view_id()));
+                Scroll::new(RowList::new(rows, selection, |_| {})).style(|s| s.size(50.0, 90.0))
+            },
+            (100.0, 100.0),
+        );
+        harness.settle().unwrap();
+        harness.queue_events(true);
+        harness.click(25.0, 85.0);
+        harness.scroll(25.0, 50.0, 0.0, -200.0);
+        harness.scroll(25.0, 50.0, 0.0, -20.0);
+        harness.queue_events(false);
+        harness.settle().unwrap();
+        assert_eq!(selection.get_untracked(), Some(4));
+        let top = ids[0].visual_rect_no_clip().y0;
+        assert_eq!(top, -230.0, "10 for the row and 220 by the wheel");
+    }
+
     /// Three rows of 50 by 20, in a view that notes the keys which reach it.
     fn three_rows(
         selection: RwSignal<Option<usize>>,

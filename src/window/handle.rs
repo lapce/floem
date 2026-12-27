@@ -101,6 +101,8 @@ pub(crate) struct WindowHandle {
     pub(crate) window_state: WindowState,
     pub(crate) paint_state: PaintState,
     size: RwSignal<Size>,
+    /// A turn of the wheel leaves messages for the end of the update too, and many come at once.
+    last_input_was_wheel: bool,
     pub(crate) profile: Option<Profile>,
     is_maximized: bool,
     pub(crate) transparent: bool,
@@ -429,6 +431,7 @@ impl WindowHandle {
             scope,
             paint_state,
             size,
+            last_input_was_wheel: false,
             window_state,
             is_maximized,
             transparent,
@@ -655,13 +658,22 @@ impl WindowHandle {
             self.settle_styles(MAX_UPDATE_ROUNDS);
             self.settle_input();
         }
+        // The mouse can move a little while its wheel turns.
+        if !matches!(event, Event::Pointer(PointerEvent::Move(_))) {
+            self.last_input_was_wheel = matches!(event, Event::PointerWheel(_));
+        }
         !self.closing
     }
 
     fn goes_by_layout(&self, event: &Event) -> bool {
         // A view that is new has no place yet.
         let is_new = self.window_state.has_new_listeners;
+        // What an event before the wheel scrolls to would undo what the wheel does.
+        let is_asked = self.has_deferred_update_messages()
+            || CENTRAL_DEFERRED_UPDATE_MESSAGES.with_borrow(|msgs| !msgs.is_empty());
+        let scrolls = is_asked && !self.last_input_was_wheel;
         match event {
+            Event::PointerWheel(_) if scrolls => true,
             Event::Pointer(PointerEvent::Down(_) | PointerEvent::Up(_))
             | Event::FileDrag(FileDragEvent::Drop(_)) => true,
             Event::Pointer(_) | Event::PointerWheel(_) | Event::FileDrag(_) => is_new,
@@ -6025,6 +6037,61 @@ mod menu_tests {
             heard.retain(|(kind, _)| !kind.starts_with("pointer"));
             let place = at(10.0, 20.0);
             assert_eq!(heard, [("enter", place), ("drop", place)], "{turn} drop");
+        }
+    }
+
+    #[test]
+    fn files_leave_and_enter_the_views_that_go_and_come_under_them_as_the_pointer_does() {
+        use std::{cell::RefCell, rc::Rc};
+
+        use crate::event::{FileDragEvent, listener};
+        use crate::headless::{HeadlessHarness, TestRoot};
+        use crate::view::ParentView;
+        use crate::views::{Decorators, Empty, Stack};
+        use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+        use peniko::kurbo::Point;
+
+        type Way = fn(crate::style::Style) -> crate::style::Style;
+        let ways: [Way; 2] = [|s| s.inset_left(100.0), |s| s.hide()];
+        let told = |way: Way, files: bool| {
+            let root = TestRoot::new();
+            let heard = Rc::new(RefCell::new(Vec::new()));
+            let gone = RwSignal::new(false);
+            let hears = |name: &'static str| {
+                let (by_files, enter, leave) = (heard.clone(), heard.clone(), heard.clone());
+                Empty::new()
+                    .style(|s| s.absolute().size(50.0, 50.0))
+                    .on_event_cont(listener::AnyFileDrag, move |_, event| match event {
+                        FileDragEvent::Enter(_) => by_files.borrow_mut().push((name, "enter")),
+                        FileDragEvent::Leave(_) => by_files.borrow_mut().push((name, "leave")),
+                        _ => {}
+                    })
+                    .on_event_cont(listener::PointerEnter, move |_, _| {
+                        enter.borrow_mut().push((name, "enter"))
+                    })
+                    .on_event_cont(listener::PointerLeave, move |_, _| {
+                        leave.borrow_mut().push((name, "leave"))
+                    })
+            };
+            let over = hears("over").style(move |s| if gone.get() { way(s) } else { s });
+            let view = Stack::new().children((hears("under"), over));
+            let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+            harness.rebuild();
+            if files {
+                let paths = vec!["/a.txt".into()];
+                harness.with_window(|window| window.file_drag_start(paths, Point::new(10.0, 10.0)));
+            } else {
+                harness.pointer_move(10.0, 10.0);
+            }
+            assert_eq!(heard.take(), [("over", "enter")]);
+            gone.set(true);
+            harness.rebuild();
+            heard.take()
+        };
+        for way in ways {
+            let by_pointer = told(way, false);
+            assert_eq!(by_pointer.len(), 2, "{by_pointer:?}");
+            assert_eq!(told(way, true), by_pointer);
         }
     }
 
