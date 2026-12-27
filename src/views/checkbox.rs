@@ -297,3 +297,74 @@ pub fn labeled_checkbox<S: Display + 'static>(
 ) -> Checkbox {
     Checkbox::new(checked).label(label)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use winit::window::Theme;
+
+    use super::{Checkbox, CheckboxClass};
+    use crate::style::{Style, theme::tests::window};
+    use crate::view::{IntoView, ParentView, View};
+    use crate::views::{Decorators, Stack};
+
+    #[test]
+    fn a_checkbox_without_the_theme_does_not_grow_with_its_place() {
+        type Styled = fn(Style) -> Style;
+        let alone: Styled = |s| s;
+        // In a box of 300 by 200 that stretches its children.
+        let cases: [(&str, Styled, Styled, (f64, f64)); 5] = [
+            ("in a row", alone, alone, (16.0, 16.0)),
+            ("in a column", |s| s.flex_col(), alone, (16.0, 16.0)),
+            (
+                "with a width",
+                |s| s.flex_col(),
+                |s| s.width(30),
+                (30.0, 16.0),
+            ),
+            (
+                "with a size",
+                |s| s.flex_col(),
+                |s| s.size(30, 24),
+                (30.0, 24.0),
+            ),
+            (
+                "with a size by its class",
+                |s| s.flex_col().class(CheckboxClass, |s| s.size(24, 24)),
+                alone,
+                (24.0, 24.0),
+            ),
+        ];
+        for checked in [true, false] {
+            for (what, around, styled, expected) in cases {
+                let id = Cell::new(None);
+                let harness = window(false, Theme::Light, || {
+                    let checkbox = Checkbox::new(checked);
+                    id.set(Some(checkbox.id()));
+                    Stack::new()
+                        .children(checkbox.style(styled))
+                        .style(move |s| around(s.size(300, 200)))
+                        .into_any()
+                });
+                let rect = harness.layout_rect_in_parent(id.get().unwrap());
+                assert_eq!(
+                    (rect.width(), rect.height()),
+                    expected,
+                    "{what}, checked: {checked}"
+                );
+            }
+        }
+
+        let boxed = Cell::new(None);
+        let harness = window(false, Theme::Light, || {
+            let checkbox = Checkbox::new(true).label("label");
+            boxed.set(Some(checkbox.id().children()[0]));
+            checkbox
+                .style(|s| s.size(300, 200).flex_col().items_stretch())
+                .into_any()
+        });
+        let rect = harness.layout_rect_in_parent(boxed.get().unwrap());
+        assert_eq!((rect.width(), rect.height()), (16.0, 16.0), "with a label");
+    }
+}
