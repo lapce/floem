@@ -4605,8 +4605,9 @@ mod focus_change_tests {
         ];
         for (first, second) in pairs() {
             for (way, change) in ways {
-                // An editor takes Tab for its text, and a text area too.
-                if way == "Tab" && !matches!(first, Field::Input) {
+                // The editor takes Tab for its text.
+                #[cfg(feature = "editor")]
+                if way == "Tab" && matches!(first, Field::Editor) {
                     continue;
                 }
                 let what = format!("{first:?} to {second:?} by {way}");
