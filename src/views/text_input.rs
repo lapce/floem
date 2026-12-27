@@ -1094,36 +1094,6 @@ mod tests {
     }
 
     #[test]
-    fn a_text_input_leaves_escape_to_the_views_around_it() {
-        use crate::event::{Event, ImeEvent, listener::KeyDown};
-        use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
-        let escape = Key::Named(NamedKey::Escape);
-        let keys = Rc::new(RefCell::new(Vec::new()));
-        let root = TestRoot::new();
-        let input = TextInput::new("one").style(|s| s.width(200.0).height(30.0));
-        let (id, heard) = (input.view_id(), keys.clone());
-        let view = Stack::new()
-            .children((input,))
-            .on_event_cont(KeyDown, move |_, event| {
-                heard.borrow_mut().push(event.key.clone())
-            })
-            .into_view();
-        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
-        harness.rebuild();
-        harness.click(10.0, 10.0);
-        harness.dispatch_event(Event::Ime(ImeEvent::Preedit {
-            text: "ni".to_string(),
-            cursor: Some((2, 2)),
-        }));
-        let mut press = || harness.key_press(escape.clone(), Code::Escape, Modifiers::empty());
-        press();
-        assert_eq!(*keys.borrow(), [], "it ends what is composed");
-        press();
-        assert_eq!(*keys.borrow(), [Key::Named(NamedKey::Escape)]);
-        assert!(harness.is_focused(id));
-    }
-
-    #[test]
     fn a_menu_of_an_input_cuts_by_its_handle() {
         let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
         let root = TestRoot::new();

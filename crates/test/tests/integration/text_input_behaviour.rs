@@ -189,15 +189,15 @@ fn focus_by_tab_selects_all_and_by_a_click_does_not() {
 }
 
 #[test]
-fn escape_gives_up_the_focus() {
+fn escape_goes_on_and_leaves_the_focus() {
     let (mut harness, ids, held, keys) = two_inputs();
     harness.click(199.0, 20.0);
     assert!(harness.is_focused(ids[0]));
     press(&mut harness, NamedKey::Escape, Code::Escape);
-    assert!(!harness.is_focused(ids[0]));
-    assert_eq!(*keys.borrow(), [], "the parent hears nothing of it");
+    assert_eq!(*keys.borrow(), [Key::Named(NamedKey::Escape)]);
+    assert!(harness.is_focused(ids[0]));
     type_x(&mut harness);
-    assert_eq!(held[0].get_untracked(), "one");
+    assert_eq!(held[0].get_untracked(), "onex");
 }
 
 #[test]
@@ -228,13 +228,17 @@ fn a_key_that_does_nothing_goes_on_to_the_parent() {
 }
 
 #[test]
-fn only_the_primary_button_moves_the_caret() {
+fn a_right_press_moves_the_caret_and_not_a_selection_it_is_on() {
     let (mut harness, _, held) = input("HHHH", |s| s);
     click(&mut harness, 199.0);
     harness.advance_clock(std::time::Duration::from_secs(1));
     harness.secondary_click(1.0, 20.0);
     type_x(&mut harness);
-    assert_eq!(held.get_untracked(), "HHHHx");
+    assert_eq!(held.get_untracked(), "xHHHH");
+    harness.double_click(1.0, 20.0);
+    harness.secondary_click(1.0, 20.0);
+    type_x(&mut harness);
+    assert_eq!(held.get_untracked(), "x");
 }
 
 #[test]
@@ -463,7 +467,7 @@ fn enter_and_escape_in_a_preedit_are_the_input_methods() {
     assert_eq!(*keys.borrow(), []);
 
     press(&mut harness, NamedKey::Escape, Code::Escape);
-    assert!(!harness.is_focused(id));
+    assert_eq!(*keys.borrow(), [Key::Named(NamedKey::Escape)]);
 }
 
 #[test]
