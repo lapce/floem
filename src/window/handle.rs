@@ -2884,44 +2884,48 @@ mod tests {
         let window = Arc::new(crate::window::MockWindow::with_ime());
         handle.window = window.clone();
         let asked = crate::Window::current();
-        // The x of each place that the system is told, and what it is told it with.
-        let mut told = |ask: &dyn Fn()| -> Vec<(String, f64)> {
+        // The x and the height of each place that the system is told, and what it is told it with.
+        let mut told = |scale: f64, ask: &dyn Fn()| -> Vec<(String, f64, f64)> {
+            handle.window_state.user_scale = scale;
             ask();
             handle.process_update_messages();
             let told = window.take_told().into_iter();
             told.map(|told| {
                 let what = told.split(['(', ' ']).next().unwrap().to_string();
-                let x = told.split_once(" x: ").map_or(-1.0, |(_, rest)| {
-                    rest[..rest.find([',', ' ']).unwrap()].parse().unwrap()
-                });
-                (what, x)
+                let number = |name: &str| {
+                    told.split_once(name).map_or(-1.0, |(_, rest)| {
+                        rest[..rest.find([',', ' ']).unwrap()].parse().unwrap()
+                    })
+                };
+                (what, number(" x: "), number(" height: "))
             })
             .collect()
         };
         let place = |x: f64| asked.set_ime_cursor_area(Point::new(x, 10.0), Size::new(1.0, 16.0));
-        let heard = |what: &str, x: f64| (what.to_string(), x);
+        let heard = |what: &str, x: f64, height: f64| (what.to_string(), x, height);
+        let off = heard("Disable", -1.0, -1.0);
         assert_eq!(
-            told(&|| {
+            told(1.0, &|| {
                 asked.set_ime_allowed(true);
                 place(10.0);
             }),
-            [heard("Enable", 0.0), heard("Update", 10.0)]
+            [heard("Enable", 0.0, 0.0), heard("Update", 10.0, 16.0)]
         );
         assert_eq!(
-            told(&|| {
+            told(1.0, &|| {
                 asked.set_ime_allowed(false);
                 asked.set_ime_allowed(true);
             }),
-            [heard("Disable", -1.0), heard("Enable", 10.0)]
+            [off.clone(), heard("Enable", 10.0, 16.0)]
         );
         assert_eq!(
-            told(&|| {
+            told(2.0, &|| {
                 asked.set_ime_allowed(false);
                 place(20.0);
                 asked.set_ime_allowed(true);
             }),
-            [heard("Disable", -1.0), heard("Enable", 20.0)],
-            "a place that is given while it is off"
+            [off, heard("Enable", 40.0, 32.0)],
+            "a place that is given while it is off, in a window that shows all twice as large"
         );
     }
 
