@@ -1122,12 +1122,15 @@ mod early_state_tests {
             harness.settle().unwrap();
         }
         assert_eq!(log.take(), []);
-        shown.set(true);
+        // In the queue before the call that `put_in` sends, and after it.
         id.update_state(3u32);
-        harness.settle().unwrap();
+        shown.set(true);
         id.update_state(4u32);
         harness.settle().unwrap();
-        assert_eq!(log.take(), [1, 2, 3, 4]);
+        id.update_state(5u32);
+        harness.settle().unwrap();
+        assert_eq!(log.take(), [1, 2, 3, 4, 5]);
+        assert!(HELD_STATES.with_borrow(HashMap::is_empty));
     }
 
     #[test]
@@ -1143,6 +1146,23 @@ mod early_state_tests {
             harness.settle().unwrap();
         }
         assert_eq!(log.take(), []);
+        shown.set(true);
+        harness.settle().unwrap();
+        assert_eq!(log.take(), [1, 2]);
+        assert!(HELD_STATES.with_borrow(HashMap::is_empty));
+    }
+
+    #[test]
+    fn deferred_state_sent_as_a_view_is_shown_comes_after_what_it_was_told_before() {
+        let log = Log::default();
+        let (mut harness, shown, id) = shown_later(|| {
+            let view = Told::new(&log);
+            let id = view.id;
+            (view.into_any(), id)
+        });
+        id.update_state_deferred(1u32);
+        harness.settle().unwrap();
+        id.update_state_deferred(2u32);
         shown.set(true);
         id.update_state_deferred(3u32);
         harness.settle().unwrap();
