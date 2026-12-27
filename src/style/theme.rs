@@ -1318,8 +1318,8 @@ mod tests {
         ] {
             let found = backgrounds(theme, || {
                 vec![
-                    ("a checkbox", Checkbox::labeled(false, "a").into_any()),
-                    ("a radio", RadioButton::new_labeled(1, 2, "a").into_any()),
+                    ("a checkbox", Checkbox::new(false).label("a").into_any()),
+                    ("a radio", RadioButton::new(1, 2).label("a").into_any()),
                 ]
             });
             for (name, seen) in found {
@@ -1339,14 +1339,14 @@ mod tests {
             (OsTheme::Dark, DesignSystem::dark()),
         ] {
             let found = backgrounds(theme, || {
-                let radio = || RadioButton::new_labeled(1, 2, "a");
+                let radio = || RadioButton::new(1, 2).label("a");
                 vec![
                     ("a button", off(Button::new().children("b"))),
                     ("a text input", off(TextInput::new(String::new()))),
                     ("a radio", off(RadioButton::new(1, 2))),
                     ("a checkbox", off(Checkbox::new(true))),
                     ("the box of a radio", off(radio())),
-                    ("the box of a checkbox", off(Checkbox::labeled(true, "a"))),
+                    ("the box of a checkbox", off(Checkbox::new(true).label("a"))),
                 ]
             });
             for (name, seen) in found {
