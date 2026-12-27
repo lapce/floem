@@ -1498,7 +1498,7 @@ fn editor_content(
         // TODO: is there a good way to avoid the calculation of the vline here?
         let caret = || {
             let y = editor.vline_of_rvline(rvline).get() as f64 * line_height;
-            Rect::from_origin_size((x, y), (width, line_height)).inflate(10.0, 1.0)
+            Rect::from_origin_size((x, y), (width, line_height)).inflate(10.0, 0.0)
         };
         let is_far = |rect: Rect| {
             let distances = [
@@ -1538,11 +1538,17 @@ fn editor_content(
         }
 
         let rect = caret();
-        let rect = if is_far(rect) {
-            rect.inflate(0.0, viewport.height() / 2.0)
-        } else {
-            rect.inflate(0.0, surrounding as f64 * line_height)
+        let around = match is_far(rect) {
+            true => viewport.height() / 2.0,
+            false => surrounding as f64 * line_height + 1.0,
         };
+        // A scroll shows the top of what is higher than itself, which would be the lines above the
+        // caret alone. Before the first layout the height is not known.
+        let fits = match viewport.height() > 0.0 {
+            true => ((viewport.height() - line_height) / 2.0).max(0.0),
+            false => f64::INFINITY,
+        };
+        let rect = rect.inflate(0.0, around.min(fits));
         // Worked out all the same, so that the effect tracks the same signals after each run.
         (!moved_elsewhere).then_some(rect)
     })
@@ -2560,6 +2566,35 @@ mod tests {
                 for to in [9, 59, 30, 31, 45, 29, 12, 13, 0, 16, 59, 50, 0] {
                     let what = format!("{words} words, {surrounding} around, line {to}");
                     let offset = ed.rope_text().offset_of_line(to) + words * 5;
+                    ed.cursor.update(|cursor| {
+                        cursor.set_insert(Selection::caret(offset, CursorAffinity::Forward))
+                    });
+                    harness.settle().unwrap();
+                    assert_caret_in_view(&ed, &what);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_caret_is_in_a_view_lower_than_the_lines_asked_for_around_it() {
+        for wrap in [WrapMethod::None, WrapMethod::EditorWidth] {
+            for (surrounding, rows) in [(5, 5.5), (5, 11.0), (1, 2.0), (2, 1.5), (1, 1.0), (0, 1.0)]
+            {
+                let root = TestRoot::new();
+                let line = "some words ".repeat(8);
+                let view = TextEditor::new(vec![line; 60].join("\n"))
+                    .editor_style(move |s| {
+                        s.wrap_method(wrap).cursor_surrounding_lines(surrounding)
+                    })
+                    .style(|s| s.size_full());
+                let ed = view.editor().clone();
+                let height = rows * f64::from(ed.line_height(0));
+                let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, height);
+                harness.settle().unwrap();
+                for to in [1, 2, 3, 9, 8, 7, 6, 30, 31, 29, 12, 13, 59, 58, 0] {
+                    let what = format!("{surrounding} around in {rows} rows, line {to}");
+                    let offset = ed.rope_text().offset_of_line(to);
                     ed.cursor.update(|cursor| {
                         cursor.set_insert(Selection::caret(offset, CursorAffinity::Forward))
                     });
