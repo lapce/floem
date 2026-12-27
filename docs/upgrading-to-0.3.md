@@ -146,6 +146,21 @@ What the handler of each is given:
 
 A position is from the view's own top left corner, as before.
 
+`e.button` is `None` for a finger. A handler for the first button and for a finger asks for both:
+
+```rust
+use floem::prelude::*;
+use floem::ui_events::pointer::PointerButton;
+
+fn pressed(view: Stack, press: fn()) -> impl IntoView {
+    view.on_event_stop(listener::PointerDown, move |_, e| {
+        if e.button.is_none_or(|button| button == PointerButton::Primary) {
+            press();
+        }
+    })
+}
+```
+
 The space bar is `Key::Character(" ".into())`. `NamedKey::Space` is gone, and so are `floem::keyboard` and `floem::pointer`: `Key`, `NamedKey`, `Modifiers` and `Code` are in the prelude.
 
 `Modifiers` has other questions to ask:
@@ -739,6 +754,27 @@ impl IntoView for Note {
 
 ## What compiles and acts differently
 
+### Where a view is made
+
+A view is made inside the function of the window that shows it. One that is made before, such as in `main`, used to work. It panics now, and says that a view must be built under the window it is shown in:
+
+```rust,ignore
+// 0.2
+let panel = label(|| "a panel");
+floem::launch(move || stack((panel, label(|| "below"))));
+```
+
+```rust,no_run
+use floem::prelude::*;
+
+fn main() {
+    Application::launch(|| {
+        let panel = Label::new("a panel");
+        Stack::new().children((panel, Label::new("below")))
+    });
+}
+```
+
 ### Layout and styles
 
 - **`row_gap` and `column_gap` changed places.** `column_gap` is the space between columns now, and `row_gap` the one between rows, as in CSS. An app that uses either swaps the two. `gap` and `row_col_gap(between_columns, between_rows)` do what they did.
@@ -763,10 +799,14 @@ impl IntoView for Note {
 - A key that the focused view does not use goes on to the view around it, and so on outwards, as a click does. It used to go straight to the view that the window's function returned. With nothing focused that view hears the keys, as before.
 - A view with `PointerDown` or `KeyDown` disabled still hears a `Click`. Disable `Click` too.
 - A view that listens for `Click` and `DoubleClick` hears both at the second press of a double click, the click first. A `DoubleClick` listener that stopped the event used to keep that click away. A third press in a row makes a click and no double click, as before.
-- The space bar and Enter click the focused view when the key is let go. They used to on the press.
+- The space bar and Enter click the focused view when the key is let go, if that view had the focus as the key went down. They used to on the press. A test that sends a key to a button sends both.
+- Several keys and moves can come before the window lays its views out. Each of them meets what the one before it did: the signals it set, the events it sent, the views it took away, the focus it asked for. But the size and place of a view that a handler reads may be from before the last key or move. Floem 0.2 laid out after each event. A press, a release, a drop of files, Tab and Alt with an arrow still find the views laid out anew.
+- When the focus moves, `FocusLost` comes before `FocusGained`. It used to come after. In a `FocusLost` listener the new focus is there already: `cx.window_state.focused_view()` says which view has it, and `cx.window_state.is_focus_within(id)` whether it is in the view `id`.
 - When the focused view is hidden or removed, the focus goes to the nearest view around it that can have it. It used to stay on a hidden view, and to go with a removed one.
 - The Tab key passes over the views inside a disabled view.
 - A `popout_menu` opens when the button is let go. It used to open on the press.
+- A finger on the window sends `PointerDown`, `PointerMove`, `PointerUp` and `Click` to the views under it. In 0.2 a finger pressed and clicked nothing.
+- Only the first button of the mouse moves a `Slider`. Any button used to.
 - A notch of the wheel goes another distance: 120 pixels on Linux and 100 on Windows, where the user's setting counts, and a line on macOS 40. It was 60 pixels everywhere. A listener that zooms or steps by the wheel wants another factor.
 - A `Scroll` glides to where the wheel or a press beside the bar's handle takes it, and `on_scroll` hears each frame of that. It rests there within a fifth of a second. `ScrollCustomStyle::smooth_wheel(false)` makes it jump, for a whole app in a rule for `ScrollClass`.
 - A `Scroll` shows its content on whole pixels of the screen, and `on_scroll` tells the place that shows.
@@ -783,6 +823,7 @@ impl IntoView for Note {
 - Shift with a click selects up to the click. It used to put the caret there.
 - Ctrl+Right with no word left goes to the end of the text, and Ctrl+Delete deletes up to there. They used to do nothing.
 - A finger puts the caret where it taps, and one that moves leaves it.
+- An input that the Tab key comes to selects its text. It used to put the caret where it was before.
 - What a key does goes by the keys held with it. Alt with an arrow does nothing in an input on Linux and Windows and goes on to the views around it. It used to act as the arrow alone.
 - Escape goes on to the views around the input, which keeps the focus. It used to take the focus away and go no further. An app that wants that listens for the key on the input and calls `Window::current().clear_focus()`.
 - Enter goes on to the views around an input that has no `on_enter`, and so does Enter with Shift, Ctrl, Alt or Cmd held. They used to go no further, so that no dialog heard them.
@@ -816,6 +857,7 @@ impl IntoView for Note {
 | `Dropdown::custom`, `Dropdown::list_item_view` | a function of `&T` |
 | `Checkbox::new`, `RadioButton::new` | give a `Checkbox` and a `RadioButton<T>` |
 | `Button::new`, `Menu::new` | nothing |
+| `TextInput::placeholder` | a text, such as a `String` or a `&str`, or a closure that gives it, not every `Into<String>` |
 | `RichSpan::weight`, `text_style`, `stretch` | `FontWeight`, `FontStyle`, `FontWidth` |
 | `text::TextLayout::set_text` | a third argument, the alignment or `None` |
 | `PaintCx::is_drag_paint` | a `ViewId` or an `ElementId` |
