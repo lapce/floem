@@ -689,7 +689,8 @@ mod tests {
     use crate::text::TextLayoutState;
 
     use crate::headless::{HeadlessHarness, TestRoot};
-    use crate::views::{Decorators, Label, Stack};
+    use crate::unit::UnitExt;
+    use crate::views::{Button, Decorators, Label, Scroll, Stack};
     use crate::{HasViewId, IntoView};
 
     // Text measure reports one pixel more than the text's width (`create_taffy_layout_fn`).
@@ -805,7 +806,6 @@ mod tests {
 
     #[test]
     fn labels_do_not_listen_for_their_layout() {
-        use crate::views::Scroll;
         let root = TestRoot::new();
         let labels: Vec<_> = (0..20)
             .map(|i| Label::new(format!("row {i}")).style(|s| s.size(80.0, 20.0)))
@@ -1333,7 +1333,7 @@ mod tests {
         let words = vec!["word"; 200].join(" ");
         let width_in = |arrange: &dyn Fn(Label) -> crate::AnyView| {
             let root = TestRoot::new();
-            let label = Label::new(words.clone());
+            let label = Label::new(words.clone()).style(|s| s.text_clip());
             let probe = probe(&label);
             let view = arrange(label);
             let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
@@ -1401,6 +1401,105 @@ mod tests {
                 pointer_type: PointerType::Mouse,
             },
         }))
+    }
+
+    type Styled = fn(crate::style::Style) -> crate::style::Style;
+
+    /// The width of a label and the lines it has, in a view that `around` puts around it.
+    fn placed(
+        text: &str,
+        own: Styled,
+        around: impl FnOnce(Label) -> crate::AnyView,
+    ) -> (f64, usize) {
+        let root = TestRoot::new();
+        let label = Label::new(text.to_string()).style(own);
+        let probe = probe(&label);
+        let view = Stack::vertical()
+            .children(around(label))
+            .style(|s| s.items_start());
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        let rect = harness.layout_rect_in_parent(probe.id);
+        let lines = probe
+            .data
+            .borrow()
+            .with_effective_text_layout(|text| text.visual_line_count());
+        (rect.width(), lines)
+    }
+
+    #[test]
+    fn a_label_that_is_given_less_width_than_its_text_breaks_it() {
+        let cases: [(&str, Styled, Styled); 6] = [
+            ("a width", |s| s, |s| s.width(60.0)),
+            ("a max width", |s| s, |s| s.max_width(60.0)),
+            ("a part", |s| s.width(120.0), |s| s.width(50.pct())),
+            ("stretched", |s| s.flex_col().width(60.0), |s| s),
+            ("shrunk", |s| s.width(60.0), |s| s.min_width(0.0)),
+            ("in a button", |s| s, |s| s.width(60.0)),
+        ];
+        for (what, parent, own) in cases {
+            for text in ["one two three four", "Donaudampfschifffahrt"] {
+                let (width, lines) = placed(text, own, |label| match what {
+                    "in a button" => Button::new().children(label).into_any(),
+                    _ => Stack::new().children(label).style(parent).into_any(),
+                });
+                assert_eq!(width, 60.0, "{what}: {text}");
+                assert!(lines > 1, "{what}: {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_label_that_is_not_given_a_width_stays_in_one_line_however_little_room_there_is() {
+        let text = "one two three four";
+        let (natural, _) = placed(text, |s| s, |label| label.into_any());
+        let row = |label: Label, style: Styled| Stack::new().children(label).style(style);
+        let cases: [(&str, &dyn Fn(Label) -> crate::AnyView); 7] = [
+            ("a row", &|l| row(l, |s| s.width(60.0)).into_any()),
+            ("beside a label", &|l| {
+                Stack::horizontal()
+                    .children((l, Label::new("five six")))
+                    .style(|s| s.width(60.0))
+                    .into_any()
+            }),
+            ("a row in a column", &|l| {
+                Stack::vertical()
+                    .children(row(l, |s| s))
+                    .style(|s| s.width(60.0))
+                    .into_any()
+            }),
+            ("a container in a row", &|l| {
+                Stack::new()
+                    .children(row(l, |s| s.padding(5.0)))
+                    .style(|s| s.width(60.0))
+                    .into_any()
+            }),
+            ("at the start of a column", &|l| {
+                row(l, |s| s.flex_col().items_start().width(60.0)).into_any()
+            }),
+            ("a scroll view", &|l| {
+                Scroll::new(l).style(|s| s.size(60.0, 60.0)).into_any()
+            }),
+            ("a button", &|l| {
+                Button::new()
+                    .children(l)
+                    .style(|s| s.width(60.0))
+                    .into_any()
+            }),
+        ];
+        for (what, around) in cases {
+            let (width, lines) = placed(text, |s| s, around);
+            // A width goes through layout's `f32`.
+            assert!((width - natural).abs() < 0.01, "{what}: {width}");
+            assert_eq!(lines, 1, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_label_with_an_ellipsis_gives_way_in_a_tight_row() {
+        let row = |l| Stack::new().children(l).style(|s| s.width(60.0)).into_any();
+        let found = placed("one two three four", |s| s.text_ellipsis(), row);
+        assert_eq!(found, (60.0, 1));
     }
 
     #[test]

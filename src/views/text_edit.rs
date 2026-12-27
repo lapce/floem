@@ -246,7 +246,7 @@ impl TextEdit {
             tab_width: TAB_WIDTH,
             center_edge: TextBoxEdge::default(),
         };
-        Rc::new(RefCell::new(Self {
+        let mut edit = Self {
             id,
             handle: TextFieldHandle { field: id, asks },
             field: TextField::new(&text, one_line, style, None),
@@ -270,7 +270,10 @@ impl TextEdit {
             acted_at: now_here(),
             blink: None,
             input_window: None,
-        }))
+        };
+        // `read_style` sets it only once a property is not at its default.
+        edit.field.set_style(edit.text_style());
+        Rc::new(RefCell::new(edit))
     }
 
     pub fn handle(&self) -> TextFieldHandle {
@@ -471,12 +474,7 @@ impl TextEdit {
         let look = self.look.read(cx) || font;
         let placeholder_look = self.placeholder_look.read_style(cx, &placeholder) || look;
         if look {
-            self.field.set_style(LineStyle {
-                attrs: self.attrs(None),
-                align: self.look.text_align(),
-                tab_width: TAB_WIDTH,
-                center_edge: self.look.text_center_edge(),
-            });
+            self.field.set_style(self.text_style());
         }
         if placeholder_look {
             let style = self.placeholder_style();
@@ -493,6 +491,15 @@ impl TextEdit {
             cx.window_state.request_paint(self.id);
         }
         look || placeholder_look
+    }
+
+    fn text_style(&self) -> LineStyle {
+        LineStyle {
+            attrs: self.attrs(None),
+            align: self.look.text_align(),
+            tab_width: TAB_WIDTH,
+            center_edge: self.look.text_center_edge(),
+        }
     }
 
     fn placeholder_style(&self) -> LineStyle {

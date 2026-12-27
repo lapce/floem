@@ -257,14 +257,14 @@ fn cache_glyph(
         match image.content {
             Content::Mask => {
                 for (a, &alpha) in pixmap.pixels_mut().iter_mut().zip(image.data.iter()) {
-                    *a = tiny_skia::Color::from_rgba8(c.r, c.g, c.b, alpha)
+                    *a = tiny_skia::Color::from_rgba8(c.r, c.g, c.b, mul_div_255(alpha, c.a))
                         .premultiply()
                         .to_color_u8();
                 }
             }
             Content::Color => {
                 for (a, b) in pixmap.pixels_mut().iter_mut().zip(image.data.chunks(4)) {
-                    *a = tiny_skia::Color::from_rgba8(b[0], b[1], b[2], b[3])
+                    *a = tiny_skia::Color::from_rgba8(b[0], b[1], b[2], mul_div_255(b[3], c.a))
                         .premultiply()
                         .to_color_u8();
                 }
@@ -3187,6 +3187,52 @@ mod tests {
             drawn(synthetic_bold_strength(40.0)) == drawn(0.0),
             "a color glyph changes with synthetic bold"
         );
+    }
+
+    #[test]
+    fn a_glyph_is_as_see_through_as_its_color() {
+        let most_covered = |font: &[u8], char, alpha| {
+            let font_ref = FontRef::from_index(font, 0).expect("a test font");
+            let glyph_id = font_ref.charmap().map(char);
+            let (key, x, y) =
+                GlyphCacheKey::new(3, 0, glyph_id, 40.0, 0.0, 0.0, false, 0, 0.0, false, None);
+            let color = css::BLACK.with_alpha(alpha);
+            let glyph = cache_glyph(
+                CacheColor(false),
+                key,
+                color,
+                &font_ref,
+                40.0,
+                false,
+                &[],
+                0.0,
+                false,
+                None,
+                x,
+                y,
+            )
+            .expect("a glyph");
+            glyph
+                .pixmap
+                .pixels()
+                .iter()
+                .map(|p| p.alpha())
+                .max()
+                .unwrap()
+        };
+        for (what, font, char) in [
+            ("an outline", FIRA_SANS, 'H'),
+            ("a color glyph", COLOR_FONT, 'G'),
+        ] {
+            GLYPH_CACHE.with_borrow_mut(|cache| cache.clear());
+            let opaque = most_covered(font, char, 1.0);
+            assert!(opaque > 250, "{what} is opaque: {opaque}");
+            let see_through = most_covered(font, char, 0.4);
+            assert!(
+                see_through.abs_diff(102) < 2,
+                "{what}: {see_through}, not 102"
+            );
+        }
     }
 
     /// How far the left, right, top and bottom edges of `thick` are outside those of `thin`.

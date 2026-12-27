@@ -90,6 +90,7 @@
 - Focus moves to a view around it when the focused view is hidden or removed [#1272](https://github.com/lapce/floem/pull/1272).
 - `Application::quit` closes the windows first, and `WillTerminate` comes on every platform [#1239](https://github.com/lapce/floem/pull/1239) [#1320](https://github.com/lapce/floem/pull/1320).
 - Text with no font family is drawn in the platform's own font [#1186](https://github.com/lapce/floem/pull/1186).
+- A `text_overflow` holds for the labels inside a view too, not only for a label it is set on [#1040](https://github.com/lapce/floem/pull/1040).
 - Bold text in a font that has no bold is drawn thicker, as in Chrome. The Skia and Vello renderers draw it at the font's own weight [#1380](https://github.com/lapce/floem/pull/1380).
 - On macOS text is as thick as macOS draws its own, which goes by its size and color. It had one amount for all. `WindowConfig::font_embolden` still takes such an amount, now in logical pixels and grown to the left as to the right, and `FontEmbolden::Platform` is the default. The Skia renderer asks macOS for the same [#1382](https://github.com/lapce/floem/pull/1382).
 - `ease_in` and the other curves are CSS's [#1155](https://github.com/lapce/floem/pull/1155).

@@ -60,10 +60,6 @@ impl RichText {
         {
             let mut data = layout_data.borrow_mut();
             data.set_text(&text, attrs_list, None);
-            data.set_text_overflow(crate::style::TextOverflow::Wrap {
-                overflow_wrap: crate::text::OverflowWrap::Normal,
-                word_break: crate::text::WordBreak::Normal,
-            });
         }
 
         let mut rich_text = RichText {
@@ -105,6 +101,10 @@ impl RichText {
         let mut taffy = taffy.borrow_mut();
         let text_node = taffy
             .new_leaf(taffy::Style {
+                min_size: taffy::Size {
+                    width: taffy::LengthPercentageAuto::length(0.0),
+                    height: taffy::LengthPercentageAuto::auto(),
+                },
                 ..taffy::Style::DEFAULT
             })
             .unwrap();
@@ -175,10 +175,6 @@ impl View for RichText {
 
             let mut data = self.layout_data.borrow_mut();
             data.set_text(&text, attrs_list, None);
-            data.set_text_overflow(crate::style::TextOverflow::Wrap {
-                overflow_wrap: crate::text::OverflowWrap::Normal,
-                word_break: crate::text::WordBreak::Normal,
-            });
             drop(data);
 
             self.mark_text_measure_dirty();
@@ -551,8 +547,10 @@ mod tests {
 
     use super::RichText;
     use crate::headless::{HeadlessHarness, TestRoot};
-    use crate::views::{Decorators, Stack};
-    use crate::{HasViewId, IntoView};
+    use crate::style::Style;
+    use crate::views::{Decorators, Scroll, Stack};
+    use crate::{AnyView, HasViewId, IntoView};
+    use peniko::kurbo::Size;
 
     #[test]
     fn a_rich_text_repaints_in_the_turn_its_text_changes() {
@@ -586,5 +584,49 @@ mod tests {
             "same size"
         );
         assert!(harness.paint_requested(), "the new text requested no paint");
+    }
+
+    const WORDS: &str = "one two three four";
+
+    /// The size of a rich text styled `own` in what `around` makes of it, in a window of 400.
+    fn size(text: &str, own: fn(Style) -> Style, around: impl FnOnce(RichText) -> AnyView) -> Size {
+        let root = TestRoot::new();
+        let rich = RichText::new((text.to_string(), AttrsList::new(Attrs::new())));
+        let id = rich.view_id();
+        let view = Stack::vertical()
+            .children(around(rich.style(own)))
+            .style(|s| s.size(400.0, 400.0).items_start());
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+        harness.rebuild();
+        harness.layout_rect_in_parent(id).size()
+    }
+
+    #[test]
+    fn a_rich_text_that_is_given_less_width_than_its_text_breaks_it() {
+        type Styled = fn(Style) -> Style;
+        let cases: [(&str, Styled, Styled); 4] = [
+            ("a width", |s| s, |s| s.width(60.0)),
+            ("a max width", |s| s, |s| s.max_width(60.0)),
+            ("stretched", |s| s.flex_col().width(60.0), |s| s),
+            ("shrunk", |s| s.width(60.0), |s| s.min_width(0.0)),
+        ];
+        for text in [WORDS, "Donaudampfschifffahrt"] {
+            let line = size(text, |s| s, |rich| rich.into_any()).height;
+            for (what, parent, own) in cases {
+                let around = |rich| Stack::new().children(rich).style(parent).into_any();
+                let size = size(text, own, around);
+                assert_eq!(size.width, 60.0, "{what}: {text}");
+                assert!(size.height > line * 1.5, "{what}: {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_rich_text_that_is_not_given_a_width_stays_in_one_line_however_little_room_there_is() {
+        let natural = size(WORDS, |s| s, |rich| rich.into_any());
+        let row = |rich: RichText| Stack::new().children(rich).style(|s| s.width(60.0));
+        let scroll = |rich| Scroll::new(rich).style(|s| s.size(60.0, 60.0));
+        assert_eq!(size(WORDS, |s| s, |rich| row(rich).into_any()), natural);
+        assert_eq!(size(WORDS, |s| s, |rich| scroll(rich).into_any()), natural);
     }
 }
