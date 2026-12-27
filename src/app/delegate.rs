@@ -1,7 +1,7 @@
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSApplication, NSApplicationDelegate};
+use objc2_app_kit::{NSApplication, NSApplicationDelegate, NSApplicationTerminateReply};
 use objc2_foundation::{NSObject, NSObjectProtocol};
 
 use super::UserEvent;
@@ -26,6 +26,12 @@ define_class!(
             });
             // return true to preserve the default behavior, such as showing the minimized window.
             true
+        }
+
+        #[unsafe(method(applicationShouldTerminate:))]
+        fn should_terminate(&self, _sender: &NSApplication) -> NSApplicationTerminateReply {
+            super::ENDED_BY_SYSTEM.set(true);
+            NSApplicationTerminateReply::TerminateNow
         }
     }
 );

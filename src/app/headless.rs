@@ -1720,6 +1720,66 @@ pub(crate) mod tests {
         assert!(harnesses.iter().all(HeadlessHarness::is_window_closed));
     }
 
+    /// An app with the windows a and b that macOS ends, as it does: winit closes one by one.
+    /// `at_the_end` runs in the listener. Returns what was heard.
+    fn ended_by_macos(at_the_end: impl Fn() + 'static) -> Vec<String> {
+        let log = Log::default();
+        let heard = log.clone();
+        let mut app = Application::new_headless(AppConfig::default().exit_on_close(false))
+            .on_event(move |event| {
+                if let crate::AppEvent::WillTerminate = event {
+                    heard.borrow_mut().push("terminate".into());
+                    at_the_end();
+                }
+            });
+        for name in ["a", "b"] {
+            let log = log.clone();
+            app = app.open_window(
+                move |_| {
+                    let (closed, cleaned) = (log.clone(), log.clone());
+                    Empty::new()
+                        .on_event_cont(listener::WindowClosed, move |_, _| {
+                            closed.borrow_mut().push(format!("{name} closed"));
+                        })
+                        .on_cleanup(move || cleaned.borrow_mut().push(format!("{name} cleaned")))
+                },
+                None,
+            );
+        }
+        let mut app = app.run_headless();
+        app.settle().unwrap();
+        crate::app::ENDED_BY_SYSTEM.set(true);
+        for window in app.windows() {
+            app.send_window_event(window, winit::event::WindowEvent::Destroyed);
+        }
+        crate::app::ENDED_BY_SYSTEM.set(false);
+        log.take()
+    }
+
+    const ENDED: [&str; 5] = [
+        "terminate",
+        "a closed",
+        "a cleaned",
+        "b closed",
+        "b cleaned",
+    ];
+
+    #[test]
+    fn an_app_that_macos_ends_hears_will_terminate_once_before_its_windows_close() {
+        assert_eq!(ended_by_macos(|| {}), ENDED);
+    }
+
+    #[test]
+    fn a_window_asked_for_as_macos_ends_the_app_changes_nothing_for_the_others() {
+        let opens = || {
+            Window::open(|_| Empty::new(), None);
+        };
+        assert_eq!(ended_by_macos(opens), ENDED);
+        assert_eq!(ended_by_macos(Application::quit), ENDED);
+        let closes = || Window::current().close();
+        assert_eq!(ended_by_macos(closes), ENDED);
+    }
+
     #[test]
     fn closing_a_closed_window_again_sends_no_will_terminate_while_another_is_open() {
         let seen = Rc::new(Cell::new(0));

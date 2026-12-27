@@ -823,7 +823,7 @@ fn main() {
 - A `Scroll` shows its content on whole pixels of the screen, and `on_scroll` tells the place that shows.
 - At the end of an inner scroll view the wheel no longer moves the outer one in the same gesture. The next one does.
 - With Shift held the wheel goes sideways on every system. It did on macOS only.
-- `Application::quit()` closes the windows: each hears `WindowClosed`, and the `on_cleanup` of its views runs. An app that forgets a window on `WindowClosed` can tell a quit by `AppEvent::WillTerminate`, which comes before.
+- `Application::quit()` closes the windows: each hears `WindowClosed`, and the `on_cleanup` of its views runs. An app that forgets a window on `WindowClosed` can tell a quit by `AppEvent::WillTerminate`, which comes before. On macOS it comes before a quit from the Dock and a logout too.
 
 ### Text inputs
 
