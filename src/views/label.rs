@@ -1488,7 +1488,10 @@ mod tests {
             }),
         ];
         for (what, around) in cases {
-            assert_eq!(placed(text, |s| s, around), (natural, 1), "{what}");
+            let (width, lines) = placed(text, |s| s, around);
+            // A width goes through layout's `f32`.
+            assert!((width - natural).abs() < 0.01, "{what}: {width}");
+            assert_eq!(lines, 1, "{what}");
         }
     }
 
