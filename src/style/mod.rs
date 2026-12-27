@@ -102,13 +102,11 @@
 //!
 //! You can create custom extractors and embed them in your custom views so that you can get out any built in prop, or any of your custom props from the final combined style that is applied to your `View`.
 
-mod border_color;
 mod custom;
 mod cx;
 pub mod recalc;
 pub mod theme;
 
-pub(crate) use border_color::BorderColorOrText;
 pub use custom::CustomStylable;
 pub use cx::{PropExtractorExt, StyleCx};
 pub use theme::{DesignSystem, StyleThemeExt, ThemeExpr};
@@ -146,6 +144,7 @@ pub use floem_style::{
     TextBoxEdgeProp, TextCenterEdgeProp, TextColor, TextOverflow, TextOverflowProp, Transform,
     TransformProps, Transition, TransitionState, TranslateX, TranslateY, UnitExt, Width, ZIndex,
 };
+pub(crate) use floem_style::{BorderColorOrText, unset_border_color};
 /// What a host of the engine works with.
 #[doc(hidden)]
 pub use floem_style::{

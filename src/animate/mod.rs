@@ -9,7 +9,7 @@ pub use easing::{Bezier, Easing, Linear, Spring, Step, StepPosition};
 
 use crate::{
     ViewId,
-    style::{Style, StylePropRef},
+    style::{Style, StylePropRef, unset_border_color},
     unit::UnitExt,
     view::StackOffset,
 };
@@ -1057,8 +1057,8 @@ impl Animation {
             )
         };
         let own = || {
-            base.get_raw(prop.key)
-                .cloned()
+            unset_border_color(base, prop.key)
+                .or_else(|| base.get_raw(prop.key).cloned())
                 .unwrap_or_else(|| prop.info().default_value())
         };
 

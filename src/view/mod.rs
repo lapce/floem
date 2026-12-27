@@ -2037,6 +2037,53 @@ mod tests {
     }
 
     #[test]
+    fn a_border_without_a_color_is_animated_from_the_text_color_and_back() {
+        use crate::{animate::Animation, platform::Duration};
+        use peniko::Brush;
+
+        let to_blue: fn(Animation) -> Animation = |a| {
+            a.keyframe(0, |f| f.computed_style()).keyframe(100, |f| {
+                f.style(|s| s.border_color(css::BLUE)).ease_linear()
+            })
+        };
+        let from_blue: fn(Animation) -> Animation =
+            |a| a.keyframe(0, |f| f.style(|s| s.border_color(css::BLUE)).ease_linear());
+        for (frames, goes_to_blue) in [(to_blue, true), (from_blue, false)] {
+            let root = TestRoot::new();
+            let view = Empty::new()
+                .style(|s| s.size(40.0, 20.0).border(2.0).color(css::RED))
+                .animation(move |a| frames(a).duration(Duration::from_millis(1000)));
+            let id = view.view_id();
+            let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 70.0);
+            let mut before = if goes_to_blue { 0.0 } else { 1.0 };
+            for step in 1..9 {
+                harness.advance_clock(Duration::from_millis(100));
+                harness.rebuild();
+                let record = harness.paint_record();
+                let color = record
+                    .draws_of(id)
+                    .find_map(|entry| match entry {
+                        PaintEntry::Stroke {
+                            brush: Brush::Solid(color),
+                            ..
+                        }
+                        | PaintEntry::Fill {
+                            brush: Brush::Solid(color),
+                            ..
+                        } => Some(*color),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("nothing is drawn at step {step}"));
+                let [red, _, blue, alpha] = color.components;
+                assert_eq!(alpha, 1.0);
+                assert!(red > 0.0 && blue > 0.0, "step {step}: {color:?}");
+                assert_eq!(blue > before, goes_to_blue, "step {step}: {color:?}");
+                before = blue;
+            }
+        }
+    }
+
+    #[test]
     fn a_round_border_alike_on_all_sides_is_one_stroke_along_its_middle() {
         for (radius, progress) in [(8.0, 100.0), (8.0, 50.0), (0.0, 50.0)] {
             let mut harness = bordered(1.0, move |s| {
