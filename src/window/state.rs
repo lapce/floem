@@ -63,16 +63,8 @@ fn build_focus_space_for_scope<'a>(
         };
     }
 
-    // Match the upstream adapter traversal, but over the view tree, and take focus policy from
-    // Floem-owned metadata instead of raw box-tree focus flags.
-    let mut stack = vec![(scope_root, 0u8)];
-    let mut children = SmallVec::<[ElementId; 16]>::new();
-    while let Some((element, depth)) = stack.pop() {
+    walk_views(tree, scope_root, |tree, element, depth| {
         let id = element.0;
-        if !tree.is_alive(id) {
-            continue;
-        }
-
         if let (Some(flags), Some(bounds), Some(meta)) =
             (tree.flags(id), tree.world_bounds(id), tree.element_meta(id))
         {
@@ -95,17 +87,53 @@ fn build_focus_space_for_scope<'a>(
                 });
             }
         }
-
-        let next_depth = depth.saturating_add(1);
-        children.clear();
-        VIEW_STORAGE.with_borrow(|storage| storage.logical_children(tree, element, &mut children));
-        stack.extend(children.iter().rev().map(|&child| (child, next_depth)));
-    }
+        true
+    });
 
     FocusSpace {
         nodes: out.as_slice(),
         autofocus: None,
     }
+}
+
+/// Calls `visit` with each element from `root` down and how deep it is, a view before the views in
+/// it, and those in the order they stand in. An overlay with a style parent comes right behind that
+/// view and what is in it. It ends when `visit` returns `false`.
+fn walk_views(
+    tree: &mut BoxTree,
+    root: ElementId,
+    mut visit: impl FnMut(&mut BoxTree, ElementId, u8) -> bool,
+) {
+    let owned = VIEW_STORAGE.with_borrow(|storage| storage.children_with_style_parent(root));
+    let mut stack = vec![(root, 0u8)];
+    let mut children = SmallVec::<[ElementId; 16]>::new();
+    while let Some((element, depth)) = stack.pop() {
+        if !tree.is_alive(element.0) {
+            continue;
+        }
+        if !visit(tree, element, depth) {
+            return;
+        }
+        let overlays = owned.iter().rev().filter(|(owner, _)| *owner == element);
+        stack.extend(overlays.map(|&(_, overlay)| (overlay, depth)));
+        let next_depth = depth.saturating_add(1);
+        children.clear();
+        VIEW_STORAGE.with_borrow(|storage| storage.ordered_children(tree, element, &mut children));
+        if element == root {
+            children.retain(|child| owned.iter().all(|(_, overlay)| overlay != child));
+        }
+        stack.extend(children.iter().rev().map(|&child| (child, next_depth)));
+    }
+}
+
+/// The elements of `element`'s window that come before it in the order of the views.
+pub(crate) fn elements_before(tree: &mut BoxTree, element: ElementId) -> FxHashSet<ElementId> {
+    let mut before = FxHashSet::default();
+    let root = element.owning_id().root().element_id();
+    walk_views(tree, root, |_, visited, _| {
+        visited != element && before.insert(visited)
+    });
+    before
 }
 
 /// A focus change waiting for the update's style pass.

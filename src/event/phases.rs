@@ -22,7 +22,7 @@ impl Phases {
     pub const CAPTURE_AND_BUBBLE: Phases =
         Phases::from_bits_truncate(Phases::CAPTURE.bits() | Phases::BUBBLE.bits());
 
-    /// Broadcast phase only (for global keyboard shortcuts, etc.)
+    /// Broadcast phase only (for an event that is sent to many views)
     pub const BROADCAST_ONLY: Phases = Phases::BROADCAST;
     /// All standard phases (capture/target/bubble) - common for pointer events
     pub const STANDARD: Phases = Phases::from_bits_truncate(

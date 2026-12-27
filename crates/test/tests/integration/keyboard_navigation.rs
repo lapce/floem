@@ -10,10 +10,10 @@
 use floem::event::Event;
 use floem::peniko::Brush;
 use floem::prelude::*;
-use floem::style::Background;
+use floem::style::{Background, FlexDirection, FlexWrap};
 use floem::{FocusNavMeta, event::FocusSymbol};
 use floem_test::prelude::*;
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers, NamedKey};
 
 fn key_event_named(named: NamedKey, code: Code, modifiers: Modifiers) -> Event {
@@ -891,4 +891,131 @@ fn tab_order_after_tab_page_switch_stays_forward() {
         harness.is_focused(button_ids[2]),
         "Button page tab order should continue forward"
     );
+}
+
+/// A tab stop, and its place among `ids`.
+fn stop(ids: &mut Vec<ViewId>) -> Empty {
+    let view = Empty::new().style(|s| s.size(20.0, 20.0).keyboard_navigable());
+    ids.push(view.view_id());
+    view
+}
+
+/// Goes `count` steps, and tells which of `ids` has the focus after each.
+fn steps(
+    harness: &mut HeadlessHarness,
+    ids: &[ViewId],
+    press: fn(&mut HeadlessHarness),
+    count: usize,
+) -> Vec<Option<usize>> {
+    let mut seen = Vec::new();
+    for _ in 0..count {
+        press(harness);
+        seen.push(ids.iter().position(|&id| harness.is_focused(id)));
+    }
+    seen
+}
+
+/// Holds that Tab goes through `ids` as they are listed, round to the first, and Shift+Tab back.
+#[track_caller]
+fn assert_tabs_through(harness: &mut HeadlessHarness, ids: &[ViewId]) {
+    let count = ids.len();
+    let there: Vec<_> = (0..=count).map(|at| Some(at % count)).collect();
+    assert_eq!(steps(harness, ids, press_tab, count + 1), there, "Tab");
+    let back: Vec<_> = (0..=count)
+        .map(|at| Some((2 * count - 1 - at) % count))
+        .collect();
+    let seen = steps(harness, ids, press_shift_tab, count + 1);
+    assert_eq!(seen, back, "Shift+Tab");
+}
+
+#[test]
+fn tab_goes_down_a_form_before_the_editor_beside_it() {
+    let root = TestRoot::new();
+    let mut ids = Vec::new();
+    let form = Stack::vertical()
+        .children((stop(&mut ids), stop(&mut ids), stop(&mut ids)))
+        .style(|s| s.gap(10.0));
+    let editor = stop(&mut ids).style(|s| s.size(100.0, 100.0));
+    let view = Stack::horizontal().children((form, editor));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+    harness.rebuild();
+    assert_tabs_through(&mut harness, &ids);
+}
+
+#[test]
+fn tab_goes_through_each_card_of_a_grid_and_passes_over_what_is_hidden_or_disabled() {
+    let root = TestRoot::new();
+    let mut ids = Vec::new();
+    let cards: Vec<_> = (0..6)
+        .map(|_| {
+            let hidden = stop(&mut Vec::new()).style(|s| s.hide());
+            let disabled = stop(&mut Vec::new()).style(|s| s.set_disabled(true));
+            Stack::vertical().children((stop(&mut ids), hidden, disabled, stop(&mut ids)))
+        })
+        .collect();
+    let view = Stack::new()
+        .children(cards)
+        .style(|s| s.width(65.0).flex_wrap(FlexWrap::Wrap));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 400.0);
+    harness.rebuild();
+    assert_tabs_through(&mut harness, &ids);
+}
+
+#[test]
+fn tab_goes_by_a_list_as_it_is_after_its_rows_moved() {
+    let root = TestRoot::new();
+    let rows = RwSignal::new(vec![0, 1, 2, 3]);
+    let ids: Rc<RefCell<HashMap<i32, ViewId>>> = Rc::default();
+    let made = ids.clone();
+    let view = Stack::vertical().keyed_children(
+        move || rows.get(),
+        |row| *row,
+        move |row| {
+            let mut id = Vec::new();
+            let view = stop(&mut id);
+            made.borrow_mut().insert(row, id[0]);
+            view
+        },
+    );
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+    for order in [vec![0, 1, 2, 3], vec![3, 1, 0, 2], vec![2, 4, 3]] {
+        rows.set(order.clone());
+        harness.rebuild();
+        let ids: Vec<_> = order.iter().map(|row| ids.borrow()[row]).collect();
+        ids.last().unwrap().request_focus();
+        harness.rebuild();
+        assert_tabs_through(&mut harness, &ids);
+    }
+}
+
+#[test]
+fn tab_goes_by_the_views_in_a_row_that_is_shown_reversed() {
+    let root = TestRoot::new();
+    let mut ids = Vec::new();
+    let view = Stack::new()
+        .children((stop(&mut ids), stop(&mut ids), stop(&mut ids)))
+        .style(|s| s.flex_direction(FlexDirection::RowReverse));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+    harness.rebuild();
+    assert_tabs_through(&mut harness, &ids);
+}
+
+#[test]
+fn tab_goes_on_from_where_a_view_with_the_focus_that_is_no_stop_stands() {
+    let root = TestRoot::new();
+    let mut ids = Vec::new();
+    let focused = Empty::new().style(|s| s.size(20.0, 20.0).focusable());
+    let focused_id = focused.view_id();
+    // Beside each other, so that on the screen the one with the focus is above all but the first.
+    let left = Stack::vertical().children((stop(&mut ids), stop(&mut ids)));
+    let right = Stack::vertical().children((stop(&mut ids), stop(&mut ids)));
+    let view = Stack::horizontal().children((left, focused, right));
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+    harness.rebuild();
+    for (press, expected) in [(press_tab as fn(&mut _), 2), (press_shift_tab, 1)] {
+        focused_id.request_focus();
+        harness.rebuild();
+        assert!(harness.is_focused(focused_id));
+        assert_eq!(steps(&mut harness, &ids, press, 1), [Some(expected)]);
+    }
 }

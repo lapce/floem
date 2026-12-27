@@ -2493,6 +2493,22 @@ mod tests {
     }
 
     #[test]
+    fn a_span_inside_an_older_one_leaves_it_the_text_on_both_sides() {
+        register_variable_fonts();
+        let families = families(NOTO_VF_FAMILY);
+        let sized = |size: f32| Attrs::new().family(&families).font_size(size);
+        for text in ["one two three", "one\ttwo three"] {
+            let mut attrs = AttrsList::new(sized(12.0));
+            attrs.add_span(1..10, sized(20.0));
+            attrs.add_span(4..7, sized(30.0));
+            let layout = TextLayout::new_with_text(text, attrs, None);
+            let mut sizes: Vec<_> = runs(&layout.layout).iter().map(|(size, _)| *size).collect();
+            sizes.dedup();
+            assert_eq!(sizes, [12.0, 20.0, 30.0, 20.0, 12.0], "{text:?}");
+        }
+    }
+
+    #[test]
     fn fonts_without_an_optical_size_axis_lay_out_as_parley_lays_them_out() {
         for (family, weight) in [
             (NOTO_VF_FAMILY, parley::FontWeight::NORMAL),
