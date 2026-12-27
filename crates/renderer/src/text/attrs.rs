@@ -529,6 +529,7 @@ impl AttrsOwned {
 #[derive(Clone, Debug)]
 pub struct AttrsList {
     defaults: AttrsOwned,
+    /// In order, none empty and none over another.
     spans: Vec<(Range<usize>, AttrsOwned)>,
 }
 
@@ -560,13 +561,27 @@ impl AttrsList {
 
     /// Adds an attribute span for the given byte range.
     ///
-    /// Any existing spans that overlap with `range` are removed before the new
-    /// span is inserted.
+    /// In `range` it takes the place of the spans that were added before. What they have outside of
+    /// it stays. An empty range does nothing.
     pub fn add_span(&mut self, range: Range<usize>, attrs: Attrs) {
-        // Remove any previous spans that overlap with this range
-        self.spans
-            .retain(|(r, _)| r.end <= range.start || r.start >= range.end);
-        self.spans.push((range, AttrsOwned::new(attrs)));
+        if range.is_empty() {
+            return;
+        }
+        let from = self
+            .spans
+            .partition_point(|(old, _)| old.end <= range.start);
+        let to = self.spans.partition_point(|(old, _)| old.start < range.end);
+        let part = |old: Option<&(Range<usize>, AttrsOwned)>, range: Range<usize>| {
+            old.filter(|_| !range.is_empty())
+                .map(|(_, attrs)| (range, attrs.clone()))
+        };
+        let over = &self.spans[from..to];
+        let (first, last) = (over.first(), over.last());
+        let before = part(first, first.map_or(0, |(old, _)| old.start)..range.start);
+        let after = part(last, range.end..last.map_or(0, |(old, _)| old.end));
+        let added = (range, AttrsOwned::new(attrs));
+        let parts = before.into_iter().chain([added]).chain(after);
+        self.spans.splice(from..to, parts);
     }
 
     /// Returns the attributes at the given byte index.
@@ -574,12 +589,11 @@ impl AttrsList {
     /// If a span covers `index`, its attributes are returned. Otherwise the
     /// defaults are returned.
     pub fn get_span(&self, index: usize) -> Attrs<'_> {
-        for (range, attrs) in &self.spans {
-            if range.contains(&index) {
-                return attrs.as_attrs();
-            }
+        let at = self.spans.partition_point(|(range, _)| range.end <= index);
+        match self.spans.get(at) {
+            Some((range, attrs)) if range.contains(&index) => attrs.as_attrs(),
+            _ => self.defaults.as_attrs(),
         }
-        self.defaults.as_attrs()
     }
 
     /// Splits this attribute list at the given byte index.
@@ -628,7 +642,8 @@ impl AttrsList {
         }
     }
 
-    /// Returns the inner spans as a slice of `(byte_range, attributes)` pairs.
+    /// Returns the spans as `(byte_range, attributes)` pairs, in the order of the text. None is over
+    /// another.
     pub fn spans(&self) -> &[(Range<usize>, AttrsOwned)] {
         &self.spans
     }
@@ -1121,15 +1136,78 @@ mod tests {
         assert_eq!(at10.font_size, 14.0);
     }
 
-    #[test]
-    fn attrs_list_overlapping_span_replaces() {
-        let mut list = AttrsList::new(Attrs::new());
-        list.add_span(0..10, Attrs::new().font_size(20.0));
-        list.add_span(5..15, Attrs::new().font_size(30.0));
+    /// The list's spans, by range and font size.
+    fn sizes(list: &AttrsList) -> Vec<(Range<usize>, f32)> {
+        let spans = list.spans().iter();
+        spans
+            .map(|(range, attrs)| (range.clone(), attrs.font_size))
+            .collect()
+    }
 
-        // Original span 0..10 should be removed since it overlaps 5..15.
-        assert_eq!(list.spans().len(), 1);
-        assert_eq!(list.spans()[0].0, 5..15);
+    #[test]
+    fn a_span_takes_its_range_from_the_older_ones_and_leaves_them_the_rest() {
+        for (what, range, expected) in [
+            (
+                "inside",
+                4..6,
+                &[(2..4, 1.0), (4..6, 9.0), (6..8, 1.0), (10..14, 2.0)][..],
+            ),
+            (
+                "over the start",
+                0..4,
+                &[(0..4, 9.0), (4..8, 1.0), (10..14, 2.0)],
+            ),
+            (
+                "over the end",
+                6..9,
+                &[(2..6, 1.0), (6..9, 9.0), (10..14, 2.0)],
+            ),
+            (
+                "over parts of two",
+                6..12,
+                &[(2..6, 1.0), (6..12, 9.0), (12..14, 2.0)],
+            ),
+            ("over both", 0..20, &[(0..20, 9.0)]),
+            ("the same range", 2..8, &[(2..8, 9.0), (10..14, 2.0)]),
+            (
+                "between",
+                8..10,
+                &[(2..8, 1.0), (8..10, 9.0), (10..14, 2.0)],
+            ),
+            ("before", 0..1, &[(0..1, 9.0), (2..8, 1.0), (10..14, 2.0)]),
+            ("empty", 5..5, &[(2..8, 1.0), (10..14, 2.0)]),
+        ] {
+            let mut list = AttrsList::new(Attrs::new());
+            list.add_span(10..14, Attrs::new().font_size(2.0));
+            list.add_span(2..8, Attrs::new().font_size(1.0));
+            list.add_span(range, Attrs::new().font_size(9.0));
+            assert_eq!(sizes(&list), expected, "{what}");
+        }
+    }
+
+    #[test]
+    fn each_index_has_the_attributes_that_were_given_to_it_last() {
+        const LEN: usize = 40;
+        let mut seed = 7_u32;
+        let mut next = |below: usize| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as usize % below
+        };
+        for _ in 0..200 {
+            let mut list = AttrsList::new(Attrs::new().font_size(0.0));
+            let mut given = [0.0; LEN];
+            for size in 1..12 {
+                let start = next(LEN);
+                let end = start + next(LEN - start + 1);
+                list.add_span(start..end, Attrs::new().font_size(size as f32));
+                given[start..end].fill(size as f32);
+                let got: Vec<_> = (0..LEN).map(|at| list.get_span(at).font_size).collect();
+                assert_eq!(got, given, "{:?}", sizes(&list));
+            }
+            let spans = list.spans();
+            assert!(spans.iter().all(|(range, _)| !range.is_empty()));
+            assert!(spans.windows(2).all(|two| two[0].0.end <= two[1].0.start));
+        }
     }
 
     #[test]
