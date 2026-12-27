@@ -785,6 +785,7 @@ impl IntoView for Note {
 - A finger puts the caret where it taps, and one that moves leaves it.
 - What a key does goes by the keys held with it. Alt with an arrow does nothing in an input on Linux and Windows and goes on to the views around it. It used to act as the arrow alone.
 - Escape goes on to the views around the input, which keeps the focus. It used to take the focus away and go no further. An app that wants that listens for the key on the input and calls `Window::current().clear_focus()`.
+- Enter goes on to the views around an input that has no `on_enter`, and so does Enter with Shift, Ctrl, Alt or Cmd held. They used to go no further, so that no dialog heard them.
 - The input follows the `line_height` of its style: its height, its caret and what is selected. It used to be as high as the font says.
 - A press of the right button puts the caret there, unless it is in what is selected. It used to do nothing.
 

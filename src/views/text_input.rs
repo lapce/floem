@@ -6,13 +6,13 @@ use std::rc::Rc;
 use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
 use peniko::kurbo::Point;
 use taffy::AvailableSpace;
-use ui_events::keyboard::{Key, KeyState, KeyboardEvent, NamedKey};
+use ui_events::keyboard::{Key, KeyState, KeyboardEvent, Modifiers, NamedKey};
 
 use super::Decorators;
 use super::text_edit::{Place, TextEdit, TextFieldHandle};
 use crate::context::{EventCx, PaintCx, StyleCx, UpdateCx};
 use crate::event::{
-    Event, EventPropagation, KeyEvent, Phase, Phases, RouteKind, TextOverflowChanged,
+    CustomEvent, Event, EventPropagation, KeyEvent, Phase, Phases, RouteKind, TextOverflowChanged,
 };
 use crate::text::keys::KeyCommand;
 use crate::view::{IntoText, IntoValue, LayoutNodeCx, View};
@@ -167,7 +167,8 @@ impl TextInput {
         })
     }
 
-    /// Runs `on_enter` with the text each time Enter is pressed in the input.
+    /// Runs `on_enter` with the text each time Enter is pressed in the input. Enter with Shift or
+    /// another key held goes on to the views around it, as Enter does in an input without this.
     ///
     /// It is [`on_event_stop`](Decorators::on_event_stop) with [`TextInputEnter`]. Each call adds
     /// a handler.
@@ -186,6 +187,13 @@ impl TextInput {
     /// [`TextFieldHandle`].
     pub fn handle(&self) -> TextFieldHandle {
         TextFieldHandle::new(self.id)
+    }
+
+    /// Whether something listens for the input's Enter.
+    fn tells_enter(&self) -> bool {
+        let state = self.id.state();
+        let listeners = &state.borrow().event_listeners;
+        listeners.contains_key(&<TextInputEnter as CustomEvent>::listener_key())
     }
 
     fn lay_out_again(&self) {
@@ -387,10 +395,15 @@ impl View for TextInput {
                 KeyboardEvent {
                     state: KeyState::Down,
                     key: Key::Named(NamedKey::Enter),
+                    modifiers,
                     ..
                 },
             ..
         }) = &cx.event
+            && !modifiers.intersects(
+                Modifiers::SHIFT | Modifiers::CONTROL | Modifiers::ALT | Modifiers::META,
+            )
+            && self.tells_enter()
             && cx.window_state.is_focused(self.id)
             && !self.edit.borrow().is_composing()
         {
@@ -1129,5 +1142,89 @@ mod tests {
         handle.paste();
         harness.rebuild();
         assert_eq!(text.get_untracked(), " twoone");
+    }
+
+    #[test]
+    fn enter_is_told_where_somebody_listens_and_goes_on_else() {
+        use crate::event::listener::KeyDown;
+        use crate::views::TextInputEnter;
+        use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+        const NONE: Modifiers = Modifiers::empty();
+        const HELD: [Modifiers; 4] = [
+            Modifiers::SHIFT,
+            Modifiers::CONTROL,
+            Modifiers::ALT,
+            Modifiers::META,
+        ];
+        for listens in ["by on_enter", "by the event", "not"] {
+            let root = TestRoot::new();
+            let (told, went_on) = (RwSignal::new(0), RwSignal::new(Vec::new()));
+            let tell = move || told.update(|told| *told += 1);
+            let input = TextInput::new("one").style(|s| s.width(200.0).height(30.0));
+            let input = match listens {
+                "by on_enter" => input.on_enter(move |_| tell()),
+                "by the event" => {
+                    input.on_event_stop(TextInputEnter::listener(), move |_, _| tell())
+                }
+                _ => input,
+            };
+            let view = Stack::new()
+                .children((input,))
+                .on_event_cont(KeyDown, move |_, event| {
+                    went_on.update(|all| all.push(event.modifiers))
+                })
+                .into_view();
+            let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+            harness.rebuild();
+            harness.click(10.0, 10.0);
+            let mut press = |held| {
+                let enter = Key::Named(NamedKey::Enter);
+                harness.key_press(enter, Code::Enter, held);
+            };
+            press(NONE);
+            let expected = if listens == "not" { vec![NONE] } else { vec![] };
+            assert_eq!(went_on.get_untracked(), expected, "{listens}");
+            assert_eq!(told.get_untracked(), 1 - expected.len(), "{listens}");
+            HELD.into_iter().for_each(&mut press);
+            assert_eq!(went_on.get_untracked()[expected.len()..], HELD, "{listens}");
+            assert_eq!(told.get_untracked(), 1 - expected.len(), "{listens}");
+        }
+    }
+
+    #[test]
+    fn tab_into_an_input_selects_its_text_and_a_focus_by_the_app_does_not() {
+        use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+        let root = TestRoot::new();
+        let inputs = ["one", "two"].map(|text| {
+            TextInput::new(text).style(|s| s.width(200.0).height(30.0).keyboard_navigable())
+        });
+        let edits = inputs.each_ref().map(|input| input.edit.clone());
+        let [first, second] = inputs.each_ref().map(|input| input.view_id());
+        let selected = |n: usize| edits[n].borrow().field().selected().range();
+        let handle = inputs[1].handle();
+        let view = Stack::vertical().children(inputs).into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+        harness.rebuild();
+        harness.click(5.0, 10.0);
+        harness.key_press(Key::Named(NamedKey::Tab), Code::Tab, Modifiers::empty());
+        harness.rebuild();
+        assert!(harness.is_focused(second));
+        assert_eq!(selected(1), 0..3, "by Tab");
+
+        first.request_focus();
+        harness.rebuild();
+        assert!(harness.is_focused(first));
+        assert!(selected(0).is_empty(), "by the app: {:?}", selected(0));
+
+        // As a shortcut that goes to a search does.
+        harness.click(5.0, 40.0);
+        first.request_focus();
+        harness.rebuild();
+        assert!(selected(1).is_empty(), "by a click");
+        handle.select_all();
+        second.request_focus();
+        harness.rebuild();
+        assert!(harness.is_focused(second));
+        assert_eq!(selected(1), 0..3, "asked for with the focus");
     }
 }

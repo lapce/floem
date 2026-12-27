@@ -78,7 +78,7 @@
 ### Changes
 - The effects of a handler's writes run once, when the handler returns [#1227](https://github.com/lapce/floem/pull/1227), no effect runs inside another [#1211](https://github.com/lapce/floem/pull/1211), and a memo computes when something reads it [#1210](https://github.com/lapce/floem/pull/1210) [#1264](https://github.com/lapce/floem/pull/1264).
 - A line break inside a text that is pasted into a `TextInput` or set in it is a space [#1413](https://github.com/lapce/floem/pull/1413).
-- `TextInput` follows `line_height`, and leaves Escape to the views around it [#1424](https://github.com/lapce/floem/pull/1424). See [Text inputs](docs/upgrading-to-0.3.md#text-inputs-1).
+- `TextInput` follows `line_height`, and leaves Escape, and Enter where nothing listens for it, to the views around it [#1424](https://github.com/lapce/floem/pull/1424). See [Text inputs](docs/upgrading-to-0.3.md#text-inputs-1).
 - A right click in a `TextInput` puts the caret there, unless it is on what is selected [#1424](https://github.com/lapce/floem/pull/1424).
 - A click's count goes on past 4, up to 255, and every button has one [#1267](https://github.com/lapce/floem/pull/1267) [#1348](https://github.com/lapce/floem/pull/1348).
 - A key that the focused view does not use goes to the views around it [#1037](https://github.com/lapce/floem/pull/1037).

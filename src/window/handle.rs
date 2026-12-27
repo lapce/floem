@@ -1691,7 +1691,6 @@ impl WindowHandle {
             return;
         };
         let root_element_id = self.window_state.root_view_id.element_id();
-        let keyboard_navigation = self.window_state.keyboard_navigation;
         // Not routed, so no ProcessingMessages event reaches views here; one is sent separately.
         let cx = GlobalEventCx::new(
             &mut self.window_state,
@@ -1701,9 +1700,7 @@ impl WindowHandle {
             )),
         );
         match pending {
-            PendingFocus::Focus(id) if id.owning_id().is_valid() => {
-                cx.update_focus(id, keyboard_navigation)
-            }
+            PendingFocus::Focus(id) if id.owning_id().is_valid() => cx.update_focus(id),
             PendingFocus::Focus(_) => {}
             PendingFocus::Clear => cx.clear_focus(),
         }

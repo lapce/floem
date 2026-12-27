@@ -130,8 +130,8 @@ struct Finger {
 ///
 /// Each does what its key does in the field, and tells of a change as that does. It is done once
 /// the window handles what it was asked for, soon after the call, and in the order of the calls.
-/// Nothing happens if the field is disabled or gone. The field need not have the focus, and does
-/// not get it.
+/// The field need not have the focus, and does not get it. One that is disabled only selects and
+/// copies, and with one that is gone nothing happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextFieldHandle {
     field: ViewId,
@@ -596,7 +596,8 @@ impl TextEdit {
     /// Does what a [`TextFieldHandle`] asks. Returns whether the view does after it what it does
     /// after an [`event`](Self::event).
     pub fn run_command(&mut self, cx: &mut UpdateCx<'_>, command: KeyCommand) -> bool {
-        if self.id.is_disabled() {
+        let edits = !matches!(command, KeyCommand::Copy | KeyCommand::SelectAll);
+        if edits && self.id.is_disabled() {
             return false;
         }
         let ran = self.run(command);
@@ -769,7 +770,8 @@ impl TextEdit {
         self.drag.take_if(|drag| drag.pointer == pointer.pointer_id);
     }
 
-    /// Does what a key asks. Returns whether the key is used up.
+    /// Does what a key asks. Returns whether the key is used up. One of the clipboard or of undo is
+    /// also with nothing to do, or the app would do it to something else.
     fn run(&mut self, command: KeyCommand) -> bool {
         self.commit_preedit();
         match command {
@@ -785,15 +787,18 @@ impl TextEdit {
                 self.changed |= self.field.delete_selected(EditType::Cut);
             }
             KeyCommand::Paste => {
-                let Ok(text) = Clipboard::get_contents() else {
-                    return false;
-                };
-                return self.edit(|field| !text.is_empty() && field.paste(&text));
+                if let Ok(text) = Clipboard::get_contents() {
+                    self.edit(|field| !text.is_empty() && field.paste(&text));
+                }
             }
             KeyCommand::Type(text) => return self.edit(|field| field.type_text(&text)),
             KeyCommand::Delete(motion) => return self.edit(|field| field.delete(motion)),
-            KeyCommand::Undo => return self.edit(TextField::undo),
-            KeyCommand::Redo => return self.edit(TextField::redo),
+            KeyCommand::Undo => {
+                self.edit(TextField::undo);
+            }
+            KeyCommand::Redo => {
+                self.edit(TextField::redo);
+            }
         }
         true
     }

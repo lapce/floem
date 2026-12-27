@@ -11,7 +11,7 @@ use ui_events::keyboard::{Key, KeyState, KeyboardEvent, Modifiers, NamedKey};
 
 use crate::context::{EventCx, PaintCx, StyleCx, UpdateCx};
 use crate::event::listener::{EventListenerTrait, UpdatePhaseLayout};
-use crate::event::{Event, EventPropagation, FocusEvent, RouteKind};
+use crate::event::{Event, EventPropagation, RouteKind};
 use crate::style::{ScrollbarWidth, Style};
 use crate::text::keys::{KeyCommand, System, command};
 use crate::view::{AvailableSpace, IntoText, IntoValue, IntoView, MeasureCx, View, ViewId};
@@ -363,7 +363,7 @@ impl View for TextArea {
             .and_then(|key| command(System::HERE, key, place.page));
         // A pointer that gives the focus is at the caret's new place, or about to scroll.
         let scrolls = match &cx.event {
-            Event::Focus(focus) => *focus == FocusEvent::Gained(true),
+            Event::Focus(focus) => focus.is_gained() && cx.window_state.keyboard_navigation,
             _ => asked != Some(KeyCommand::Copy),
         };
         let done = key.as_ref().and_then(|key| self.enter(cx, key));
@@ -1832,7 +1832,7 @@ mod tests {
     }
 
     #[test]
-    fn a_handle_of_a_disabled_area_does_nothing() {
+    fn a_handle_only_selects_and_copies_in_a_disabled_area() {
         let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
         let disabled = RwSignal::new(true);
         let mut handle = None;
@@ -1843,6 +1843,12 @@ mod tests {
         let handle = handle.unwrap();
         handle.select_all();
         handle.cut();
+        a.harness.rebuild();
+        assert_eq!(a.text.get_untracked(), "one");
+        handle.copy();
+        a.harness.rebuild();
+        assert_eq!(crate::Clipboard::get_contents().unwrap(), "one");
+        handle.paste();
         a.harness.rebuild();
         assert_eq!(a.text.get_untracked(), "one");
         disabled.set(false);
@@ -1875,5 +1881,40 @@ mod tests {
         handle.undo();
         harness.rebuild();
         assert_eq!(text.get_untracked(), "one");
+    }
+
+    /// What an app does for a shortcut that is not its own is done to what is behind the area.
+    #[test]
+    fn the_clipboards_and_undos_keys_go_no_further_with_nothing_to_do() {
+        let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+        let went_on = Rc::new(RefCell::new(Vec::new()));
+        let mut a = area_in(
+            "",
+            |area| area,
+            |area| {
+                let went_on = went_on.clone();
+                Stack::vertical()
+                    .children([area])
+                    .on_event_cont(crate::event::listener::KeyDown, move |_, event| {
+                        went_on.borrow_mut().push(event.key.clone())
+                    })
+                    .into_any()
+            },
+        );
+        a.focus();
+        for (key, held) in [
+            ("z", UNDO),
+            ("z", UNDO | Modifiers::SHIFT),
+            ("x", UNDO),
+            ("c", UNDO),
+            ("v", UNDO),
+            ("a", UNDO),
+        ] {
+            let key = Key::Character(key.into());
+            a.harness.key_press(key, Code::Unidentified, held);
+        }
+        assert_eq!(*went_on.borrow(), []);
+        a.key(NamedKey::ArrowUp);
+        assert_eq!(*went_on.borrow(), [Key::Named(NamedKey::ArrowUp)]);
     }
 }
