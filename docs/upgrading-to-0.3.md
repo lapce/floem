@@ -782,6 +782,7 @@ fn main() {
 - `z_index` orders a view among its siblings, for events as for painting. It used to lift the view over the whole window, and in painting alone. A view that has to lie over the rest of the window goes into an `Overlay`.
 - An svg takes only its own color. It used to take the text color of the view around it. Set `color` or `svg_color` on the svg.
 - `active` styles hold for as long as the button is held. They used to go when the pointer left the view.
+- With vger, `cx.fill` fills all that a path goes around, by the nonzero rule as its docs say and the other renderers do. It left out what the path went around twice, such as the middle of a five-pointed star drawn in one line. For a hole, as in a ring, the inner part goes the other way round: `path.extend(inner.to_path(0.1).reverse_subpaths())`.
 - `5.minutes()` is 5 minutes. For a whole number it used to be 5 seconds.
 - A selected `RadioButton` has the selected state in styles, so a rule of the app's for it starts to work.
 - The default theme looks different, and has a dark form, which follows the system. An app that sets light backgrounds or dark text itself can be hard to read on a dark system. Keep it light with `WindowConfig::theme_override(Theme::Light)`, as [shown above](#windows-menus-and-dialogs), or give it dark colors by the `dark_mode` style. `apply_default_theme(false)` turns the theme off, as before.

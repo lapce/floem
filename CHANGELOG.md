@@ -166,7 +166,7 @@
 - A window does not flash white when it opens [#702](https://github.com/lapce/floem/pull/702).
 - A border alike on all sides fills the corners of a square box. They were rounded off. With vger a border on some sides of a round box follows its corners [#1437](https://github.com/lapce/floem/pull/1437).
 - vger draws a box that is rotated as it is, and cuts it off by the box around a rotated clip. It drew it upright [#1437](https://github.com/lapce/floem/pull/1437).
-- vger fills each part of a path, with its holes. It took a path of several parts for one [#1437](https://github.com/lapce/floem/pull/1437).
+- vger fills each part of a path, and by the nonzero rule. It took a path of several parts for one, and left out what a path went around twice. See [Layout and styles](docs/upgrading-to-0.3.md#layout-and-styles) [#1437](https://github.com/lapce/floem/pull/1437).
 - A window with `transparent(true)` shows what is behind it, with vger and vello, where the system can. It was black on macOS [#1437](https://github.com/lapce/floem/pull/1437).
 - A screenshot has the right colors where something is half transparent and nothing is behind it, with vger and vello [#1437](https://github.com/lapce/floem/pull/1437).
 
