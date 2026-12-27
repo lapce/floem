@@ -952,6 +952,7 @@ impl WindowState {
                 },
                 |inputs, node_id, mut node_context, style| {
                     measure_context.leaf_input = Some(inputs);
+                    measure_context.stays_in_box = false;
                     let mut output = taffy::compute_leaf_layout(
                         inputs,
                         style,
@@ -967,6 +968,9 @@ impl WindowState {
                             None => measure_view(node_id, &inputs, style, available_space),
                         },
                     );
+                    if measure_context.stays_in_box {
+                        output.scrollable_overflow_rect = taffy::ScrollableOverflow::ZERO;
+                    }
                     if inputs.run_mode == taffy::RunMode::PerformLayout
                         && let Some(LayoutNodeCx::Custom {
                             baseline: Some(baseline),

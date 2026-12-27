@@ -137,11 +137,18 @@ pub struct MeasureFnCx {
     /// What taffy asked of the leaf being measured. The measure itself is not told the leaf's
     /// known size during a layout pass.
     pub(crate) leaf_input: Option<taffy::LayoutInput>,
+    pub(crate) stays_in_box: bool,
 }
 impl MeasureFnCx {
     /// Asks for the node's [`FinalizeFn`] to be called once its final layout is known.
     pub fn needs_finalization(&mut self, node_id: taffy::NodeId) {
         self.needs_finalization.insert(node_id);
+    }
+
+    /// Says that the leaf being measured draws into its box, whatever size it measures. A scroll
+    /// view then scrolls over the box, not over the measured size.
+    pub(crate) fn stays_in_box(&mut self) {
+        self.stays_in_box = true;
     }
 
     /// What taffy asked of the leaf being measured: its parent's size, the sizes it already

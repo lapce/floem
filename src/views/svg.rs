@@ -60,8 +60,10 @@ impl SvgLayoutData {
 
     fn create_taffy_layout_fn(layout_data: Rc<RefCell<Self>>) -> Box<MeasureFn> {
         Box::new(
-            move |known_dimensions, available_space, _node_id, style, _measure_ctx| {
+            move |known_dimensions, available_space, _node_id, style, measure_ctx| {
                 use taffy::*;
+
+                measure_ctx.stays_in_box();
 
                 let data = layout_data.borrow();
                 let natural_width = data.natural_width;

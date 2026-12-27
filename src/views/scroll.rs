@@ -1762,16 +1762,19 @@ mod tests {
 
     use dpi::PhysicalPosition;
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
-    use peniko::kurbo::{Point, Rect};
+    use peniko::kurbo::{Point, Rect, Size};
 
-    use super::{HorizontalInset, Scroll, ScrollChanged, ScrollCustomStyle, VerticalInset};
-    use crate::ElementId;
+    use super::{
+        HorizontalInset, Scroll, ScrollChanged, ScrollCustomStyle, Style, VerticalInset,
+        scrolled_size,
+    };
     use crate::event::{ScrollDelta, ScrollPhase, ScrollSource, listener};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::platform::Duration;
     use crate::view::ParentView;
     use crate::view::{View, ViewId};
-    use crate::views::{Decorators, Empty, Stack};
+    use crate::views::{Checkbox, Decorators, Empty, Img, Label, Stack, Svg};
+    use crate::{AnyView, ElementId, IntoView};
 
     /// A 100x100 scroll view's id and its bars' element ids.
     struct Bars {
@@ -3286,5 +3289,80 @@ mod tests {
         assert_eq!(view.offsets(Duration::from_secs(1)), [0.0; 0]);
         view.turn(100.0);
         assert!(view.frame() < 440.0, "the next one glides");
+    }
+
+    /// What a scroll view of 100x50 scrolls over, with `view` in a row of its own.
+    fn scrolled_over(view: impl FnOnce() -> AnyView) -> Size {
+        let root = TestRoot::new();
+        let row = Stack::new().children(view()).style(|s| s.items_start());
+        let scroll = Scroll::new(row).style(|s| s.size(100.0, 50.0));
+        let id = View::id(&scroll);
+        let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 50.0);
+        harness.rebuild();
+        scrolled_size(id)
+    }
+
+    #[test]
+    fn a_picture_is_scrolled_over_as_far_as_its_box_goes() {
+        const PICTURE: &str = r##"<svg width="200" height="100" viewBox="0 0 200 100" xmlns="http://www.w3.org/2000/svg"><path d="M0 0H200V100H0Z" fill="#000000"/></svg>"##;
+        let mut png = Vec::new();
+        image::RgbaImage::new(200, 100)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        type Made = Box<dyn Fn() -> AnyView>;
+        let pictures: [(&str, Made); 2] = [
+            (
+                "an image",
+                Box::new(move || Img::new(png.clone()).into_any()),
+            ),
+            ("an svg", Box::new(|| Svg::new(PICTURE).into_any())),
+        ];
+        type Styled = fn(Style) -> Style;
+        let boxes: [(&str, Styled, (f64, f64)); 7] = [
+            ("smaller", |s| s.size(40.0, 20.0), (100.0, 50.0)),
+            ("narrower", |s| s.size(40.0, 80.0), (100.0, 80.0)),
+            ("lower", |s| s.size(150.0, 20.0), (150.0, 50.0)),
+            ("its own size", |s| s, (200.0, 100.0)),
+            ("larger", |s| s.size(300.0, 150.0), (300.0, 150.0)),
+            (
+                "smaller, with a border",
+                |s| s.size(40.0, 20.0).border(3.0).padding(4.0),
+                (100.0, 50.0),
+            ),
+            ("no larger than", |s| s.max_size(120.0, 60.0), (120.0, 60.0)),
+        ];
+        for (what, picture) in &pictures {
+            for (name, own, (width, height)) in boxes {
+                let found = scrolled_over(|| picture().style(own).into_any());
+                assert_eq!(found, Size::new(width, height), "{what}, {name}");
+            }
+            let found = scrolled_over(|| {
+                Stack::vertical()
+                    .children(picture().style(|s| s.height(20.0)))
+                    .style(|s| s.width(60.0))
+                    .into_any()
+            });
+            assert_eq!(found, Size::new(100.0, 50.0), "{what}, stretched");
+        }
+        let checkbox = || Checkbox::new(true).icon(PICTURE).into_any();
+        assert_eq!(scrolled_over(checkbox), Size::new(100.0, 50.0));
+    }
+
+    #[test]
+    fn a_view_that_measures_more_than_its_box_is_scrolled_to_its_end() {
+        struct Drawn(ViewId);
+        impl View for Drawn {
+            fn id(&self) -> ViewId {
+                self.0
+            }
+            fn measure(&mut self, _cx: &mut crate::view::MeasureCx) -> Option<Size> {
+                Some(Size::new(200.0, 100.0))
+            }
+        }
+        let drawn = || {
+            let small = Drawn(ViewId::new()).style(|s| s.size(40.0, 20.0));
+            small.into_any()
+        };
+        assert_eq!(scrolled_over(drawn), Size::new(200.0, 100.0));
     }
 }
