@@ -24,9 +24,9 @@ use crate::{
     event::{Event, EventPropagation, Phase},
     prop, prop_extractor,
     style::{
-        Background, BorderBottomColor, BorderBottomLeftRadius, BorderBottomRightRadius,
-        BorderLeftColor, BorderRightColor, BorderTopColor, BorderTopLeftRadius,
-        BorderTopRightRadius, CustomStylable, CustomStyle, OverflowX, OverflowY, Style, StyleClass,
+        Background, BorderBottomLeftRadius, BorderBottomRightRadius, BorderColorOrText,
+        BorderTopLeftRadius, BorderTopRightRadius, CustomStylable, CustomStyle, OverflowX,
+        OverflowY, Style, StyleClass,
     },
     style_class,
     unit::{Length, Pt},
@@ -653,10 +653,7 @@ prop_extractor! {
         border_top_right_radius: BorderTopRightRadius,
         border_bottom_left_radius: BorderBottomLeftRadius,
         border_bottom_right_radius: BorderBottomRightRadius,
-        border_left_color: BorderLeftColor,
-        border_top_color: BorderTopColor,
-        border_right_color: BorderRightColor,
-        border_bottom_color: BorderBottomColor,
+        border_color: BorderColorOrText,
         border: Border,
         rounded: Rounded,
     }
@@ -669,15 +666,6 @@ impl ScrollTrackStyle {
             top_right: Some(self.border_top_right_radius()),
             bottom_left: Some(self.border_bottom_left_radius()),
             bottom_right: Some(self.border_bottom_right_radius()),
-        }
-    }
-
-    fn border_color(&self) -> crate::style::BorderColor {
-        crate::style::BorderColor {
-            left: self.border_left_color(),
-            top: self.border_top_color(),
-            right: self.border_right_color(),
-            bottom: self.border_bottom_color(),
         }
     }
 }
@@ -1773,7 +1761,7 @@ mod tests {
     use crate::platform::Duration;
     use crate::view::ParentView;
     use crate::view::{View, ViewId};
-    use crate::views::{Checkbox, Decorators, Empty, Img, Label, Stack, Svg};
+    use crate::views::{Checkbox, Decorators, Empty, Img, Stack, Svg};
     use crate::{AnyView, ElementId, IntoView};
 
     /// A 100x100 scroll view's id and its bars' element ids.
@@ -3364,5 +3352,25 @@ mod tests {
             small.into_any()
         };
         assert_eq!(scrolled_over(drawn), Size::new(200.0, 100.0));
+    }
+
+    #[test]
+    fn a_border_of_the_handle_that_no_style_colors_has_the_text_color() {
+        use crate::paint::PaintEntry;
+        use crate::views::scroll::ScrollHandleClass;
+        use peniko::{Brush, color::palette::css};
+
+        let (mut harness, bars) = scroll_over(|s| {
+            s.color(css::RED)
+                .class(ScrollHandleClass, |s| s.set(super::Border, 2.0))
+        });
+        let record = harness.paint_record();
+        let edges = record
+            .draws_of(bars.scroll)
+            .filter_map(|entry| match entry {
+                PaintEntry::Stroke { brush, .. } => Some(brush.clone()),
+                _ => None,
+            });
+        assert_eq!(edges.collect::<Vec<_>>(), vec![Brush::Solid(css::RED); 2]);
     }
 }

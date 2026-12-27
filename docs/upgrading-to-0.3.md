@@ -781,15 +781,22 @@ fn main() {
 - **`row_gap` and `column_gap` changed places.** `column_gap` is the space between columns now, and `row_gap` the one between rows, as in CSS. An app that uses either swaps the two. `gap` and `row_col_gap(between_columns, between_rows)` do what they did.
 - A height in percent of a parent that only has `min_height` is the content's height where that parent is in a row that does not stretch it, as with `items_start` or `items_center`. Give the parent a `height`. In a column, and in a row that stretches, it is as before.
 - `z_index` orders a view among its siblings, for events as for painting. It used to lift the view over the whole window, and in painting alone. A view that has to lie over the rest of the window goes into an `Overlay`.
+- A border without a color has the text color of its view. It used to be black, and still is where no text color is set. Set `border_color` for another.
 - An svg takes only its own color. It used to take the text color of the view around it. Set `color` or `svg_color` on the svg.
 - `active` styles hold for as long as the button is held. They used to go when the pointer left the view.
 - With vger, `cx.fill` fills all that a path goes around, by the nonzero rule as its docs say and the other renderers do. It left out what the path went around twice, such as the middle of a five-pointed star drawn in one line. For a hole, as in a ring, the inner part goes the other way round: `path.extend(inner.to_path(0.1).reverse_subpaths())`. Where two parts of one path only touch, vger lets their common edge show a little.
 - `5.minutes()` is 5 minutes. For a whole number it used to be 5 seconds.
 - A selected `RadioButton` has the selected state in styles, so a rule of the app's for it starts to work.
 - The default theme looks different, and has a dark form, which follows the system. An app that sets light backgrounds or dark text itself can be hard to read on a dark system. Keep it light with `WindowConfig::theme_override(Theme::Light)`, as [shown above](#windows-menus-and-dialogs), or give it dark colors by the `dark_mode` style. `apply_default_theme(false)` turns the theme off, as before.
+- Text without a `font_size` is 14 high. It was 12 with the default theme, and 16 without it.
 - Text with no font family is drawn in the system's own font: San Francisco on macOS, Segoe UI on Windows. Set `font_family` for another.
 - Bold text in a font that has no bold is drawn thicker. It was drawn at the font's own weight, and still is with the features `skia` and `vello`. It takes the same room as before.
 - On macOS text is as thick as the system draws its own, by its size and color: on a Retina display black text of usual sizes is a little thinner than in 0.2, and light text thicker. 0.2 had one amount for all text. `WindowConfig::font_embolden` counts in logical pixels now, not in those of the screen, so on a Retina display `font_embolden(0.1)` is what 0.2 did by itself. `font_embolden(0.0)` is none.
+- The text of a label that is higher than its line is in the middle of that height. It was at the top.
+- An svg without a size has the size in its file, and one that a column stretches is as wide as the column, at its own proportions. It showed nothing.
+- A `Dropdown` is as wide as its place in the layout makes it. The default theme gave it a width of 75.
+- A view that is scaled or rotated from the start turns about its middle. It did so about its top left corner until its style changed. `scale_about` and `rotate_about` set another point.
+- `translate_x` and `translate_y` in percent are of the view's own size. `50.pct()` moved it by half a pixel.
 - `Bezier`, and with it `ease_in`, `ease_out` and `ease_in_out`, follows CSS's `cubic-bezier()`. The same animation is further along or further behind in its middle.
 
 ### Events

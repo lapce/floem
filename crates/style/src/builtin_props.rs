@@ -449,12 +449,20 @@ define_builtin_props!(
     BorderBottom border_bottom {nocb, tr}: Stroke {} = Stroke::new(0.),
 
     /// Sets the left border color.
+    ///
+    /// Where no style sets it, that side has the text color, or black if there is none.
     BorderLeftColor border_left_color { tr }: Option<Brush> [Brush] {} = None,
     /// Sets the top border color.
+    ///
+    /// Where no style sets it, that side has the text color, or black if there is none.
     BorderTopColor border_top_color {  tr }: Option<Brush> [Brush] {} = None,
     /// Sets the right border color.
+    ///
+    /// Where no style sets it, that side has the text color, or black if there is none.
     BorderRightColor border_right_color { tr }: Option<Brush> [Brush] {} = None,
     /// Sets the bottom border color.
+    ///
+    /// Where no style sets it, that side has the text color, or black if there is none.
     BorderBottomColor border_bottom_color { tr }: Option<Brush> [Brush] {} = None,
 
     /// Sets the top-left border radius.

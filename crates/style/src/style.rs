@@ -1699,7 +1699,8 @@ impl Style {
         self.max_size(max_width.pct(), max_height.pct())
     }
 
-    /// Sets the border color for all sides of the view.
+    /// Sets the border color for all sides of the view. A border without a color has the text
+    /// color, or black if there is none.
     pub fn border_color(self, color: impl Into<Brush>) -> Self {
         let color = color.into();
         self.set(BorderLeftColor, Some(color.clone()))

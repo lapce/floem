@@ -144,6 +144,7 @@ pub use floem_style::{
     TextBoxEdgeProp, TextCenterEdgeProp, TextColor, TextOverflow, TextOverflowProp, Transform,
     TransformProps, Transition, TransitionState, TranslateX, TranslateY, UnitExt, Width, ZIndex,
 };
+pub(crate) use floem_style::{BorderColorOrText, unset_border_color};
 /// What a host of the engine works with.
 #[doc(hidden)]
 pub use floem_style::{
