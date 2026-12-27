@@ -1984,6 +1984,81 @@ mod tests {
         }
     }
 
+    /// The app answers the first change with edits of its own. They come before the edits that wait
+    /// for the answer, and those are not lost.
+    #[test]
+    fn what_an_app_does_by_the_handle_in_answer_comes_before_the_edits_that_wait() {
+        use crate::reactive::Effect;
+        let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+        type Act = fn(&TextFieldHandle);
+        const PASTE: Act = TextFieldHandle::paste;
+        const UNDO: Act = TextFieldHandle::undo;
+        const ALL: Act = TextFieldHandle::select_all;
+        const CUT: Act = TextFieldHandle::cut;
+        let cases: [(&str, &[Act], &[Act], &str); 4] = [
+            ("paste, paste; paste", &[PASTE, PASTE], &[PASTE], "12ababab"),
+            (
+                "paste, paste; all, cut",
+                &[PASTE, PASTE],
+                &[ALL, CUT],
+                "12ab",
+            ),
+            ("paste, undo; paste", &[PASTE, UNDO], &[PASTE], "12ab"),
+            ("paste, undo; all, cut", &[PASTE, UNDO], &[ALL, CUT], "12ab"),
+        ];
+        for (what, acts, answers, expected) in cases {
+            for (one_go, by_effect) in [(false, false), (true, false), (false, true), (true, true)]
+            {
+                let value = RwSignal::new("12".to_string());
+                let mut handle = None;
+                let mut a = area_in(
+                    "",
+                    |_| {
+                        let area = TextArea::new_rw(value);
+                        let by = area.handle();
+                        handle = Some(by);
+                        let answered = Cell::new(false);
+                        let answer = move || {
+                            if !answered.replace(true) {
+                                answers.iter().for_each(|act| act(&by));
+                            }
+                        };
+                        if by_effect {
+                            Effect::new(move |_| {
+                                if value.get() != "12" {
+                                    answer();
+                                }
+                            });
+                            return area;
+                        }
+                        area.on_change(move |_| answer())
+                    },
+                    |area| area.into_any(),
+                );
+                let handle = handle.unwrap();
+                a.focus().key(NamedKey::End);
+                crate::Clipboard::set_contents("ab".to_string()).unwrap();
+                for act in acts {
+                    act(&handle);
+                    if !one_go {
+                        a.harness.rebuild();
+                    }
+                }
+                a.harness.rebuild();
+                assert_eq!(
+                    a.shown_text(),
+                    expected,
+                    "{what}, in one go: {one_go}, by an effect: {by_effect}"
+                );
+                assert_eq!(
+                    value.get_untracked(),
+                    expected,
+                    "{what}, {one_go}, {by_effect}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_handle_of_an_area_that_is_gone_does_nothing() {
         let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
