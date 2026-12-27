@@ -33,7 +33,7 @@ style_class!(
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TextInputChanged(String);
 
-custom_event!(TextInputChanged for TextInput, String, |changed| &changed.0);
+custom_event!(TextInputChanged for TextInput, String, |changed| &changed.0, allow_disabled = |_| true);
 
 /// Fired at a [`TextInput`] when Enter is pressed in it, carrying its text. See
 /// [`TextInput::on_enter`].
@@ -363,6 +363,9 @@ impl View for TextInput {
     }
 
     fn update(&mut self, cx: &mut UpdateCx, state: Box<dyn Any>) {
+        let Some(state) = self.edit.borrow_mut().in_turn(state) else {
+            return;
+        };
         if state.is::<CaretMoved>() {
             self.show_caret();
             self.id.request_paint();
@@ -410,7 +413,7 @@ impl View for TextInput {
             self.id.route_event_with_caused_by(
                 Event::new_custom(TextInputEnter(self.edit.borrow().text())),
                 RouteKind::target(self.id.element_id()),
-                Some(cx.event.clone()),
+                Some(cx.window_event().clone()),
             );
             return EventPropagation::Stop;
         }
@@ -1022,6 +1025,12 @@ mod tests {
             panic!("one place for the larger font")
         };
         assert!(larger.0 > longer.0, "{larger:?}");
+        crate::Window::current().set_scale(1.5);
+        handle.process_update();
+        let [scaled] = places()[..] else {
+            panic!("one place for the larger scale")
+        };
+        assert!((scaled.0 - larger.0 * 1.5).abs() < 1.0, "{scaled:?}");
     }
 
     #[test]
@@ -1165,6 +1174,45 @@ mod tests {
         assert_eq!(caret_after(MouseButton::Right), 7..7);
         let both = [PointerButton::Auxiliary, PointerButton::Secondary].map(Some);
         assert_eq!(heard.get_untracked(), both);
+    }
+
+    #[test]
+    fn up_and_down_leave_a_selection_at_its_start_and_end_and_go_on() {
+        use crate::event::listener;
+        use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+        for (key, expected) in [(NamedKey::ArrowUp, 2), (NamedKey::ArrowDown, 5)] {
+            let root = TestRoot::new();
+            let input = TextInput::new_rw(RwSignal::new("a word b".to_string()));
+            let edit = input.edit.clone();
+            let went_on = Rc::new(RefCell::new(Vec::new()));
+            let view = Stack::new()
+                .children([input])
+                .on_event_cont(listener::KeyDown, {
+                    let went_on = went_on.clone();
+                    move |_, key| went_on.borrow_mut().push(key.key.clone())
+                });
+            let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+            harness.rebuild();
+            harness.click(5.0, 10.0);
+            for (key, held) in [
+                (NamedKey::Home, Modifiers::empty()),
+                (NamedKey::ArrowRight, Modifiers::empty()),
+                (NamedKey::ArrowRight, Modifiers::empty()),
+                (NamedKey::ArrowRight, Modifiers::SHIFT),
+                (NamedKey::ArrowRight, Modifiers::SHIFT),
+                (NamedKey::ArrowRight, Modifiers::SHIFT),
+            ] {
+                harness.key_press(Key::Named(key), Code::Unidentified, held);
+            }
+            assert_eq!(edit.borrow().field().selected().range(), 2..5);
+            went_on.borrow_mut().clear();
+            harness.key_press(Key::Named(key), Code::Unidentified, Modifiers::empty());
+            let caret = edit.borrow().field().selected().range();
+            assert_eq!(caret, expected..expected, "{key:?}");
+            harness.key_press(Key::Named(key), Code::Unidentified, Modifiers::empty());
+            assert_eq!(edit.borrow().field().selected().range(), caret, "and stays");
+            assert_eq!(*went_on.borrow(), [Key::Named(key), Key::Named(key)]);
+        }
     }
 
     #[test]

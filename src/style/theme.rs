@@ -484,7 +484,15 @@ pub(crate) fn window_theme(os_theme: winit::window::Theme, apply_default_theme: 
     let system = design_system(os_theme);
     let behaviour = default_behaviour().theme(system.clone());
     if apply_default_theme {
-        behaviour.apply(default_look(system))
+        let look = default_look(system);
+        #[cfg(feature = "editor")]
+        let look = {
+            use crate::views::editor::{PreeditUnderlineColor, view::EditorViewClass};
+            look.class(EditorViewClass, |s| {
+                s.with_theme(|s, t| s.set(PreeditUnderlineColor, t.text()))
+            })
+        };
+        behaviour.apply(look)
     } else {
         behaviour
     }
@@ -985,6 +993,28 @@ mod tests {
                 );
             }
             found
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "editor")]
+    fn what_an_input_method_composes_in_an_editor_is_underlined_in_the_themes_text_color() {
+        use crate::views::TextEditor;
+        use floem_reactive::SignalWith;
+        for (os_theme, system) in [
+            (OsTheme::Light, DesignSystem::light()),
+            (OsTheme::Dark, DesignSystem::dark()),
+        ] {
+            let made = Rc::new(RefCell::new(None));
+            let keep = made.clone();
+            let _harness = window(true, os_theme, move || {
+                let editor = TextEditor::new("one").style(|s| s.size(100.0, 50.0));
+                keep.replace(Some(editor.editor().clone()));
+                editor.into_any()
+            });
+            let ed = made.take().unwrap();
+            let underline = ed.es.with_untracked(|es| es.preedit_underline_color());
+            assert_eq!(underline, system.text(), "{os_theme:?}");
         }
     }
 

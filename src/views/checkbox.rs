@@ -74,7 +74,7 @@ fn flip(cx: &EventCx, id: ViewId, state: RwSignal<bool>) {
             target: id.element_id(),
             phases: Phases::TARGET,
         },
-        Some(cx.event.clone()),
+        Some(cx.window_event().clone()),
     );
 }
 

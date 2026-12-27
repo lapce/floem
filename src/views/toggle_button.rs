@@ -398,7 +398,7 @@ impl View for ToggleButton {
                         target: self.id.element_id(),
                         phases: Phases::TARGET,
                     },
-                    Some(cx.event.clone()),
+                    Some(cx.window_event().clone()),
                 );
             }
         } else {
@@ -424,12 +424,13 @@ impl View for ToggleButton {
                 if cx.triggered_by.is_some_and(|e| e.is_keyboard_trigger()) || !moved {
                     self.state = !self.state;
                     self.id.request_semantics();
-                    self.id.route_event(
+                    self.id.route_event_with_caused_by(
                         Event::new_custom(ToggleButtonChanged(self.state)),
                         crate::event::RouteKind::Directed {
                             target: self.id.element_id(),
                             phases: Phases::TARGET,
                         },
+                        Some(cx.window_event().clone()),
                     );
                     self.snap();
                     self.id.request_paint();
@@ -505,11 +506,15 @@ impl ToggleButtonCustomStyle {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::RefCell, rc::Rc};
+
     use crate::view::ParentView;
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
     use winit::event::{ElementState, MouseButton};
 
-    use super::ToggleButton;
+    use super::{ToggleButton, ToggleButtonChanged};
+    use crate::event::{DragEvent, DragSourceEvent, Event, InteractionEvent};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::message::{CENTRAL_UPDATE_MESSAGES, UPDATE_MESSAGES, UpdateMessage};
     use crate::view::ViewId;
@@ -622,6 +627,51 @@ mod tests {
         frame(&mut harness);
         assert!(state.get_untracked(), "the drag turned it on");
         assert_eq!(handle_x(id), on_x(40.0, 2.0));
+    }
+
+    #[test]
+    fn a_change_gives_the_event_that_caused_it_as_it_was_in_the_window() {
+        let root = TestRoot::new();
+        let causes = Rc::new(RefCell::new(Vec::new()));
+        let heard = causes.clone();
+        let toggle = ToggleButton::new_rw(RwSignal::new(false))
+            .toggle_style(|s| s.circle_rad(RADIUS).handle_inset(2.0))
+            .style(|s| s.width(40.0).height(HEIGHT))
+            .on_event_stop(ToggleButtonChanged::listener(), move |cx, _| {
+                heard.borrow_mut().push(cx.triggered_by.cloned())
+            });
+        let id = toggle.view_id();
+        let view = Stack::vertical()
+            .children((toggle,))
+            .style(|s| s.size(200.0, 100.0).items_start().padding_left(100.0));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 100.0);
+        frame(&mut harness);
+        let y = HEIGHT / 2.0;
+        harness.pointer_down(100.0 + off_x(2.0), y);
+        harness.pointer_move(115.0, y);
+        harness.pointer_move(128.0, y);
+        harness.pointer_up(128.0, y);
+        frame(&mut harness);
+        let caused = causes.take();
+        let [Some(Event::Drag(DragEvent::Source(DragSourceEvent::Move(drag))))] = &caused[..]
+        else {
+            panic!("{caused:?}")
+        };
+        assert_eq!(drag.start_state.logical_point().x, 100.0 + off_x(2.0));
+
+        id.request_focus();
+        frame(&mut harness);
+        let enter = Key::Named(NamedKey::Enter);
+        harness.key_press(enter, Code::Enter, Modifiers::empty());
+        frame(&mut harness);
+        let caused = causes.take();
+        assert!(
+            matches!(
+                caused[..],
+                [Some(Event::Interaction(InteractionEvent::Click))]
+            ),
+            "{caused:?}"
+        );
     }
 
     #[test]
