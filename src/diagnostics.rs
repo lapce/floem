@@ -362,15 +362,21 @@ mod tests {
         assert_eq!(guard.collected(), []);
     }
 
-    #[cfg(all(debug_assertions, feature = "editor"))]
+    /// An effect that the window's scope does not have, on a signal of that scope, which the
+    /// teardown disposes.
+    #[cfg(debug_assertions)]
+    fn reads_what_the_teardown_disposes(harness: &HeadlessHarness) {
+        let signal = harness.with_window(|window| window.scope().enter(|| RwSignal::new(0)));
+        Scope::new().enter(|| Effect::new(move |_| signal.track()));
+    }
+
+    #[cfg(debug_assertions)]
     #[test]
     fn a_harnesss_own_teardown_is_not_checked() {
         let mut teardown = DiagnosticsGuard::new();
         teardown.ignore();
-        let root = TestRoot::new();
-        let editor = crate::views::TextEditor::new("text");
-        let mut harness = HeadlessHarness::new(root, editor);
-        harness.rebuild();
+        let harness = harness();
+        reads_what_the_teardown_disposes(&harness);
         drop(harness);
         assert!(
             !teardown.collected().is_empty(),
@@ -386,10 +392,7 @@ mod tests {
         let outer = harness();
         let root = TestRoot::new();
         let inner = HeadlessHarness::new(root, Empty::new());
-        // A signal of the window's scope, which the teardown disposes, read by an effect outside
-        // it.
-        let signal = inner.with_window(|window| window.scope().enter(|| RwSignal::new(0)));
-        Scope::new().enter(|| Effect::new(move |_| signal.track()));
+        reads_what_the_teardown_disposes(&inner);
         drop(inner);
         assert!(
             !teardown.collected().is_empty(),

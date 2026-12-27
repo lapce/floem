@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use crate::{
     peniko::Color,
-    text::{Affinity, TextLayout, paragraph_ranges},
+    text::{Affinity, TextLayout},
 };
 use floem_editor_core::buffer::rope_text::RopeText;
 
@@ -68,13 +68,7 @@ impl TextLayoutLine {
     /// starts if it has nothing but whitespace.
     fn rows(&self) -> impl Iterator<Item = Range<usize>> + '_ {
         let count = self.relevant_layout_count();
-        let blank = (count == 0 && self.text.visual_line_count() > 0)
-            .then(|| {
-                let mut paragraphs = paragraph_ranges(self.text.text());
-                let start = paragraphs.next().map_or(0, |range| range.start);
-                paragraphs.next().is_none().then_some(start..start)
-            })
-            .flatten();
+        let blank = (count == 0 && self.text.visual_line_count() > 0).then_some(0..0);
         let rows = (0..count).map(|row| self.text.visual_line_text_range(row).unwrap_or_default());
         blank.into_iter().chain(rows)
     }

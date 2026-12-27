@@ -118,6 +118,9 @@
 - A request for the focus by a view that cannot have it leaves the focus where it is. It used to take it away [#1433](https://github.com/lapce/floem/pull/1433).
 - A button that a key holds down is let go when the window loses the keyboard [#1433](https://github.com/lapce/floem/pull/1433).
 - After a move of the focus by Tab, a view that Tab passes over still gets the focus when the app asks for it. Nothing had it then [#1427](https://github.com/lapce/floem/pull/1427).
+- Editor: a jump to lines that were not shown yet, in wrapped text, leaves the caret in view, and the caret at the end of the widest line is whole [#1435](https://github.com/lapce/floem/pull/1435).
+- Editor: a click on phantom text goes to its nearer end, and the caret in a blank line with phantom line breaks alone stays in that line [#1435](https://github.com/lapce/floem/pull/1435).
+- A `TextEditor` that is taken out leaves no effects behind [#1435](https://github.com/lapce/floem/pull/1435).
 - Editor: moving, copying and pasting whole lines keeps every line a line, and edits on empty lines, at line ends and beside wide characters no longer panic [#1314](https://github.com/lapce/floem/pull/1314).
 - Editor: a right click keeps the selection under it, and only the first button of the mouse selects. Only that one starts a drag, moves a slider or a `Resizable`, and sends `Click` and `DoubleClick` [#1406](https://github.com/lapce/floem/pull/1406).
 - A menu that an app opens on a press ends that press, and the capture of the pointer with it. On macOS the view that opened it heard the next click on another view [#1415](https://github.com/lapce/floem/pull/1415).
