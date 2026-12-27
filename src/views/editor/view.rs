@@ -1253,6 +1253,7 @@ pub fn cursor_caret(
     block: bool,
     affinity: CursorAffinity,
 ) -> LineRegion {
+    ed.text_layout(ed.line_of_offset(offset));
     let info = ed.rvline_info_of_offset(offset, affinity);
     let (_, col) = ed.offset_to_line_col(offset);
     let after_last_char = col == ed.line_end_col(info.rvline.line, true);

@@ -14,7 +14,7 @@ use floem_editor_core::{
 use super::{
     Editor,
     actions::CommonAction,
-    visual_line::{RVLine, VLineInfo},
+    visual_line::{RVLine, ResolvedWrap, VLineInfo},
 };
 
 /// Move a selection region by a given movement.
@@ -288,8 +288,17 @@ fn move_right(
 }
 
 /// Lays out `line` if it can have several rows. One that is not laid out counts as one row.
-fn lay_out(view: &Editor, line: usize) {
-    if line <= view.last_line() && !view.current_lines().is_linear(view.text_prov()) {
+fn lay_out_rows(view: &Editor, line: usize) {
+    let has_rows = || {
+        let separators = ['\u{2028}', '\u{2029}'];
+        let phantom = view.phantom_text(line).text;
+        view.rope_text().line_content(line).contains(separators)
+            || phantom
+                .iter()
+                .any(|p| p.text.contains(['\n', '\r']) || p.text.contains(separators))
+    };
+    let wraps = view.current_lines().wrap() != ResolvedWrap::None;
+    if line <= view.last_line() && (wraps || has_rows()) {
         view.text_layout(line);
     }
 }
@@ -307,7 +316,7 @@ fn find_prev_rvline(view: &Editor, start: RVLine, count: usize) -> Option<RVLine
     let mut line = start.line;
     let mut rows = view.iter_rvlines(true, start).skip(1);
     loop {
-        lay_out(view, line.saturating_sub(1));
+        lay_out_rows(view, line.saturating_sub(1));
         let Some(prev_info) = rows.next() else {
             break;
         };
@@ -342,7 +351,7 @@ fn move_up(
     mode: Mode,
     count: usize,
 ) -> (usize, ColPosition) {
-    lay_out(view, view.line_of_offset(offset));
+    view.text_layout(view.line_of_offset(offset));
     let rvline = view.rvline_of_offset(offset, *affinity);
     if rvline.line == 0 && rvline.line_index == 0 {
         // Zeroth line
@@ -417,7 +426,7 @@ fn find_next_rvline_info(
     let mut rows = view.iter_rvlines(false, start);
     let mut line = start.line;
     loop {
-        lay_out(view, line + 1);
+        lay_out_rows(view, line + 1);
         let next_info = rows.next()?;
         line = next_info.rvline.line;
         if count == 0 {
@@ -457,7 +466,7 @@ fn move_down(
     mode: Mode,
     count: usize,
 ) -> (usize, ColPosition) {
-    lay_out(view, view.line_of_offset(offset));
+    view.text_layout(view.line_of_offset(offset));
     let rvline = view.rvline_of_offset(offset, *affinity);
 
     let Some(info) = find_next_rvline_info(view, offset, rvline, count) else {
@@ -504,6 +513,7 @@ fn first_non_blank(
     affinity: &mut CursorAffinity,
     offset: usize,
 ) -> (usize, ColPosition) {
+    view.text_layout(view.line_of_offset(offset));
     let info = view.rvline_info_of_offset(offset, *affinity);
     let non_blank_offset = info.first_non_blank_character(&view.text_prov());
     let start_line_offset = info.interval.start;
@@ -529,7 +539,7 @@ fn start_of_line(
     affinity: &mut CursorAffinity,
     offset: usize,
 ) -> (usize, ColPosition) {
-    lay_out(view, view.line_of_offset(offset));
+    view.text_layout(view.line_of_offset(offset));
     let rvline = view.rvline_of_offset(offset, *affinity);
     let new_offset = view.offset_of_rvline(rvline);
     // TODO(minor): if the line has zero characters, it should probably be forward affinity but
@@ -545,7 +555,7 @@ fn end_of_line(
     offset: usize,
     mode: Mode,
 ) -> (usize, ColPosition) {
-    lay_out(view, view.line_of_offset(offset));
+    view.text_layout(view.line_of_offset(offset));
     let info = view.rvline_info_of_offset(offset, *affinity);
     let new_col = info.last_col(&view.text_prov(), mode != Mode::Normal);
     *affinity = if new_col == 0 {
@@ -829,11 +839,14 @@ mod tests {
     use floem_editor_core::{
         buffer::rope_text::{RopeText, RopeTextVal},
         cursor::{ColPosition, CursorAffinity},
+        editor::EditType,
         mode::Mode,
+        selection::Selection,
     };
-    use floem_reactive::{Scope, SignalUpdate, SignalWith};
+    use floem_reactive::{RwSignal, Scope, SignalUpdate, SignalWith};
     use floem_rope::Rope;
     use peniko::kurbo::{Point, Rect, Size};
+    use ui_events::keyboard::Modifiers;
 
     use crate::{
         headless::TestRoot,
@@ -841,15 +854,30 @@ mod tests {
         style::Style,
         text::Affinity,
         views::editor::{
-            WrapProp,
-            movement::{correct_crlf, end_of_line, move_down, move_up, start_of_line},
-            text::{Preedit, SimpleStyling, WrapMethod},
+            EditorStyle, WrapProp,
+            command::{Command, CommandExecuted},
+            id::EditorId,
+            movement::{
+                correct_crlf, end_of_line, first_non_blank, move_down, move_up, start_of_line,
+            },
+            phantom_text::{PhantomText, PhantomTextKind, PhantomTextLine},
+            text::{Document, DocumentPhantom, Preedit, PreeditData, SimpleStyling, WrapMethod},
             text_document::TextDocument,
+            view::cursor_caret,
             visual_line::RVLine,
         },
     };
 
     use super::Editor;
+
+    type Step = fn(
+        &Editor,
+        usize,
+        &mut CursorAffinity,
+        Option<ColPosition>,
+        Mode,
+        usize,
+    ) -> (usize, ColPosition);
 
     fn make_ed(text: &str) -> Editor {
         let cx = Scope::new();
@@ -1331,7 +1359,8 @@ mod tests {
                 "down in a line" => move_down(ed, first, affinity, None, mode, 1),
                 "down from another line" => move_down(ed, first - 1, affinity, None, mode, 2),
                 "down over a line" => move_down(ed, first, affinity, None, mode, 13),
-                "Home" => start_of_line(ed, affinity, second - 2),
+                "start of the row" => start_of_line(ed, affinity, second - 2),
+                "Home" => first_non_blank(ed, affinity, second - 2),
                 "End" => end_of_line(ed, affinity, first, mode),
                 _ => unreachable!(),
             };
@@ -1344,6 +1373,7 @@ mod tests {
             "down in a line",
             "down from another line",
             "down over a line",
+            "start of the row",
             "Home",
             "End",
         ] {
@@ -1359,6 +1389,24 @@ mod tests {
             assert_eq!(laid_out.text_layout(50).line_count(), 12);
             assert_eq!(go(&ed, what), go(&laid_out, what), "{what}");
         }
+    }
+
+    #[test]
+    fn the_caret_is_drawn_in_its_row_of_a_line_that_was_not_laid_out() {
+        let _root = TestRoot::new();
+        let line = "a row of words ".repeat(20);
+        let affinity = CursorAffinity::Backward;
+        let ed = make_wrapped(&line, None, 200.0);
+        let of_caret = || cursor_caret(&ed, 290, false, affinity).rvline;
+        let place = || ed.points_of_offset(290, affinity).0;
+        // What the screen shows is read before the layouts go.
+        ed.screen_lines.with_untracked(|_| ());
+        ed.current_lines().clear_unchanged();
+        assert_eq!(of_caret(), RVLine::new(0, 11));
+        ed.current_lines().clear_unchanged();
+        let y = place().y;
+        assert_eq!(y, place().y);
+        assert!(y > 10.0 * f64::from(ed.line_height(0)), "{y}");
     }
 
     #[test]
@@ -1389,5 +1437,85 @@ mod tests {
             ed.line_of_offset(offset).abs_diff(50) <= 1,
             "there and back"
         );
+    }
+
+    /// A document with phantom text of two rows in line 60.
+    struct Hinted(TextDocument);
+    impl Document for Hinted {
+        fn text(&self) -> Rope {
+            self.0.text()
+        }
+        fn cache_rev(&self) -> RwSignal<u64> {
+            self.0.cache_rev()
+        }
+        fn preedit(&self) -> PreeditData {
+            self.0.preedit()
+        }
+        fn run_command(
+            &self,
+            ed: &Editor,
+            cmd: &Command,
+            count: Option<usize>,
+            modifiers: Modifiers,
+        ) -> CommandExecuted {
+            self.0.run_command(ed, cmd, count, modifiers)
+        }
+        fn receive_char(&self, ed: &Editor, c: &str) {
+            self.0.receive_char(ed, c)
+        }
+        fn edit(&self, iter: &mut dyn Iterator<Item = (Selection, &str)>, edit_type: EditType) {
+            self.0.edit(iter, edit_type)
+        }
+    }
+    impl DocumentPhantom for Hinted {
+        fn phantom_text(&self, _: EditorId, _: &EditorStyle, line: usize) -> PhantomTextLine {
+            let hint = PhantomText {
+                kind: PhantomTextKind::InlayHint,
+                col: 1,
+                affinity: None,
+                text: "a\nb".to_string(),
+                font_size: None,
+                fg: None,
+                bg: None,
+                under_line: None,
+            };
+            let text = (line == 60).then_some(hint).into_iter().collect();
+            PhantomTextLine { text }
+        }
+    }
+
+    #[test]
+    fn lines_that_do_not_wrap_are_passed_without_a_layout() {
+        let _root = TestRoot::new();
+        let mut lines = ["word"; 100];
+        lines[62] = "\u{2028}d";
+        let text = lines.map(|line| format!("{line}\n")).concat();
+        let make = || {
+            let cx = Scope::new();
+            let doc = Rc::new(Hinted(TextDocument::new(cx, &*text)));
+            let ed = Editor::new(cx, doc, Rc::new(SimpleStyling::new()), false);
+            let style = Style::new().set(WrapProp, WrapMethod::None);
+            ed.es.update(|es| {
+                es.read_explicit(&style, &Instant::now(), &mut false);
+            });
+            ed.viewport.set(Rect::new(0.0, 0.0, 500.0, 0.0));
+            ed.current_lines().clear_unchanged();
+            ed
+        };
+        let laid_out = |ed: &Editor, line| ed.try_get_text_layout(line).is_some();
+        for (step, from) in [(move_down as Step, 50), (move_up, 70)] {
+            let to = |ed: &Editor| {
+                let affinity = &mut CursorAffinity::Backward;
+                step(ed, from * 5, affinity, None, Mode::Insert, 20).0
+            };
+            let (ed, all) = (make(), make());
+            (0..100).for_each(|line| drop(all.text_layout(line)));
+            let rows = [60, 62].map(|line| all.text_layout(line).line_count());
+            assert_eq!(rows, [2, 2]);
+            assert_eq!(to(&ed), to(&all), "from {from}");
+            assert!(laid_out(&ed, 60) && laid_out(&ed, 62));
+            let passed = (55..66).filter(|line| ![60, 62].contains(line) && laid_out(&ed, *line));
+            assert_eq!(passed.count(), 0, "from {from}");
+        }
     }
 }

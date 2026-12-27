@@ -1079,6 +1079,7 @@ impl Editor {
         let line = self.line_of_offset(offset);
         let line_height = f64::from(self.style().line_height(self.id(), line));
 
+        self.text_layout(line);
         let vline = self.rvline_info_of_offset(offset, affinity);
         let Some(info) = self.screen_lines.with_untracked(|sl| sl.info(vline.rvline)) else {
             // TODO: We could do a smarter method where we get the approximate y position
