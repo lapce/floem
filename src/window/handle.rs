@@ -285,6 +285,7 @@ impl WindowHandle {
     }
 
     #[cfg(feature = "skia")]
+    #[allow(clippy::too_many_arguments)]
     fn new_paint_state(
         window: Arc<dyn Window>,
         _gpu_resources: Option<GpuResources>,
@@ -299,6 +300,7 @@ impl WindowHandle {
     }
 
     #[cfg(not(feature = "skia"))]
+    #[allow(clippy::too_many_arguments)]
     fn new_paint_state(
         window: Arc<dyn Window>,
         gpu_resources: Option<GpuResources>,
