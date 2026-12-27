@@ -5856,11 +5856,17 @@ mod burst_tests {
     use crate::event::{Event, RouteKind, listener};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::view::{AnyView, ParentView};
+    #[cfg(feature = "editor")]
+    use crate::views::TextEditor;
+    #[cfg(feature = "editor")]
     use crate::views::editor::Editor;
+    #[cfg(feature = "editor")]
     use crate::views::editor::command::Command;
+    #[cfg(feature = "editor")]
     use crate::views::editor::core::command::MoveCommand;
+    #[cfg(feature = "editor")]
     use crate::views::editor::text::WrapMethod;
-    use crate::views::{Decorators, Empty, Scroll, Stack, TextEditor};
+    use crate::views::{Decorators, Empty, Scroll, Stack};
     use crate::{HasViewId, IntoView, custom_event};
 
     #[derive(Clone, Debug)]
@@ -6588,6 +6594,7 @@ mod burst_tests {
         assert_eq!(ends[1], ends[0]);
     }
 
+    #[cfg(feature = "editor")]
     #[test]
     fn a_key_for_an_editor_that_the_one_before_it_added_goes_by_its_width() {
         let ends = [false, true].map(|queued| {
@@ -6636,6 +6643,7 @@ mod burst_tests {
     }
 
     /// The keys are the app's, which sends them on by what it shows, as Lapce does.
+    #[cfg(feature = "editor")]
     #[test]
     fn a_key_that_the_app_sends_on_to_a_new_page_goes_by_its_width() {
         let ends = [false, true].map(|queued| {
