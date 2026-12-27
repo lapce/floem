@@ -790,7 +790,9 @@ fn a_view_around_an_input_hears_the_pointer_that_selects_in_it() {
 #[test]
 fn an_input_that_grows_shows_the_start_of_its_text_again() {
     let width = RwSignal::new(100.0);
-    let (mut harness, id, _) = input("a text wider than that", move |s| s.width(width.get()));
+    let (mut harness, id, _) = input("a text wider than that", move |s| {
+        s.width(width.get()).flex_shrink(0.0)
+    });
     let start = glyphs(&mut harness, id)[0];
     harness.click(50.0, 20.0);
     press(&mut harness, NamedKey::End, Code::End);
