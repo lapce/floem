@@ -1036,7 +1036,8 @@ pub trait View {
     /// The capture phase runs **from the root of the dispatch path down toward
     /// the target element**, before the target itself receives the event. This
     /// method is invoked for each element encountered during that downward
-    /// traversal.
+    /// traversal, and not for the target: a view takes an event of its own, such as a
+    /// press on it, in [`Self::event`].
     ///
     /// In contrast, [`Self::event`] runs during the **target and bubble phases**,
     /// after the event reaches the target and begins propagating back up the
@@ -1102,7 +1103,7 @@ pub trait View {
     ///
     /// Event dispatch proceeds in this order:
     ///
-    /// 1. [`Self::event_capture`] on ancestors from root → target
+    /// 1. [`Self::event_capture`] on the ancestors, from the root down to the target's parent
     /// 2. [`Self::event`] on the target
     /// 3. [`Self::event`] on ancestors from target → root
     ///

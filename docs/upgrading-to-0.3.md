@@ -713,6 +713,8 @@ The passes a view had to write itself are gone, and what is left has fewer argum
 | `cx.paint_children(id)`, `cx.paint_view(id)` | take it out: Floem paints the children after the view |
 | `id.request_style()` | `id.request_style(StyleReason::style_pass())` |
 
+`event_capture` is called for the views around the one an event goes to, and not for that one, where 0.2 called `event_before_children` for it too. So a view takes its own events, such as a click on it, in `event`.
+
 In a match on `Event`, from `floem::event`, the variants are grouped:
 
 | 0.2 | 0.3 |
