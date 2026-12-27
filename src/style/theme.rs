@@ -600,7 +600,7 @@ fn default_look(system: DesignSystem) -> Style {
                 .color(t.text())
                 .active(|s| s.background(t.bg_hover()))
                 .disabled(|s| {
-                    s.background(t.map(|t| t.bg_elevated().with_alpha(0.3)))
+                    s.background(t.bg_disabled())
                         .color(t.text_muted())
                         .unset_cursor()
                 })
@@ -614,8 +614,7 @@ fn default_look(system: DesignSystem) -> Style {
 
     let labeled_checkbox_style = Style::new()
         .with_theme(|s, t| {
-            s.hover(|s| s.background(t.map(|t| t.primary_muted().with_alpha(0.7))))
-                .column_gap(t.padding())
+            s.column_gap(t.padding())
                 .padding(t.padding())
                 .border_radius(t.border_radius())
                 .active(|s| {
@@ -626,9 +625,7 @@ fn default_look(system: DesignSystem) -> Style {
                     s.unset_cursor()
                         .color(t.text_muted())
                         .class(CheckboxClass, |s| {
-                            s.background(t.bg_disabled())
-                                .color(t.text_muted())
-                                .hover(|s| s.background(t.map(|t| t.bg_elevated().with_alpha(0.3))))
+                            s.background(t.bg_disabled()).color(t.text_muted())
                         })
                 })
         })
@@ -680,16 +677,14 @@ fn default_look(system: DesignSystem) -> Style {
             s.column_gap(t.padding())
                 .padding(t.padding())
                 .border_radius(t.border_radius())
-                .hover(|s| s.background(t.map(|t| t.primary_muted().with_alpha(0.7))))
                 .active(|s| s.class(RadioButtonClass, |s| s.background(t.bg_hover())))
                 .selected(|s| s.disabled(|s| s.color(t.bg_elevated())))
                 .disabled(|s| s.color(t.text_muted()).unset_cursor())
         })
         .cursor(CursorStyle::Pointer)
         .transition(Background, Transition::linear(100.millis()))
-        .focus(|s| {
-            s.with_theme(|s, t| s.hover(|s| s.background(t.map(|t| t.primary().with_alpha(0.7)))))
-        });
+        .focus(|s| s.with_theme(|s, t| s.hover(|s| s.background(t.bg_elevated_hover()))))
+        .theme_hover();
 
     let toggle_button_style = Style::new()
         .height(1.75.em())
@@ -1272,6 +1267,91 @@ mod tests {
                     "{name}, {theme:?}: from {rest} by {step}"
                 );
                 assert!(theme == OsTheme::Dark || step < 0.0, "{name} darkens");
+            }
+        }
+    }
+
+    /// The background of each view that `views` names, at rest and under the pointer. The box of a
+    /// control with a label is the control's first child.
+    fn backgrounds(
+        theme: OsTheme,
+        views: impl FnOnce() -> Vec<(&'static str, AnyView)>,
+    ) -> Vec<(&'static str, [Option<Brush>; 2])> {
+        let made = Rc::new(RefCell::new(Vec::new()));
+        let keep = made.clone();
+        let mut harness = window(true, theme, move || {
+            let (names, views): (Vec<_>, Vec<_>) = views().into_iter().unzip();
+            keep.replace(
+                names
+                    .into_iter()
+                    .zip(views.iter().map(|v| v.id()))
+                    .collect(),
+            );
+            Stack::vertical()
+                .children(views)
+                .style(|s| s.items_start())
+                .into_any()
+        });
+        let seen = made.take().into_iter().map(|(name, id)| {
+            let shown = match name.strip_prefix("the box of ") {
+                Some(_) => id.children()[0],
+                None => id,
+            };
+            let at = [Point::new(790., 590.), shown.visual_rect().center()];
+            let seen = at.map(|at| {
+                harness.pointer_move(at.x, at.y);
+                harness.settle().unwrap();
+                harness.advance_clock(Duration::from_secs(1));
+                harness.settle().unwrap();
+                harness.computed_style(shown).get(Background)
+            });
+            (name, seen)
+        });
+        seen.collect()
+    }
+
+    #[test]
+    fn the_rows_of_controls_with_labels_look_alike_under_the_pointer() {
+        for (theme, system) in [
+            (OsTheme::Light, DesignSystem::light()),
+            (OsTheme::Dark, DesignSystem::dark()),
+        ] {
+            let found = backgrounds(theme, || {
+                vec![
+                    ("a checkbox", Checkbox::labeled(false, "a").into_any()),
+                    ("a radio", RadioButton::new_labeled(1, 2, "a").into_any()),
+                ]
+            });
+            for (name, seen) in found {
+                let hover = Some(Brush::Solid(system.bg_hover()));
+                assert_eq!(seen, [None, hover], "{name}, {theme:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_disabled_control_is_as_gray_as_the_others() {
+        fn off(view: impl IntoView + 'static) -> AnyView {
+            view.into_any().style(|s| s.set_disabled(true)).into_any()
+        }
+        for (theme, system) in [
+            (OsTheme::Light, DesignSystem::light()),
+            (OsTheme::Dark, DesignSystem::dark()),
+        ] {
+            let found = backgrounds(theme, || {
+                let radio = || RadioButton::new_labeled(1, 2, "a");
+                vec![
+                    ("a button", off(Button::new().children("b"))),
+                    ("a text input", off(TextInput::new(String::new()))),
+                    ("a radio", off(RadioButton::new(1, 2))),
+                    ("a checkbox", off(Checkbox::new(true))),
+                    ("the box of a radio", off(radio())),
+                    ("the box of a checkbox", off(Checkbox::labeled(true, "a"))),
+                ]
+            });
+            for (name, seen) in found {
+                let gray = Some(Brush::Solid(system.bg_disabled()));
+                assert_eq!(seen, [gray.clone(), gray], "{name}, {theme:?}");
             }
         }
     }
