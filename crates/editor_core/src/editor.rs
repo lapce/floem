@@ -199,6 +199,8 @@ impl Action {
                     left.add_region(typed_at(regions[idx], &regions[idx..], &delta, len));
                 }
                 deltas.push((text, delta, inval_lines));
+                buffer.set_cursor_before(cursor.mode.clone());
+                buffer.set_cursor_after(CursorMode::Insert(left.clone()));
                 cursor.mode = CursorMode::Insert(left);
             } else {
                 let c = s.chars().next().unwrap();
@@ -276,7 +278,7 @@ impl Action {
 
                             let line = buffer.line_of_offset(start);
                             let line_start = buffer.offset_of_line(line);
-                            let is_first = idx == 0 || before[idx - 1].max() <= line_start;
+                            let is_first = idx == 0 || before[idx - 1].max() < line_start;
                             if is_first && buffer.slice_to_cow(line_start..start).trim() == "" {
                                 let opening_character = matching_char(c).unwrap();
                                 if let Some(previous_offset) =
@@ -2298,6 +2300,27 @@ mod test {
 
     /// The opening one is in the first line, which is not indented.
     #[test]
+    fn typing_a_wide_letter_over_selections_that_touch_leaves_a_caret_at_each() {
+        let left = typed_over("abcd e", &[(0, 2), (2, 4)], "\u{e9}");
+        assert_eq!(left, ("\u{e9}\u{e9} e".into(), vec![(2, 2), (4, 4)]));
+    }
+
+    #[test]
+    fn letters_typed_at_once_are_undone_and_done_again_with_their_cursor() {
+        for typed in ["x", "\u{4f60}\u{597d}"] {
+            let mut buffer = Buffer::new("one two");
+            let selected = Selection::region(4, 7, CursorAffinity::Backward);
+            let mut cursor = Cursor::new(CursorMode::Insert(selected), None, None);
+            let before = cursor.mode.clone();
+            Action::insert(&mut cursor, &mut buffer, typed, &prev_unmatched, true, true);
+            let undone = buffer.do_undo().unwrap().3;
+            assert_eq!(undone, Some(before), "{typed}");
+            let done = buffer.do_redo().unwrap().3;
+            assert_eq!(done, Some(cursor.mode.clone()), "{typed}");
+        }
+    }
+
+    #[test]
     fn a_closing_bracket_that_is_put_in_line_takes_the_place_of_what_is_selected() {
         for (text, selected, expected, left) in [
             ("{\n    ", vec![(6, 6)], "{\n}", vec![(3, 3)]),
@@ -2310,6 +2333,25 @@ mod test {
                 "{\n}  } ",
                 vec![(3, 3), (6, 6)],
             ),
+            (
+                "{\n  ",
+                vec![(2, 2), (4, 4)],
+                "{\n}  }",
+                vec![(3, 3), (6, 6)],
+            ),
+            (
+                "  {\nab\ncd",
+                vec![(4, 7), (7, 9)],
+                "  {\n  }}",
+                vec![(7, 7), (8, 8)],
+            ),
+            (
+                "{\n  \n  ",
+                vec![(4, 4), (7, 7)],
+                "{\n}\n}",
+                vec![(3, 3), (5, 5)],
+            ),
+            ("  {\n{\n a", vec![(4, 7)], "  {\n  }a", vec![(7, 7)]),
         ] {
             let backward: Vec<_> = selected.iter().map(|(start, end)| (*end, *start)).collect();
             for selected in [selected, backward] {
