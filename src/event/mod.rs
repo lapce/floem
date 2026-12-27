@@ -1548,6 +1548,9 @@ pub enum Event {
     /// - Views that were in the old path but not the new path receive `FocusLost`
     /// - Views that are in the new path but not the old path receive `FocusGained`
     ///
+    /// `FocusLost` comes before `FocusGained`. A view that keeps the focus receives neither, also
+    /// when Tab comes back to it.
+    ///
     /// # Focus Methods
     /// Focus can be changed through:
     /// - Pointer down (spatial focus)

@@ -335,8 +335,9 @@ pub(crate) struct ViewState {
     pub(crate) has_style_selectors: Option<StyleSelectors>,
     /// Whether the last resolve of this view's style met a structural rule.
     pub(crate) has_structural_rules: bool,
-    /// Whether the view edits text. It has the input method while it has the focus, and a key typed
-    /// in it makes no click.
+    /// Whether the view edits text. A key typed in it makes no click. It turns the input method on
+    /// with the focus and off without. One that is removed with the focus hears no `FocusLost`, so
+    /// the window turns it off for it.
     pub(crate) edits_text: bool,
     // the translation value that this view applies to children elements. Scroll view can use this to scroll.
     pub(crate) child_translation: Vec2,
