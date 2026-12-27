@@ -517,7 +517,7 @@ impl WindowState {
             self.remove_view(child);
         }
         let view_state = id.state();
-        if view_state.borrow().switches_input_method && self.is_focused(id) {
+        if view_state.borrow().edits_text && self.is_focused(id) {
             crate::Window::of_root(self.root_view_id).set_ime_allowed(false);
         }
 
@@ -627,12 +627,21 @@ impl WindowState {
         self.trigger_presses.retain(|(down, _)| *down != code);
     }
 
+    pub(crate) fn trigger_is_used(&mut self, code: Code, by: ElementId) {
+        self.trigger_presses.retain(|press| *press != (code, by));
+    }
+
+    /// Whether the press of `code` was one on `id`, and its click is still to come.
+    pub(crate) fn is_trigger(&self, code: Code, id: ElementId) -> bool {
+        self.trigger_presses.contains(&(code, id))
+    }
+
     /// Whether `event` is of a key that clicks and went down while `id` had the focus. The focus may
     /// have come to `id` since, and then the release is no click on it.
     pub(crate) fn clicks_by_key(&self, id: impl Into<ElementId>, event: &Event) -> bool {
         let id = id.into();
         event.is_keyboard_trigger()
-            && matches!(event, Event::Key(key) if self.trigger_presses.contains(&(key.code, id)))
+            && matches!(event, Event::Key(key) if self.is_trigger(key.code, id))
     }
 
     pub fn is_active(&self, id: impl Into<ElementId>) -> bool {

@@ -1399,7 +1399,9 @@ pub enum Event {
     /// - `Alt+ArrowUp/Down/Left/Right` (KeyDown): Directional focus navigation.
     /// - `Space`, `Enter`, `NumpadEnter` (on key-up or repeat): Generates an
     ///   [`InteractionEvent::Click`] on the currently focused element, if it had the focus as the
-    ///   key went down.
+    ///   key went down. It makes none in a view that edits text, or where the element's own
+    ///   [`View::event`](crate::View::event) stops the key. A listener that stops it keeps no click
+    ///   away.
     ///   See [`Event::is_keyboard_trigger`].
     ///
     /// # Example

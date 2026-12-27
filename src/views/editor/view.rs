@@ -1154,7 +1154,7 @@ impl EditorView {
             }
         });
 
-        id.state().borrow_mut().switches_input_method = true;
+        id.state().borrow_mut().edits_text = true;
         let mut ed_view = EditorView {
             id,
             editor,
