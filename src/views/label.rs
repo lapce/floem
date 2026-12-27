@@ -1493,6 +1493,13 @@ mod tests {
     }
 
     #[test]
+    fn a_label_with_an_ellipsis_gives_way_in_a_tight_row() {
+        let row = |l| Stack::new().children(l).style(|s| s.width(60.0)).into_any();
+        let found = placed("one two three four", |s| s.text_ellipsis(), row);
+        assert_eq!(found, (60.0, 1));
+    }
+
+    #[test]
     fn a_clipped_label_reports_overflow_against_its_text_s_own_width() {
         use crate::event::EventPropagation;
         use crate::event::TextOverflowChanged;
