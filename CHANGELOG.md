@@ -141,6 +141,8 @@
 - Editor: taking a selection away no longer panics [#890](https://github.com/lapce/floem/pull/890).
 - Editor: the commands to the next unmatched bracket go to the bracket, and not behind it [#1397](https://github.com/lapce/floem/pull/1397).
 - Editor: `WordCursor::find_enclosing_pair` finds a pair that holds a bracket with no partner before the cursor [#1402](https://github.com/lapce/floem/pull/1402).
+- Files that are dragged over the window leave a view that moves away or hides under them at once, and enter the one that comes there. They did at their next move [#1434](https://github.com/lapce/floem/pull/1434).
+- The wheel, turned right after a click on a row that was cut off, scrolls. The list went back to the row [#1434](https://github.com/lapce/floem/pull/1434).
 - A press on a label's padding finds the right place in its text [#768](https://github.com/lapce/floem/pull/768).
 - Text input: selecting with the keys and the pointer [#823](https://github.com/lapce/floem/pull/823) [#915](https://github.com/lapce/floem/pull/915), a paste of several lines [#924](https://github.com/lapce/floem/pull/924), a caret that stays where it was put [#922](https://github.com/lapce/floem/pull/922) [#930](https://github.com/lapce/floem/pull/930) [#931](https://github.com/lapce/floem/pull/931), shortcuts with caps lock on [#923](https://github.com/lapce/floem/pull/923), and a placeholder in its own style [#902](https://github.com/lapce/floem/pull/902).
 - A view does not get an event meant for the view over it, or for the scroll bar over it [#885](https://github.com/lapce/floem/pull/885) [#997](https://github.com/lapce/floem/pull/997).
