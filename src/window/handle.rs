@@ -13,7 +13,6 @@ use crossbeam::channel::bounded as sync_channel;
 use std::sync::mpsc::sync_channel;
 
 use crate::accessibility::{WindowSemantics, remove_window_semantics, set_window_semantics};
-use crate::box_tree::SemanticsMark;
 use crate::event::Phases;
 use crate::event::{CustomEvent, ScrollTo, UpdatePhaseEvent};
 use crate::platform::menu_types::{Menu, MenuId};
@@ -71,7 +70,8 @@ use crate::{
     },
     message::{
         CENTRAL_DEFERRED_UPDATE_MESSAGES, CENTRAL_UPDATE_MESSAGES, DEFERRED_UPDATE_MESSAGES,
-        UPDATE_MESSAGES, UpdateMessage, hold_if_waiting, released_requests_routed,
+        StateQueue, UPDATE_MESSAGES, UpdateMessage, hold_if_waiting, released_requests_routed,
+        update_view,
     },
     style::{CursorStyle, Style},
     view::{IntoView, View, ViewId},
@@ -1797,9 +1797,7 @@ impl WindowHandle {
                             .route_along_boxes(id, Phases::BUBBLE);
                     }
                     UpdateMessage::State { id, state } => {
-                        let view = id.view();
-                        view.borrow_mut().update(&mut cx, state);
-                        crate::accessibility::mark(id, SemanticsMark::Rebuild);
+                        update_view(&mut cx, id, state, StateQueue::Update);
                     }
                     UpdateMessage::DragWindow => {
                         let _ = self.window.drag_window();
@@ -2046,9 +2044,7 @@ impl WindowHandle {
             if !id.takes_messages() {
                 continue;
             }
-            let view = id.view();
-            view.borrow_mut().update(&mut cx, state);
-            crate::accessibility::mark(id, SemanticsMark::Rebuild);
+            update_view(&mut cx, id, state, StateQueue::Deferred);
         }
     }
 
