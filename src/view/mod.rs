@@ -2037,7 +2037,7 @@ mod tests {
     }
 
     #[test]
-    fn a_border_without_a_color_is_animated_from_the_text_color_and_back() {
+    fn a_border_is_animated_from_its_own_color_or_the_text_color_and_back() {
         use crate::{animate::Animation, platform::Duration};
         use peniko::Brush;
 
@@ -2048,10 +2048,17 @@ mod tests {
         };
         let from_blue: fn(Animation) -> Animation =
             |a| a.keyframe(0, |f| f.style(|s| s.border_color(css::BLUE)).ease_linear());
-        for (frames, goes_to_blue) in [(to_blue, true), (from_blue, false)] {
+        let of_the_text: fn(Style) -> Style = |s| s.color(css::RED);
+        let its_own: fn(Style) -> Style = |s| s.color(css::LIME).border_color(css::RED);
+        for (frames, goes_to_blue, red) in [
+            (to_blue, true, of_the_text),
+            (from_blue, false, of_the_text),
+            (to_blue, true, its_own),
+            (from_blue, false, its_own),
+        ] {
             let root = TestRoot::new();
             let view = Empty::new()
-                .style(|s| s.size(40.0, 20.0).border(2.0).color(css::RED))
+                .style(move |s| red(s.size(40.0, 20.0).border(2.0)))
                 .animation(move |a| frames(a).duration(Duration::from_millis(1000)));
             let id = view.view_id();
             let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 70.0);
@@ -2060,22 +2067,22 @@ mod tests {
                 harness.advance_clock(Duration::from_millis(100));
                 harness.rebuild();
                 let record = harness.paint_record();
-                let color = record
-                    .draws_of(id)
-                    .find_map(|entry| match entry {
-                        PaintEntry::Stroke {
-                            brush: Brush::Solid(color),
-                            ..
-                        }
-                        | PaintEntry::Fill {
-                            brush: Brush::Solid(color),
-                            ..
-                        } => Some(*color),
-                        _ => None,
-                    })
-                    .unwrap_or_else(|| panic!("nothing is drawn at step {step}"));
-                let [red, _, blue, alpha] = color.components;
-                assert_eq!(alpha, 1.0);
+                let mut sides = record.draws_of(id).filter_map(|entry| match entry {
+                    PaintEntry::Stroke {
+                        brush: Brush::Solid(color),
+                        ..
+                    }
+                    | PaintEntry::Fill {
+                        brush: Brush::Solid(color),
+                        ..
+                    } => Some(*color),
+                    _ => None,
+                });
+                let color = sides.next();
+                let color = color.unwrap_or_else(|| panic!("nothing is drawn at step {step}"));
+                assert!(sides.all(|side| side == color), "step {step}: {color:?}");
+                let [red, green, blue, alpha] = color.components;
+                assert_eq!((green, alpha), (0.0, 1.0), "step {step}: {color:?}");
                 assert!(red > 0.0 && blue > 0.0, "step {step}: {color:?}");
                 assert_eq!(blue > before, goes_to_blue, "step {step}: {color:?}");
                 before = blue;

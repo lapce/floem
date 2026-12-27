@@ -8,8 +8,8 @@ use web_time::Instant;
 
 use crate::{
     BorderBottomColor, BorderColor, BorderLeftColor, BorderRightColor, BorderTopColor,
-    ExtractorField, Style, StyleKey, StyleProp, StylePropReader, StylePropValue, StyleValue,
-    TextColor,
+    ExtractorField, Style, StyleKey, StyleProp, StylePropReader, StyleValue, TextColor,
+    TransitionState,
 };
 
 /// Reads the colors of a border. A side whose color no style sets has the text color, or black
@@ -47,27 +47,17 @@ pub fn unset_border_color(style: &Style, prop: StyleKey) -> Option<Rc<dyn Any>> 
 struct Side {
     /// The color that a style sets.
     set: Option<Option<Brush>>,
-    moving: Option<Box<Moving>>,
-}
-
-/// On the way to the color the side has now.
-#[derive(Clone, Debug)]
-struct Moving {
-    start: Instant,
-    from: Option<Brush>,
-    current: Option<Brush>,
+    glide: TransitionState<Option<Brush>>,
 }
 
 impl Side {
     fn read<P: StyleProp<Type = Option<Brush>>>(
         &mut self,
         style: &Style,
-        texts: [&Option<Brush>; 2],
-        is_first: bool,
+        [text_before, text]: [&Option<Brush>; 2],
         now: &Instant,
         request_transition: &mut bool,
     ) -> bool {
-        let [text_before, text] = texts;
         let before = self.get(text_before);
         let (set, is_animated) = match style.get_prop_style_value::<P>() {
             StyleValue::Context(_) => {
@@ -77,44 +67,26 @@ impl Side {
             StyleValue::Val(color) => (Some(color), false),
             StyleValue::Unset | StyleValue::Base => (None, false),
         };
-        let transition = style.get_transition::<P>();
         let is_other = set != self.set;
         self.set = set;
+        let to = self.set.as_ref().unwrap_or(text);
+        self.glide.read(style.get_transition::<P>());
         if is_animated {
             *request_transition = true;
-            self.moving = None;
-        } else if is_other && !is_first && transition.is_some() {
-            self.moving = Some(Box::new(Moving {
-                start: *now,
-                from: before.clone(),
-                current: before.clone(),
-            }));
+            self.glide.active = None;
+        } else if is_other {
+            self.glide.transition(&before, to, *now);
         }
-        if let Some(mut moving) = self.moving.take() {
-            let to = self.get(text);
-            let next = transition.and_then(|transition| {
-                let time = now.saturating_duration_since(moving.start);
-                let part = time.as_secs_f64() / transition.duration.as_secs_f64();
-                let goes_on = time < transition.duration || !transition.easing.finished(part);
-                goes_on
-                    .then(|| moving.from.interpolate(&to, transition.easing.eval(part)))
-                    .flatten()
-            });
-            if let Some(next) = next {
-                *request_transition = true;
-                moving.current = next;
-                self.moving = Some(moving);
-            }
+        // The text color can change on the way to it.
+        if let Some(active) = &mut self.glide.active {
+            active.after = to.clone();
         }
+        self.glide.step(now, request_transition);
         before != self.get(text)
     }
 
     fn get(&self, text: &Option<Brush>) -> Option<Brush> {
-        match (&self.moving, &self.set) {
-            (Some(moving), _) => moving.current.clone(),
-            (None, Some(color)) => color.clone(),
-            (None, None) => text.clone(),
-        }
+        self.glide.get(self.set.as_ref().unwrap_or(text))
     }
 }
 
@@ -126,7 +98,6 @@ pub struct BorderColorState {
     right: Side,
     bottom: Side,
     text: ExtractorField<TextColor>,
-    is_read: bool,
 }
 
 impl StylePropReader for BorderColorOrText {
@@ -144,28 +115,18 @@ impl StylePropReader for BorderColorOrText {
         state.text.read(style, now, &mut text_moves);
         let after = color_of_text(state.text.get());
         let texts = [&before, &after];
-        let is_first = !std::mem::replace(&mut state.is_read, true);
-        let changed =
-            state
-                .left
-                .read::<BorderLeftColor>(style, texts, is_first, now, request_transition)
-                | state
-                    .top
-                    .read::<BorderTopColor>(style, texts, is_first, now, request_transition)
-                | state.right.read::<BorderRightColor>(
-                    style,
-                    texts,
-                    is_first,
-                    now,
-                    request_transition,
-                )
-                | state.bottom.read::<BorderBottomColor>(
-                    style,
-                    texts,
-                    is_first,
-                    now,
-                    request_transition,
-                );
+        let changed = state
+            .left
+            .read::<BorderLeftColor>(style, texts, now, request_transition)
+            | state
+                .top
+                .read::<BorderTopColor>(style, texts, now, request_transition)
+            | state
+                .right
+                .read::<BorderRightColor>(style, texts, now, request_transition)
+            | state
+                .bottom
+                .read::<BorderBottomColor>(style, texts, now, request_transition);
         let sides = [&state.left, &state.top, &state.right, &state.bottom];
         *request_transition |= text_moves && sides.iter().any(|side| side.set.is_none());
         changed
@@ -188,7 +149,6 @@ impl StylePropReader for BorderColorOrText {
             right: Side::default(),
             bottom: Side::default(),
             text: ExtractorField::new(),
-            is_read: false,
         }
     }
 }
@@ -268,6 +228,16 @@ mod tests {
         let (red, blue, goes_on) = clock.at(2100, &plain);
         assert!(0.0 < red && red < 1.0 && 0.0 < blue && blue < 1.0 && goes_on);
         assert_eq!(clock.at(2200, &plain), (1.0, 0.0, false));
+    }
+
+    #[test]
+    fn a_side_that_has_a_color_from_the_start_shows_it_at_once() {
+        let own = Style::new()
+            .color(css::RED)
+            .transition_border_left_color(glide())
+            .border_left_color(css::BLUE);
+        let mut clock = Clock::new();
+        assert_eq!(clock.at(0, &own), (0.0, 1.0, false));
     }
 
     #[test]
