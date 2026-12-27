@@ -99,7 +99,7 @@ pub(crate) struct WindowHandle {
     size: RwSignal<Size>,
     pub(crate) profile: Option<Profile>,
     is_maximized: bool,
-    transparent: bool,
+    pub(crate) transparent: bool,
     pub(crate) modifiers: Modifiers,
     /// The keyboard that automation's physical key input types on, and its pending dead key.
     pub(crate) simulated_keyboard: crate::keyboard_layout::SimulatedKeyboard,
@@ -247,6 +247,7 @@ impl WindowHandle {
                     os_scale,
                     size,
                     font_embolden,
+                    transparent,
                     required_features,
                     backends,
                 )
@@ -290,6 +291,7 @@ impl WindowHandle {
         os_scale: f64,
         size: Size,
         font_embolden: crate::text::FontEmbolden,
+        _transparent: bool,
         _required_features: wgpu::Features,
         _backends: Option<wgpu::Backends>,
     ) -> PaintState {
@@ -303,6 +305,7 @@ impl WindowHandle {
         os_scale: f64,
         size: Size,
         font_embolden: crate::text::FontEmbolden,
+        transparent: bool,
         required_features: wgpu::Features,
         backends: Option<wgpu::Backends>,
     ) -> PaintState {
@@ -310,9 +313,15 @@ impl WindowHandle {
             let surface =
                 later_window_surface(resources.instance.create_surface(Arc::clone(&window)));
             match surface {
-                Some(surface) => {
-                    PaintState::new(window, surface, resources, os_scale, size, font_embolden)
-                }
+                Some(surface) => PaintState::new(
+                    window,
+                    surface,
+                    resources,
+                    os_scale,
+                    size,
+                    font_embolden,
+                    transparent,
+                ),
                 None => PaintState::Initialized {
                     renderer: crate::paint::Renderer::new_cpu(
                         window,

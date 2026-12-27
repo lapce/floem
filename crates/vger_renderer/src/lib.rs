@@ -9,8 +9,9 @@ use floem_renderer::text::{
     EmboldenRule, FontEmbolden, Glyph, GlyphRunProps, synthetic_bold_strength,
 };
 use floem_renderer::{FinishedFrame, Img, Renderer, tiny_skia};
+use floem_vger_rs::defs::{LocalPoint, LocalRect, LocalVector};
 use floem_vger_rs::{FontInstance, GlyphImage, GlyphKey, Image, PaintIndex, PixelFormat, Vger};
-use peniko::kurbo::{Size, Stroke};
+use peniko::kurbo::{Join, PathSeg, Size, Stroke, Vec2};
 use peniko::{Blob, ImageData, LinearGradientPosition};
 use peniko::{
     BrushRef, Color, GradientKind,
@@ -20,7 +21,8 @@ use swash::FontRef;
 use swash::scale::{Render, ScaleContext, Scaler, Source, StrikeWith};
 use swash::zeno::{Angle, Format, Transform, Vector};
 use wgpu::{
-    Adapter, Device, DeviceType, Queue, StoreOp, Surface, SurfaceConfiguration, TextureFormat,
+    Adapter, CompositeAlphaMode, Device, DeviceType, Queue, StoreOp, Surface, SurfaceConfiguration,
+    TextureFormat,
 };
 
 thread_local! {
@@ -54,6 +56,7 @@ impl VgerRenderer {
         height: u32,
         scale: f64,
         font_embolden: FontEmbolden,
+        transparent: bool,
     ) -> Result<Self> {
         let GpuResources {
             adapter,
@@ -89,7 +92,9 @@ impl VgerRenderer {
             .find(|it| matches!(it, TextureFormat::Rgba8Unorm | TextureFormat::Bgra8Unorm))
             .ok_or_else(|| anyhow::anyhow!("surface should support Rgba8Unorm or Bgra8Unorm"))?;
 
-        let latency = match adapter.get_info().backend {
+        let backend = adapter.get_info().backend;
+        let alpha_mode = alpha_mode(transparent, &surface_caps.alpha_modes, backend);
+        let latency = match backend {
             wgpu::Backend::Vulkan => 2,
             _ => 1,
         };
@@ -100,7 +105,7 @@ impl VgerRenderer {
             width,
             height,
             present_mode: wgpu::PresentMode::AutoVsync,
-            alpha_mode: wgpu::CompositeAlphaMode::Auto,
+            alpha_mode,
             view_formats: vec![],
             desired_maximum_frame_latency: latency,
         };
@@ -140,6 +145,26 @@ impl VgerRenderer {
     pub fn size(&self) -> Size {
         Size::new(self.config.width as f64, self.config.height as f64)
     }
+}
+
+/// How the system puts a window's surface over what is behind it. What is drawn is premultiplied.
+fn alpha_mode(
+    transparent: bool,
+    offered: &[CompositeAlphaMode],
+    backend: wgpu::Backend,
+) -> CompositeAlphaMode {
+    use CompositeAlphaMode::{Auto, PostMultiplied, PreMultiplied};
+    if !transparent {
+        return Auto;
+    }
+    if offered.contains(&PreMultiplied) {
+        return PreMultiplied;
+    }
+    // Metal's layers take premultiplied colors, and wgpu has this name for one that is not opaque.
+    if backend == wgpu::Backend::Metal && offered.contains(&PostMultiplied) {
+        return PostMultiplied;
+    }
+    Auto
 }
 
 impl VgerRenderer {
@@ -193,17 +218,6 @@ impl VgerRenderer {
         floem_vger_rs::defs::LocalPoint::new(transformed_x as f32, transformed_y as f32)
     }
 
-    fn vger_rect(&self, rect: Rect) -> floem_vger_rs::defs::LocalRect {
-        let origin = rect.origin();
-        let origin = self.vger_point(origin);
-
-        let end = Point::new(rect.x1, rect.y1);
-        let end = self.vger_point(end);
-
-        let size = (end - origin).to_size();
-        floem_vger_rs::defs::LocalRect::new(origin, size)
-    }
-
     fn render_image(&mut self) -> Option<peniko::ImageBrush> {
         render_to_image(
             &self.device,
@@ -248,32 +262,22 @@ impl Renderer for VgerRenderer {
             None => return,
         };
         let width = (stroke.width * scale).round() as f32;
-        if let Some(rect) = shape.as_rect() {
-            let min = rect.origin();
-            let max = min + rect.size().to_vec2();
-            self.vger.stroke_rect(
-                self.vger_point(min),
-                self.vger_point(max),
-                0.0,
-                width,
-                paint,
-            );
-            return;
-        } else if let Some(rect) = shape.as_rounded_rect() {
-            if rect.radii().top_left == rect.radii().top_right
-                && rect.radii().top_left == rect.radii().bottom_left
-                && rect.radii().top_left == rect.radii().bottom_right
-            {
-                let min = rect.origin();
-                let max = min + rect.rect().size().to_vec2();
-                let radius = (rect.radii().top_left * scale) as f32;
-                self.vger.stroke_rect(
-                    self.vger_point(min),
-                    self.vger_point(max),
-                    radius,
-                    width,
-                    paint,
-                );
+        let radius = if let Some(rect) = shape.as_rect() {
+            // The outer edge goes half the width further out than the box, with a radius that is
+            // as much larger.
+            let radius = match stroke.join {
+                Join::Miter => -width / 2.0,
+                Join::Bevel | Join::Round => 0.0,
+            };
+            Some((rect, radius))
+        } else {
+            uniform_radius(shape).map(|(rect, radius)| (rect, (radius * scale) as f32))
+        };
+        if let Some((rect, radius)) = radius {
+            let transform = self.device_transform();
+            if draw_box(&mut self.vger, transform, rect, |vger, rect| {
+                vger.stroke_rect(rect.min(), rect.max(), radius, width, paint);
+            }) {
                 return;
             }
         } else if let Some(line) = shape.as_line() {
@@ -339,26 +343,17 @@ impl Renderer for VgerRenderer {
             Some(paint) => paint,
             None => return,
         };
-        if let Some(rect) = path.as_rect() {
-            self.vger.fill_rect(
-                self.vger_rect(rect),
-                0.0,
-                paint,
-                (blur_radius * scale) as f32,
-            );
-            return;
-        } else if let Some(rect) = path.as_rounded_rect() {
-            if rect.radii().top_left == rect.radii().top_right
-                && rect.radii().top_left == rect.radii().bottom_left
-                && rect.radii().top_left == rect.radii().bottom_right
-            {
-                // Use `fill_rect` for uniform radii
-                self.vger.fill_rect(
-                    self.vger_rect(rect.rect()),
-                    (rect.radii().top_left * scale) as f32,
+        let rect = path.as_rect().map(|rect| (rect, 0.0));
+        if let Some((rect, radius)) = rect.or_else(|| uniform_radius(path)) {
+            let transform = self.device_transform();
+            if draw_box(&mut self.vger, transform, rect, |vger, rect| {
+                vger.fill_rect(
+                    rect,
+                    (radius * scale) as f32,
                     paint,
                     (blur_radius * scale) as f32,
                 );
+            }) {
                 return;
             }
         } else if let Some(circle) = path.as_circle() {
@@ -370,42 +365,7 @@ impl Renderer for VgerRenderer {
             return;
         }
 
-        let mut first = true;
-        for segment in path.path_segments(0.001) {
-            match segment {
-                peniko::kurbo::PathSeg::Line(line) => {
-                    if first {
-                        first = false;
-                        self.vger.move_to(self.vger_point(line.p0));
-                    }
-                    self.vger
-                        .quad_to(self.vger_point(line.p1), self.vger_point(line.p1));
-                }
-                peniko::kurbo::PathSeg::Quad(quad) => {
-                    if first {
-                        first = false;
-                        self.vger.move_to(self.vger_point(quad.p0));
-                    }
-                    self.vger
-                        .quad_to(self.vger_point(quad.p1), self.vger_point(quad.p2));
-                }
-                peniko::kurbo::PathSeg::Cubic(cubic) => {
-                    if first {
-                        first = false;
-                        self.vger.move_to(self.vger_point(cubic.p0));
-                    }
-
-                    // Approximates the cubic curve (p0, p1, p2, p3) with a quadratic curve (p0, q1, p3)
-                    let q1 = ((cubic.p1.to_vec2() + cubic.p2.to_vec2()) * 3.0
-                        - cubic.p0.to_vec2()
-                        - cubic.p3.to_vec2())
-                        / 4.0;
-                    self.vger
-                        .quad_to(self.vger_point(q1.to_point()), self.vger_point(cubic.p3));
-                }
-            }
-        }
-        self.vger.fill(paint);
+        fill_path(&mut self.vger, self.transform, path, paint);
     }
 
     fn draw_glyphs<'a>(
@@ -548,10 +508,11 @@ impl Renderer for VgerRenderer {
         };
 
         let (_, _, scale) = self.scale_components();
+        let bounds = self.device_transform().transform_rect_bbox(rect);
         let active = self.clips.push(ActiveClip {
-            bounds: self.device_transform().transform_rect_bbox(rect),
+            bounds,
             radius: (radius * scale) as f32,
-            scissor: self.vger_rect(rect),
+            scissor: local_rect(bounds),
         });
         apply_scissor(&mut self.vger, Some(active));
     }
@@ -620,6 +581,97 @@ impl Renderer for VgerRenderer {
 
         out
     }
+}
+
+fn local_rect(rect: Rect) -> LocalRect {
+    let corner = |x: f64, y: f64| LocalPoint::new(x as f32, y as f32);
+    let (min, max) = (corner(rect.x0, rect.y0), corner(rect.x1, rect.y1));
+    LocalRect::new(min, (max - min).to_size())
+}
+
+/// Fills all parts of `path`, which `transform` takes to device pixels.
+fn fill_path(vger: &mut Vger, transform: Affine, path: &impl Shape, paint: PaintIndex) {
+    let local = |point: Point| {
+        let point = transform * point;
+        LocalPoint::new(point.x as f32, point.y as f32)
+    };
+    let mut pen = None;
+    for segment in path.path_segments(0.001) {
+        let (from, control, to) = match segment {
+            PathSeg::Line(line) => (line.p0, line.p1, line.p1),
+            PathSeg::Quad(quad) => (quad.p0, quad.p1, quad.p2),
+            PathSeg::Cubic(cubic) => {
+                // Approximates the cubic curve (p0, p1, p2, p3) with a quadratic curve
+                // (p0, q1, p3).
+                let q1 = ((cubic.p1.to_vec2() + cubic.p2.to_vec2()) * 3.0
+                    - cubic.p0.to_vec2()
+                    - cubic.p3.to_vec2())
+                    / 4.0;
+                (cubic.p0, q1.to_point(), cubic.p3)
+            }
+        };
+        if pen != Some(from) {
+            vger.move_to(local(from));
+        }
+        vger.quad_to(local(control), local(to));
+        pen = Some(to);
+    }
+    vger.fill(paint);
+}
+
+/// The box and the radius of a rounded box with one radius for all its corners.
+fn uniform_radius(shape: &impl Shape) -> Option<(Rect, f64)> {
+    let rounded = shape.as_rounded_rect()?;
+    let radii = rounded.radii();
+    let radius = radii.top_left;
+    [radii.top_right, radii.bottom_right, radii.bottom_left]
+        .iter()
+        .all(|other| *other == radius)
+        .then(|| (rounded.rect(), radius))
+}
+
+/// A turn about the origin, then a move, and the box that they take to where `transform` takes
+/// `rect`. None if that is not a box, as with a skew.
+fn turned_box(transform: Affine, rect: Rect) -> Option<(Vec2, f64, Rect)> {
+    let [a, b, c, d, e, f] = transform.as_coeffs();
+    let (scale_x, scale_y) = (a.hypot(b), c.hypot(d));
+    if (a * c + b * d).abs() > 1e-6 * scale_x * scale_y {
+        return None;
+    }
+    let scale_y = scale_y.copysign(a * d - b * c);
+    let (from, to) = (rect.origin(), Point::new(rect.x1, rect.y1));
+    let rect = Rect::from_points(
+        (from.x * scale_x, from.y * scale_y),
+        (to.x * scale_x, to.y * scale_y),
+    );
+    Some((Vec2::new(e, f), b.atan2(a), rect))
+}
+
+/// Has `draw` draw `rect` as `transform` puts it. False if vger cannot draw that as a
+/// box.
+fn draw_box(
+    vger: &mut Vger,
+    transform: Affine,
+    rect: Rect,
+    draw: impl FnOnce(&mut Vger, LocalRect),
+) -> bool {
+    let Some((offset, angle, rect)) = turned_box(transform, rect) else {
+        return false;
+    };
+    let turned = angle != 0.0;
+    let offset = if turned {
+        vger.save();
+        vger.translate(LocalVector::new(offset.x as f32, offset.y as f32));
+        vger.rotate(angle as f32);
+        Vec2::ZERO
+    } else {
+        offset
+    };
+    draw(vger, local_rect(rect + offset));
+    if turned {
+        vger.restore();
+    }
+    true
 }
 
 fn vger_color(color: Color) -> floem_vger_rs::Color {
@@ -983,8 +1035,32 @@ fn apply_scissor(vger: &mut Vger, clip: Option<ActiveClip>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use floem_vger_rs::defs::{LocalPoint, LocalRect, LocalSize};
+    use floem_vger_rs::defs::LocalSize;
     use peniko::color::palette::css;
+    use peniko::kurbo::{BezPath, Circle};
+
+    #[test]
+    fn a_surface_is_see_through_only_for_a_window_that_is_and_a_system_that_can() {
+        use CompositeAlphaMode::{Auto, Inherit, Opaque, PostMultiplied, PreMultiplied};
+        use wgpu::Backend::{Metal, Vulkan};
+        for (transparent, offered, backend, want) in [
+            (false, &[Opaque, PreMultiplied][..], Vulkan, Auto),
+            (false, &[Opaque, PostMultiplied], Metal, Auto),
+            (true, &[Opaque, PreMultiplied], Vulkan, PreMultiplied),
+            (
+                true,
+                &[PostMultiplied, PreMultiplied],
+                Vulkan,
+                PreMultiplied,
+            ),
+            (true, &[Opaque, PostMultiplied], Metal, PostMultiplied),
+            (true, &[Opaque, PostMultiplied], Vulkan, Auto),
+            (true, &[Opaque, Inherit], Vulkan, Auto),
+        ] {
+            let got = alpha_mode(transparent, offered, backend);
+            assert_eq!(got, want, "{transparent}, {offered:?}, {backend:?}");
+        }
+    }
 
     fn run() -> RunGlyphs {
         RunGlyphs {
@@ -1264,6 +1340,153 @@ mod tests {
             ],
             "red only inside A and B, green only inside A, blue unclipped"
         );
+    }
+
+    fn pixel(image: &peniko::ImageBrush, x: u32, y: u32) -> [u8; 4] {
+        let at = ((y * SIZE + x) * 4) as usize;
+        image.image.data.data()[at..at + 4].try_into().unwrap()
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn a_picture_keeps_the_alpha_of_what_is_drawn() {
+        let (device, queue, mut vger) = gpu_vger();
+        vger.begin(SIZE as f32, SIZE as f32, 1.0);
+        let half_red = vger.color_paint(floem_vger_rs::Color::new(1., 0., 0., 0.5));
+        let white = vger.color_paint(floem_vger_rs::Color::new(1., 1., 1., 1.));
+        vger.fill_rect(rect(50., 0., 100., 100.), 0., white, 0.);
+        vger.fill_rect(rect(0., 0., 100., 100.), 0., half_red, 0.);
+        let image = render_to_image(&device, &queue, &mut vger, SIZE, SIZE).expect("an image");
+        assert_eq!(pixel(&image, 25, 50), [128, 0, 0, 128], "on nothing");
+        assert_eq!(pixel(&image, 75, 50), [255, 128, 128, 255], "on white");
+    }
+
+    /// Whether the pixel of a picture is drawn, or `None` if the edge of a shape goes through it.
+    fn drawn(image: &peniko::ImageBrush, x: u32, y: u32) -> Option<bool> {
+        match pixel(image, x, y)[3] {
+            0 => Some(false),
+            255 => Some(true),
+            _ => None,
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn a_box_is_drawn_as_its_transform_puts_it() {
+        let (device, queue, mut vger) = gpu_vger();
+        let shape = Rect::new(-30., -10., 30., 10.);
+        let middle = Affine::translate((50., 50.));
+        let wide = middle * Affine::rotate(0.5) * Affine::scale_non_uniform(1.2, 0.8);
+        let transforms = [
+            ("not turned", middle),
+            ("turned", middle * Affine::rotate(0.5)),
+            (
+                "a quarter turn",
+                middle * Affine::rotate(std::f64::consts::FRAC_PI_2),
+            ),
+            ("half a turn", middle * Affine::rotate(std::f64::consts::PI)),
+            ("turned back", middle * Affine::rotate(-2.5)),
+            ("a mirror", middle * Affine::FLIP_X * Affine::rotate(0.5)),
+            ("scaled and turned", wide),
+        ];
+        let skewed = middle * Affine::scale_non_uniform(1.2, 0.8) * Affine::rotate(0.5);
+        assert!(!draw_box(&mut vger, skewed, shape, |_, _| panic!(
+            "not a box"
+        )));
+        for (what, transform) in transforms {
+            for width in [None, Some(4.0)] {
+                vger.begin(SIZE as f32, SIZE as f32, 1.0);
+                let red = vger.color_paint(floem_vger_rs::Color::new(1., 0., 0., 1.));
+                let drew = match width {
+                    None => draw_box(&mut vger, transform, shape, |vger, rect| {
+                        vger.fill_rect(rect, 0., red, 0.);
+                    }),
+                    Some(width) => draw_box(&mut vger, transform, shape, |vger, rect| {
+                        vger.stroke_rect(rect.min(), rect.max(), 0., width, red);
+                    }),
+                };
+                assert!(drew, "{what}");
+                let image =
+                    render_to_image(&device, &queue, &mut vger, SIZE, SIZE).expect("an image");
+                for y in 0..SIZE {
+                    for x in 0..SIZE {
+                        let at = transform.inverse() * Point::new(x as f64 + 0.5, y as f64 + 0.5);
+                        // How far `at` is out of the box, by the edge it is furthest out of.
+                        let out = (at.x.abs() - 30.).max(at.y.abs() - 10.);
+                        let out =
+                            width.map_or(out, |width: f32| out.abs() - f64::from(width) / 2.0);
+                        if out.abs() > 1.5 {
+                            assert_eq!(
+                                drawn(&image, x, y),
+                                Some(out < 0.0),
+                                "{what}, width {width:?}: pixel ({x}, {y})"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn a_path_is_filled_wherever_its_winding_is_not_zero() {
+        let (device, queue, mut vger) = gpu_vger();
+        let square = |x0, y0, x1, y1| Rect::new(x0, y0, x1, y1).to_path(0.1);
+        let circle = |x, y, radius| Circle::new((x, y), radius).to_path(0.01);
+        let paths = [
+            ("one part", vec![circle(40., 40., 30.)]),
+            (
+                "a hole and a part beside it",
+                vec![
+                    square(0., 0., 40., 40.),
+                    square(10., 10., 30., 30.).reverse_subpaths(),
+                    square(60., 60., 80., 80.),
+                ],
+            ),
+            (
+                "one inside the other, both the same way round",
+                vec![square(0., 0., 40., 40.), square(10., 10., 30., 30.)],
+            ),
+            (
+                "two that overlap",
+                vec![circle(30., 40., 25.), circle(50., 40., 25.)],
+            ),
+            (
+                "two that overlap, each the other way round",
+                vec![
+                    circle(30., 40., 25.),
+                    circle(50., 40., 25.).reverse_subpaths(),
+                ],
+            ),
+            (
+                "round holes",
+                vec![
+                    square(0., 0., 80., 80.),
+                    circle(25., 30., 15.).reverse_subpaths(),
+                    circle(55., 50., 20.).reverse_subpaths(),
+                ],
+            ),
+        ];
+        for (what, parts) in paths {
+            let path: BezPath = parts.into_iter().flatten().collect();
+            vger.begin(SIZE as f32, SIZE as f32, 1.0);
+            let red = vger.color_paint(floem_vger_rs::Color::new(1., 0., 0., 1.));
+            fill_path(&mut vger, Affine::translate((10., 10.)), &path, red);
+            let image = render_to_image(&device, &queue, &mut vger, SIZE, SIZE).expect("an image");
+            for y in 0..SIZE {
+                for x in 0..SIZE {
+                    let filled = |n: i32| {
+                        let at = Vec2::new((n % 3 - 1) as f64, (n / 3 - 1) as f64) * 1.5;
+                        path.winding(Point::new(x as f64 - 9.5, y as f64 - 9.5) + at) != 0
+                    };
+                    if (0..9).all(|n| filled(n) == filled(4)) {
+                        let want = Some(filled(4));
+                        assert_eq!(drawn(&image, x, y), want, "{what}: pixel ({x}, {y})");
+                    }
+                }
+            }
+        }
     }
 
     const FIRA_SANS: &[u8] = include_bytes!("../../../examples/webgpu/fonts/FiraSans-Medium.ttf");

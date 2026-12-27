@@ -1341,89 +1341,6 @@ pub(crate) fn paint_border(
     style: &ViewStyleProps,
     rect: Rect,
 ) {
-    if cx.is_vger() {
-        let border = layout_style.border();
-
-        let left = border.left.unwrap_or(Stroke::new(0.));
-        let top = border.top.unwrap_or(Stroke::new(0.));
-        let right = border.right.unwrap_or(Stroke::new(0.));
-        let bottom = border.bottom.unwrap_or(Stroke::new(0.));
-
-        if left.width == top.width
-            && top.width == right.width
-            && right.width == bottom.width
-            && bottom.width == left.width
-            && left.width > 0.0
-            && style.border_color().left.is_some()
-            && style.border_color().top.is_some()
-            && style.border_color().right.is_some()
-            && style.border_color().bottom.is_some()
-            && style.border_color().left == style.border_color().top
-            && style.border_color().top == style.border_color().right
-            && style.border_color().right == style.border_color().bottom
-        {
-            let half = left.width / 2.0;
-            let rect = rect.inflate(-half, -half);
-            let radii = border_to_radii_view(style, rect.size(), &cx.font_size_cx);
-            if let Some(color) = style.border_color().left {
-                if radii_max(radii) > 0.0 {
-                    let radii = radii_map(radii, |r| (r - half).max(0.0));
-                    cx.stroke(&rect.to_rounded_rect(radii), &color, &left);
-                } else {
-                    cx.stroke(&rect, &color, &left);
-                }
-            }
-        } else {
-            if left.width > 0.0
-                && let Some(color) = style.border_color().left
-            {
-                let half = left.width / 2.0;
-                cx.stroke(
-                    &Line::new(Point::new(half, 0.0), Point::new(half, rect.height())),
-                    &color,
-                    &left,
-                );
-            }
-            if right.width > 0.0
-                && let Some(color) = style.border_color().right
-            {
-                let half = right.width / 2.0;
-                cx.stroke(
-                    &Line::new(
-                        Point::new(rect.width() - half, 0.0),
-                        Point::new(rect.width() - half, rect.height()),
-                    ),
-                    &color,
-                    &right,
-                );
-            }
-            if top.width > 0.0
-                && let Some(color) = style.border_color().top
-            {
-                let half = top.width / 2.0;
-                cx.stroke(
-                    &Line::new(Point::new(0.0, half), Point::new(rect.width(), half)),
-                    &color,
-                    &top,
-                );
-            }
-            if bottom.width > 0.0
-                && let Some(color) = style.border_color().bottom
-            {
-                let half = bottom.width / 2.0;
-                cx.stroke(
-                    &Line::new(
-                        Point::new(0.0, rect.height() - half),
-                        Point::new(rect.width(), rect.height() - half),
-                    ),
-                    &color,
-                    &bottom,
-                );
-            }
-        }
-        return;
-    }
-
     use crate::{
         paint::{BorderPath, BorderPathEvent},
         unit::Pct,
@@ -1456,17 +1373,22 @@ pub(crate) fn paint_border(
 
     let Pct(border_progress) = style.border_progress();
 
+    // vger draws neither a part of a border nor dashes, and shows where the pieces of a path meet.
+    let vger = cx.is_vger();
+    let whole = vger || border_progress >= 100.;
+    let undashed = vger || borders.iter().all(|b| b.0.dash_pattern.is_empty());
+    let square = radii_max(border_to_radii_view(style, rect.size(), &cx.font_size_cx)) == 0.0;
     let sides_differ = borders.windows(2).any(|sides| sides[0] != sides[1]);
-    if sides_differ && border_progress >= 100. {
+    if sides_differ && whole && square {
+        paint_square_sides(cx, &borders, rect);
+        return;
+    }
+    // The path along the middle of a border has round joins and an open end, which take off the
+    // corners of a square box.
+    if whole && undashed && (sides_differ || (square && !vger)) {
         let radii = border_to_radii_view(style, rect.size(), &cx.font_size_cx);
-        if radii_max(radii) == 0.0 {
-            paint_square_sides(cx, &borders, rect);
-            return;
-        }
-        if borders.iter().all(|b| b.0.dash_pattern.is_empty()) {
-            paint_round_sides(cx, &borders, rect, radii);
-            return;
-        }
+        paint_round_sides(cx, &borders, rect, radii);
+        return;
     }
 
     let [top, right, bottom, left] = [0, 1, 2, 3].map(|side| borders[side].0.width / 2.0);
@@ -1480,6 +1402,16 @@ pub(crate) fn paint_border(
         bottom_right: inner(radii.bottom_right, bottom, right),
         bottom_left: inner(radii.bottom_left, bottom, left),
     };
+
+    if vger && !sides_differ {
+        let (stroke, brush) = &borders[0];
+        if square {
+            cx.stroke(&rect, brush, &stroke.clone().with_join(Join::Miter));
+        } else {
+            cx.stroke(&rect.to_rounded_rect(radii), brush, stroke);
+        }
+        return;
+    }
 
     let mut border_path = BorderPath::new(rect, radii);
 
@@ -1559,40 +1491,42 @@ fn paint_square_sides(cx: &mut PaintCx, borders: &[(Stroke, Brush); 4], rect: Re
     }
 }
 
-/// Paints the sides of a border that are not all alike, between the rounded `rect` and the inner
-/// edge that the widths of the sides leave.
+/// Paints a border between the rounded `rect` and the inner edge that the widths of the sides
+/// leave.
 fn paint_round_sides(
     cx: &mut PaintCx,
     borders: &[(Stroke, Brush); 4],
     rect: Rect,
     radii: RoundedRectRadii,
 ) {
-    // Sides of one brush are one path, or their shared edge at a corner would show.
-    let mut painted = [false; 4];
-    for first in 0..4 {
-        let brush = &borders[first].1;
-        let mut path = BezPath::new();
-        for side in first..4 {
-            if !painted[side] && borders[side].0.width > 0.0 && borders[side].1 == *brush {
-                painted[side] = true;
-                add_round_side(&mut path, side, borders, rect, radii);
-            }
-        }
-        if !path.is_empty() {
-            cx.fill(&path, brush, 0.0);
-        }
+    // Sides next to each other of one brush are one outline, or their shared edge at a corner would
+    // show.
+    let goes_on = |side: usize| {
+        let ((from, one), (to, other)) = (&borders[side % 4], &borders[(side + 1) % 4]);
+        from.width > 0.0 && to.width > 0.0 && one == other
+    };
+    if (0..4).all(goes_on) {
+        let path = round_sides(0, 4, borders, rect, radii);
+        cx.fill(&path, &borders[0].1, 0.0);
+        return;
+    }
+    for first in (0..4).filter(|side| borders[*side].0.width > 0.0 && !goes_on(side + 3)) {
+        let count = 1 + (first..first + 3).take_while(|side| goes_on(*side)).count();
+        let path = round_sides(first, count, borders, rect, radii);
+        cx.fill(&path, &borders[first].1, 0.0);
     }
 }
 
-/// Adds the outline of one side of a border to `path`. A side shares a corner with the side next
-/// to it half and half, and has all of it if there is no border on that one.
-fn add_round_side(
-    path: &mut BezPath,
-    side: usize,
+/// The outline of `count` sides of a border from the side `first` on, clockwise. A side shares a
+/// corner with the side next to it half and half, and has all of it if there is no border on that
+/// one.
+fn round_sides(
+    first: usize,
+    count: usize,
     borders: &[(Stroke, Brush); 4],
     rect: Rect,
     radii: RoundedRectRadii,
-) {
+) -> BezPath {
     let max_radius = rect.size().min_side() / 2.0;
     let width = |side: usize| borders[side % 4].0.width;
     // The arc of a corner, clockwise, on the outer or the inner edge. Corner `n` is where side
@@ -1644,23 +1578,45 @@ fn add_round_side(
             0.0,
         )
     };
-    let from = if width(side + 3) > 0.0 { 0.5 } else { 0.0 };
-    let to = if width(side + 1) > 0.0 { 0.5 } else { 1.0 };
-    let arcs = [
-        arc(side, false, from, 1.0),
-        arc(side + 1, false, 0.0, to),
-        arc(side + 1, true, to, 0.0),
-        arc(side, true, 1.0, from),
-    ];
-    for (n, arc) in arcs.into_iter().enumerate() {
-        for el in arc.path_elements(0.01) {
+    let last = first + count;
+    let ring = count == 4;
+    let from = match width(first + 3) > 0.0 {
+        true if !ring => 0.5,
+        _ => 0.0,
+    };
+    let to = match width(last) > 0.0 {
+        true if !ring => 0.5,
+        _ => 1.0,
+    };
+    // The part of a corner that the sides have.
+    let part = |corner: usize| {
+        let from = if corner == first { from } else { 0.0 };
+        (from, if corner == last { to } else { 1.0 })
+    };
+    let corners = first..if ring { last } else { last + 1 };
+    let outer = corners.clone().map(|corner| {
+        let (from, to) = part(corner);
+        arc(corner, false, from, to)
+    });
+    let inner = corners.rev().map(|corner| {
+        let (from, to) = part(corner);
+        arc(corner, true, to, from)
+    });
+    let mut path = BezPath::new();
+    let mut add = |arcs: &mut dyn Iterator<Item = Arc>, mut starts: bool| {
+        for el in arcs.flat_map(|arc| arc.path_elements(0.01).collect::<Vec<_>>()) {
             match el {
-                PathEl::MoveTo(at) if n > 0 => path.line_to(at),
+                PathEl::MoveTo(at) if !starts => path.line_to(at),
                 el => path.push(el),
             }
+            starts = false;
         }
-    }
+    };
+    let (mut outer, mut inner) = (outer, inner);
+    add(&mut outer, true);
+    add(&mut inner, ring);
     path.close_path();
+    path
 }
 
 // Helper functions for futzing with RoundedRectRadii. These should probably be in kurbo.
@@ -1919,6 +1875,24 @@ mod tests {
     }
 
     #[test]
+    fn a_border_alike_on_all_sides_fills_the_corners_of_a_square_box() {
+        for scale in [1.0, 2.0] {
+            for width in [1.0, 2.0, 8.0] {
+                assert_drawn(
+                    &format!("{width} on all sides"),
+                    scale,
+                    0.0,
+                    move |s| s.border(width).border_color(css::NAVY),
+                    move |point| match in_border(point, [width; 4], 0.0) {
+                        true => css::NAVY,
+                        false => css::WHITE,
+                    },
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_border_on_some_sides_of_a_round_box_follows_its_corners() {
         for scale in [1.0, 2.0] {
             for sides in one_side_or_uneven() {
@@ -1970,8 +1944,8 @@ mod tests {
     }
 
     #[test]
-    fn a_border_alike_on_all_sides_is_one_stroke_along_its_middle() {
-        for (radius, progress) in [(0.0, 100.0), (8.0, 100.0), (8.0, 50.0)] {
+    fn a_round_border_alike_on_all_sides_is_one_stroke_along_its_middle() {
+        for (radius, progress) in [(8.0, 100.0), (8.0, 50.0), (0.0, 50.0)] {
             let mut harness = bordered(1.0, move |s| {
                 s.border(4.0)
                     .border_color(css::NAVY)

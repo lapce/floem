@@ -249,7 +249,11 @@ impl Vger {
                     format: texture_format,
                     blend: Some(wgpu::BlendState {
                         color: blend_comp,
-                        alpha: blend_comp,
+                        // The alpha of what is drawn is in its alpha once, not twice.
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            ..blend_comp
+                        },
                     }),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
@@ -436,7 +440,11 @@ impl Vger {
         queue.submit(Some(encoder.finish()));
     }
 
-    fn render(&mut self, prim: Prim) {
+    fn render(&mut self, mut prim: Prim) {
+        // `begin` leaves the identity at 0.
+        if self.current_transform() != LocalToWorld::identity() {
+            prim.xform = self.add_xform() as u32;
+        }
         let prims = self.scenes[self.cur_scene]
             .depthed_prims
             .entry(self.cur_z_index)
@@ -521,11 +529,14 @@ impl Vger {
         prim.cvs[4] = blur_radius;
         prim.radius = radius;
         prim.paint = paint_index.index as u32;
+        // The pixels on an edge that is not along them have their middle on either side of it.
+        let turned = self.current_transform().m12 != 0.0;
+        let margin = blur_radius * 3.0 + if turned { 1.0 } else { 0.0 };
         prim.quad_bounds = [
-            min.x - blur_radius * 3.0,
-            min.y - blur_radius * 3.0,
-            max.x + blur_radius * 3.0,
-            max.y + blur_radius * 3.0,
+            min.x - margin,
+            min.y - margin,
+            max.x + margin,
+            max.y + margin,
         ];
         prim.tex_bounds = prim.quad_bounds;
         prim.scissor = self.add_scissor() as u32;

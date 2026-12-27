@@ -164,6 +164,11 @@
 - An animation's delay and reverse, and the values outside its keyframes [#781](https://github.com/lapce/floem/pull/781) [#1152](https://github.com/lapce/floem/pull/1152).
 - A closed or late window no longer ends the app with a panic [#887](https://github.com/lapce/floem/pull/887) [#1296](https://github.com/lapce/floem/pull/1296), and a lost surface on Wayland is made again [#1074](https://github.com/lapce/floem/pull/1074).
 - A window does not flash white when it opens [#702](https://github.com/lapce/floem/pull/702).
+- A border alike on all sides fills the corners of a square box. They were rounded off. With vger a border on some sides of a round box follows its corners [#1437](https://github.com/lapce/floem/pull/1437).
+- vger draws a box that is rotated as it is, and cuts it off by the box around a rotated clip. It drew it upright [#1437](https://github.com/lapce/floem/pull/1437).
+- vger fills each part of a path, with its holes. It took a path of several parts for one [#1437](https://github.com/lapce/floem/pull/1437).
+- A window with `transparent(true)` shows what is behind it, with vger and vello, where the system can. It was black on macOS [#1437](https://github.com/lapce/floem/pull/1437).
+- A screenshot has the right colors where something is half transparent and nothing is behind it, with vger and vello [#1437](https://github.com/lapce/floem/pull/1437).
 
 ### Internal Changes
 - The style engine is the crate `floem_style` [#1108](https://github.com/lapce/floem/pull/1108) [#1110](https://github.com/lapce/floem/pull/1110) [#1111](https://github.com/lapce/floem/pull/1111) [#1112](https://github.com/lapce/floem/pull/1112) [#1113](https://github.com/lapce/floem/pull/1113), floem's crates are under `crates/` [#1116](https://github.com/lapce/floem/pull/1116) [#1119](https://github.com/lapce/floem/pull/1119), and the understory crates are floem's own copies [#1125](https://github.com/lapce/floem/pull/1125) [#1146](https://github.com/lapce/floem/pull/1146).
