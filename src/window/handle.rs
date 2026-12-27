@@ -105,6 +105,8 @@ pub(crate) struct WindowHandle {
     pub(crate) simulated_keyboard: crate::keyboard_layout::SimulatedKeyboard,
     /// Whether the window last allowed IME.
     pub(crate) ime_allowed: bool,
+    /// A turn of the wheel leaves messages for the end of the update too, and many come at once.
+    last_input_was_wheel: bool,
     /// Where the window last put the input method's window. The system forgets it when input
     /// methods are turned off.
     ime_cursor_area: (winit::dpi::Position, winit::dpi::Size),
@@ -420,6 +422,7 @@ impl WindowHandle {
             modifiers: Modifiers::default(),
             simulated_keyboard: Default::default(),
             ime_allowed: false,
+            last_input_was_wheel: false,
             ime_cursor_area: (
                 LogicalPosition::new(0, 0).into(),
                 LogicalSize::new(0, 0).into(),
@@ -616,6 +619,7 @@ impl WindowHandle {
     /// set, told, took away or gave the focus to. The style, the layout and the paint are one for
     /// all of them, but where the next one goes by them.
     pub(crate) fn input(&mut self, event: Event) {
+        let is_wheel = matches!(event, Event::PointerWheel(_));
         let key_up = match &event {
             Event::Key(key) if !key.state.is_down() => Some(key.code),
             _ => None,
@@ -624,6 +628,7 @@ impl WindowHandle {
             self.event(event);
             self.settle_input();
         }
+        self.last_input_was_wheel = is_wheel;
         if let Some(code) = key_up {
             self.window_state.trigger_goes_up(code);
         }
@@ -647,7 +652,12 @@ impl WindowHandle {
     fn goes_by_layout(&self, event: &Event) -> bool {
         // A view that is new has no place yet.
         let is_new = self.window_state.has_new_listeners;
+        // What an event before the wheel scrolls to would undo what the wheel does.
+        let is_asked = self.has_deferred_update_messages()
+            || CENTRAL_DEFERRED_UPDATE_MESSAGES.with_borrow(|msgs| !msgs.is_empty());
+        let scrolls = is_asked && !self.last_input_was_wheel;
         match event {
+            Event::PointerWheel(_) if scrolls => true,
             Event::Pointer(PointerEvent::Down(_) | PointerEvent::Up(_))
             | Event::FileDrag(FileDragEvent::Drop(_)) => true,
             Event::Pointer(_) | Event::PointerWheel(_) | Event::FileDrag(_) => is_new,
