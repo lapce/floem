@@ -81,7 +81,7 @@
 - The views are laid out and painted once for all the keys and moves that come together, and each of them still meets what the one before it did [#1418](https://github.com/lapce/floem/pull/1418). See [Events](docs/upgrading-to-0.3.md#events).
 - A key that the focused view does not use goes to the views around it [#1037](https://github.com/lapce/floem/pull/1037).
 - A view that listens to a resize, a move or its removal more than once hears each time in every listener [#955](https://github.com/lapce/floem/pull/955).
-- `FocusLost` comes before `FocusGained` [#932](https://github.com/lapce/floem/pull/932).
+- `FocusLost` comes before `FocusGained`, and a view that keeps the focus hears neither [#932](https://github.com/lapce/floem/pull/932) [#1426](https://github.com/lapce/floem/pull/1426). See [Events](docs/upgrading-to-0.3.md#events).
 - Focus moves to a view around it when the focused view is hidden or removed [#1272](https://github.com/lapce/floem/pull/1272).
 - `Application::quit` closes the windows first, and `WillTerminate` comes on every platform [#1239](https://github.com/lapce/floem/pull/1239) [#1320](https://github.com/lapce/floem/pull/1320).
 - Text with no font family is drawn in the platform's own font [#1186](https://github.com/lapce/floem/pull/1186).
