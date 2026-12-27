@@ -1282,6 +1282,16 @@ pub enum DragEvent {
 /// 3. Synthetic events may be generated (e.g., Click from PointerDown+Up)
 /// 4. Default behaviors execute if not prevented (drag thresholds, tab navigation)
 /// 5. Pending events (synthetic or user-emitted) are processed
+///
+/// Several keys, presses and moves can come before the window updates its views. Each of them
+/// meets what the one before it did: the signals it set, the events it fired with
+/// [`ViewId::route_event`](crate::ViewId::route_event), the views it took away and the focus it
+/// asked for. A key does not go to the view with the focus if the one before it hid or disabled it
+/// by its style.
+///
+/// The views are laid out and painted once for all of them, so what a handler reads of a view's
+/// place may be from before the last key or move. A press, a release, a drop of files and a key
+/// that moves the focus find the views laid out anew.
 pub enum Event {
     /// Pointer events from mice, pens, and touch input.
     ///
@@ -1388,7 +1398,8 @@ pub enum Event {
     ///   `Shift+Tab` moves focus backwards.
     /// - `Alt+ArrowUp/Down/Left/Right` (KeyDown): Directional focus navigation.
     /// - `Space`, `Enter`, `NumpadEnter` (on key-up or repeat): Generates an
-    ///   [`InteractionEvent::Click`] on the currently focused element.
+    ///   [`InteractionEvent::Click`] on the currently focused element, if it had the focus as the
+    ///   key went down.
     ///   See [`Event::is_keyboard_trigger`].
     ///
     /// # Example

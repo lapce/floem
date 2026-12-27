@@ -274,11 +274,14 @@ mod inner {
         /// - **Typing keys** (unmodified character input, etc.): Dispatched only to the key
         ///   target via Capture → Target → Bubble.
         ///
+        /// A view that its style hides still hears a shortcut that nothing on the focus path took.
+        /// A disabled one does not.
+        ///
         /// # Default Actions (preventable with `cx.prevent_default()`)
         /// - `Tab` (no modifiers): Moves focus to the next focusable element. `Shift+Tab` moves backwards.
         /// - `Alt+ArrowUp/Down/Left/Right`: Directional focus navigation.
         /// - `Space`, `Enter`, `NumpadEnter` (on key-up or repeat): Generates [`InteractionEvent::Click`]
-        ///   on the focused element.
+        ///   on the focused element, if it had the focus as the key went down.
         pub KeyDown: crate::event::KeyEvent,
         |event| {
             if let Event::Key(kb_event) = event
@@ -298,7 +301,8 @@ mod inner {
         ///
         /// # Default Actions (preventable with `cx.prevent_default()`)
         /// - `Space`, `Enter`, `NumpadEnter` (key-up): Generates [`InteractionEvent::Click`] on
-        ///   the focused element. (All other keys on key-up have no preventable default action.)
+        ///   the focused element, if it had the focus as the key went down. (All other keys on key-up
+        ///   have no preventable default action.)
         pub KeyUp: crate::event::KeyEvent,
         |event| {
             if let Event::Key(kb_event) = event

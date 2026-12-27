@@ -732,7 +732,13 @@ mod tests {
         use winit::event::{ElementState::*, MouseButton::*};
         // The corner is where the menu moves to be inside of the window, and so under the pointer.
         for (from, to) in [((790., 590.), (790., 590.)), ((100., 100.), (107., 107.))] {
-            for (captures, button) in [(true, Right), (false, Right), (true, Left), (false, Left)] {
+            for (captures, button, queued) in
+                [(true, Right), (false, Right), (true, Left), (false, Left)]
+                    .into_iter()
+                    .flat_map(|(captures, button)| {
+                        [(captures, button, false), (captures, button, true)]
+                    })
+            {
                 let root = TestRoot::new();
                 let ran = Rc::new(Cell::new(0));
                 let counter = ran.clone();
@@ -754,15 +760,22 @@ mod tests {
                 );
                 let mut harness = HeadlessHarness::new_with_context_menu(root, opener, 800., 600.);
                 harness.rebuild();
+                harness.queue_events(queued);
                 harness.mouse_button(from.0, from.1, Pressed, button);
-                harness.rebuild();
+                if !queued {
+                    harness.rebuild();
+                }
                 harness.mouse_button(to.0, to.1, Released, button);
+                harness.queue_events(false);
+                harness.pointer_move(to.0, to.1);
                 harness.run_menu_actions();
-                let context = format!("{to:?}, {button:?}, captures: {captures}");
+                let context = format!("{to:?}, {button:?}, captures: {captures}, queued: {queued}");
                 assert_eq!(ran.get(), 0, "{context}");
                 assert!(harness.context_menu_is_open(), "{context}");
 
-                harness.click(to.0, to.1);
+                // A menu that comes after the release is at the pointer as it is by then.
+                let moved = if queued { to.0 - from.0 } else { 0.0 };
+                harness.click(to.0 + moved, to.1 + moved);
                 harness.run_menu_actions();
                 assert_eq!(ran.get(), 1, "a click on the item, {context}");
                 assert!(!harness.context_menu_is_open(), "{context}");
