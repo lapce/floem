@@ -7,7 +7,7 @@ use crate::{
     Renderer,
     context::{PaintCx, UpdateCx},
     event::{
-        Event, EventPropagation, ImeEvent, LayoutChanged, VisualChanged, is_first_button, listener,
+        EventPropagation, ImeEvent, LayoutChanged, VisualChanged, is_first_button, listener,
         listener::UpdatePhaseBoxTreeCommit,
     },
     kurbo::{BezPath, Line, Point, Rect, Size, Vec2},
@@ -1180,12 +1180,12 @@ impl EditorView {
                 editor.with_untracked(|ed| ed.commit_preedit());
                 id.window().set_ime_allowed(false);
             })
-            .on_event(listener::ImePreedit, move |cx, _| {
+            .on_event(listener::ImePreedit, move |_, event| {
                 if !is_active.get_untracked() || !focused.get_untracked() {
                     return EventPropagation::Continue;
                 }
 
-                if let Event::Ime(ImeEvent::Preedit { text, cursor }) = &cx.event {
+                if let ImeEvent::Preedit { text, cursor } = event {
                     editor.with_untracked(|ed| {
                         if text.is_empty() {
                             ed.clear_preedit();
@@ -2461,5 +2461,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn what_an_input_method_composes_is_shown_until_it_is_committed() {
+        use crate::event::ImeEvent;
+        let root = TestRoot::new();
+        let view = TextEditor::new("ab").styling(SimpleStyling::new());
+        let editor = view.editor().clone();
+        let view = view.style(|s| s.size(300.0, 100.0));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 100.0);
+        harness.rebuild();
+        harness.click(150.0, 10.0);
+        harness.rebuild();
+        let mut composed = |event: ImeEvent| {
+            harness.dispatch_event(crate::event::Event::Ime(event));
+            harness.rebuild();
+            let shown = editor.text_layout(0).text.text().to_string();
+            (shown, editor.doc().text().to_string())
+        };
+        let both = |shown: &str, text: &str| (shown.to_string(), text.to_string());
+        for (letters, shown) in [("n", "abn"), ("ni", "abni"), ("", "ab"), ("h", "abh")] {
+            let cursor = Some((letters.len(), letters.len()));
+            let text = letters.to_string();
+            let preedit = ImeEvent::Preedit { text, cursor };
+            assert_eq!(composed(preedit), both(shown, "ab"));
+        }
+        let commit = ImeEvent::Commit("好".to_string());
+        assert_eq!(composed(commit), both("ab好", "ab好"));
     }
 }

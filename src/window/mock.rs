@@ -42,6 +42,9 @@ pub struct MockWindow {
     has_focus: bool,
     #[cfg(test)]
     ime_cursor_area: bool,
+    /// Whether an input method is on, in a window that has one.
+    #[cfg(test)]
+    ime: Option<AtomicBool>,
     #[cfg(test)]
     dead_key_resets: AtomicUsize,
     #[cfg(test)]
@@ -81,6 +84,8 @@ impl MockWindow {
             #[cfg(test)]
             ime_cursor_area: false,
             #[cfg(test)]
+            ime: None,
+            #[cfg(test)]
             dead_key_resets: AtomicUsize::new(0),
             #[cfg(test)]
             focus_requests: Default::default(),
@@ -112,6 +117,15 @@ impl MockWindow {
     pub(crate) fn with_ime_cursor_area_refused() -> Self {
         Self {
             ime_cursor_area: true,
+            ..Self::new()
+        }
+    }
+
+    /// A window with an input method that is off, and has a place for its window only while on.
+    #[cfg(test)]
+    pub(crate) fn with_ime() -> Self {
+        Self {
+            ime: Some(AtomicBool::new(false)),
             ..Self::new()
         }
     }
@@ -433,6 +447,16 @@ impl Window for MockWindow {
         if self.ime_cursor_area {
             self.told.lock().unwrap().push(format!("{request:?}"));
         }
+        #[cfg(test)]
+        if let Some(on) = &self.ime {
+            self.told.lock().unwrap().push(format!("{request:?}"));
+            match request {
+                ImeRequest::Enable(_) => on.store(true, Ordering::SeqCst),
+                ImeRequest::Disable => on.store(false, Ordering::SeqCst),
+                _ => {}
+            }
+            return Ok(());
+        }
         #[cfg(not(test))]
         let _ = request;
         // Return error indicating IME is not supported in mock
@@ -441,7 +465,7 @@ impl Window for MockWindow {
 
     fn ime_capabilities(&self) -> Option<ImeCapabilities> {
         #[cfg(test)]
-        if self.ime_cursor_area {
+        if self.ime_cursor_area || (self.ime.as_ref()).is_some_and(|on| on.load(Ordering::SeqCst)) {
             return Some(ImeCapabilities::new().with_cursor_area());
         }
         None

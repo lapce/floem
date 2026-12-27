@@ -105,6 +105,9 @@ pub(crate) struct WindowHandle {
     pub(crate) simulated_keyboard: crate::keyboard_layout::SimulatedKeyboard,
     /// Whether the window last allowed IME.
     pub(crate) ime_allowed: bool,
+    /// Where the window last put the input method's window. The system forgets it when input
+    /// methods are turned off.
+    ime_cursor_area: (winit::dpi::Position, winit::dpi::Size),
     pub(crate) context_menu: BuiltinMenu,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) window_menu_actions: HashMap<MenuId, Box<dyn Fn()>>,
@@ -417,6 +420,10 @@ impl WindowHandle {
             modifiers: Modifiers::default(),
             simulated_keyboard: Default::default(),
             ime_allowed: false,
+            ime_cursor_area: (
+                LogicalPosition::new(0, 0).into(),
+                LogicalSize::new(0, 0).into(),
+            ),
             context_menu,
             #[cfg(not(target_arch = "wasm32"))]
             window_menu_actions: HashMap::new(),
@@ -2010,10 +2017,9 @@ impl WindowHandle {
                         self.ime_allowed = allowed;
                         if self.window.ime_capabilities().is_some() != allowed {
                             let ime = if allowed {
-                                let position = LogicalPosition::new(0, 0);
-                                let size = LogicalSize::new(0, 0);
+                                let (position, size) = self.ime_cursor_area;
                                 let request_data = ImeRequestData::default()
-                                    .with_cursor_area(position.into(), size.into())
+                                    .with_cursor_area(position, size)
                                     .with_hint_and_purpose(ImeHint::NONE, ImePurpose::Normal);
 
                                 ImeRequest::Enable(
@@ -2036,21 +2042,18 @@ impl WindowHandle {
                         self.reset_dead_keys();
                     }
                     UpdateMessage::SetImeCursorArea { position, size } => {
+                        let scale = self.window_state.user_scale;
+                        let position: winit::dpi::Position =
+                            LogicalPosition::new(position.x * scale, position.y * scale).into();
+                        let size: winit::dpi::Size =
+                            LogicalSize::new(size.width * scale, size.height * scale).into();
+                        self.ime_cursor_area = (position, size);
                         if self
                             .window
                             .ime_capabilities()
                             .map(|caps| caps.cursor_area())
                             .unwrap_or(false)
                         {
-                            let position =
-                                winit::dpi::Position::Logical(winit::dpi::LogicalPosition::new(
-                                    position.x * self.window_state.user_scale,
-                                    position.y * self.window_state.user_scale,
-                                ));
-                            let size = winit::dpi::Size::Logical(winit::dpi::LogicalSize::new(
-                                size.width * self.window_state.user_scale,
-                                size.height * self.window_state.user_scale,
-                            ));
                             let _ = self.window.request_ime_update(ImeRequest::Update(
                                 ImeRequestData::default().with_cursor_area(position, size),
                             ));
@@ -2870,6 +2873,56 @@ mod tests {
 
         crate::Window::current().set_ime_cursor_area(Point::new(10.0, 10.0), Size::new(1.0, 16.0));
         window_handle.process_update_messages();
+    }
+
+    #[test]
+    fn an_input_method_that_is_turned_on_has_the_last_place_it_was_given() {
+        let root_id = ViewId::new_root();
+        set_current_root(root_id);
+        let view = Empty::new().style(|s| s.size(100.0, 100.0));
+        let mut handle = WindowHandle::new_headless(root_id, view, Size::new(800.0, 600.0), 1.0);
+        let window = Arc::new(crate::window::MockWindow::with_ime());
+        handle.window = window.clone();
+        let asked = crate::Window::current();
+        // The x of each place that the system is told, and what it is told it with.
+        let mut told = |ask: &dyn Fn()| -> Vec<(String, f64)> {
+            ask();
+            handle.process_update_messages();
+            let told = window.take_told().into_iter();
+            told.map(|told| {
+                let what = told.split(['(', ' ']).next().unwrap().to_string();
+                let x = told.split_once(" x: ").map_or(-1.0, |(_, rest)| {
+                    rest[..rest.find([',', ' ']).unwrap()].parse().unwrap()
+                });
+                (what, x)
+            })
+            .collect()
+        };
+        let place = |x: f64| asked.set_ime_cursor_area(Point::new(x, 10.0), Size::new(1.0, 16.0));
+        let heard = |what: &str, x: f64| (what.to_string(), x);
+        assert_eq!(
+            told(&|| {
+                asked.set_ime_allowed(true);
+                place(10.0);
+            }),
+            [heard("Enable", 0.0), heard("Update", 10.0)]
+        );
+        assert_eq!(
+            told(&|| {
+                asked.set_ime_allowed(false);
+                asked.set_ime_allowed(true);
+            }),
+            [heard("Disable", -1.0), heard("Enable", 10.0)]
+        );
+        assert_eq!(
+            told(&|| {
+                asked.set_ime_allowed(false);
+                place(20.0);
+                asked.set_ime_allowed(true);
+            }),
+            [heard("Disable", -1.0), heard("Enable", 20.0)],
+            "a place that is given while it is off"
+        );
     }
 
     /// A headless window holding one focused view that resets dead keys on every key press, and
