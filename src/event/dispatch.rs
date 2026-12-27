@@ -2850,7 +2850,7 @@ impl RouteCx<'_, '_> {
     }
 }
 
-trait KeyEventExt {
+pub(crate) trait KeyEventExt {
     fn is_shortcut_like(&self) -> bool;
 }
 
