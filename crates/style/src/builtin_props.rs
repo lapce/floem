@@ -572,9 +572,10 @@ define_builtin_props!(
 
     /// Controls how overflowed text content is handled.
     ///
-    /// Determines whether text wraps or gets clipped.
+    /// Text breaks where its view is given less width than it needs, inside a word that is longer
+    /// than the view too. [`text_wrap`](Style::text_wrap) says when that is.
     TextOverflowProp text_overflow {}: TextOverflow { inherited } = TextOverflow::Wrap {
-        overflow_wrap: OverflowWrap::Normal,
+        overflow_wrap: OverflowWrap::BreakWord,
         word_break: WordBreak::Normal,
     },
 

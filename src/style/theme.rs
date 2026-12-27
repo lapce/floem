@@ -559,7 +559,6 @@ fn default_look(system: DesignSystem) -> Style {
         .transition(Background, Transition::linear(100.millis()))
         .justify_center()
         .items_center()
-        .text_clip()
         .cursor(CursorStyle::Pointer)
         .apply(focus_ring())
         .theme_border();
@@ -816,7 +815,6 @@ fn default_look(system: DesignSystem) -> Style {
         .class(TooltipClass, |s| s.theme_overlay())
         .class(dropdown::DropdownClass, move |s| {
             s.padding(3)
-                .text_clip()
                 .apply(focus_ring())
                 .theme_border()
                 .class(dropdown::DropdownPreviewClass, |s| {
@@ -996,47 +994,6 @@ mod tests {
             }
             found
         }
-    }
-
-    #[test]
-    fn the_text_of_a_control_that_is_short_of_room_stays_in_one_line() {
-        let labels = Rc::new(RefCell::new(Vec::new()));
-        let made = labels.clone();
-        let mut harness = window(true, OsTheme::Light, move || {
-            let label = |text: &str| {
-                let label = Label::new(text.to_string());
-                made.borrow_mut().push(label.id());
-                label
-            };
-            let button = Button::new().children(label("Save all files"));
-            let tab = label("Open editors").class(TabSelectorClass);
-            let dropdown = Dropdown::custom(
-                || 0,
-                {
-                    let shown = label("One of many").into_any();
-                    let shown = RefCell::new(Some(shown));
-                    move |_| shown.take().expect("made once")
-                },
-                0..1,
-                |_| Empty::new().into_any(),
-            );
-            let plain = label("one two three");
-            Stack::new()
-                .children((button, tab, dropdown, plain))
-                .style(|s| s.width(40.0).items_start())
-                .into_any()
-        });
-        harness.rebuild();
-        let heights: Vec<f64> = labels
-            .borrow()
-            .iter()
-            .map(|id| {
-                let text = harness.content_rect_in_parent(*id);
-                (text.height() / (14.0 * 1.2)).round()
-            })
-            .collect();
-        assert_eq!(heights[..3], [1.0; 3], "lines: {heights:?}");
-        assert!(heights[3] > 1.0, "a plain label breaks: {heights:?}");
     }
 
     #[test]

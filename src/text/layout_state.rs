@@ -71,7 +71,7 @@ impl TextLayoutState {
             attrs_list: AttrsList::new(Attrs::new()),
             text_align: None,
             text_overflow: TextOverflow::Wrap {
-                overflow_wrap: OverflowWrap::Normal,
+                overflow_wrap: OverflowWrap::BreakWord,
                 word_break: WordBreak::Normal,
             },
             text_box_edge: TextBoxEdge::LineBox,
@@ -492,6 +492,15 @@ impl TextLayoutState {
         bounds: super::ContentBounds,
         available: taffy::Size<taffy::AvailableSpace>,
     ) -> taffy::Size<f32> {
+        let wraps = matches!(self.text_overflow, TextOverflow::Wrap { .. });
+        let mut available = available;
+        // Text breaks where its view is given less than it needs, and asks for all it needs.
+        if wraps
+            && bounds.known.width.is_none()
+            && available.width == taffy::AvailableSpace::MinContent
+        {
+            available.width = taffy::AvailableSpace::MaxContent;
+        }
         let grow = if self.text_align.is_some() { 1.0 } else { 0.0 };
         super::lone_child_content_size(style, bounds, available, grow, &mut |known, available| {
             self.measure(known, available)

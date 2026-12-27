@@ -434,7 +434,6 @@ fn context_menu_view(
             s.absolute()
                 .min_width(200.0)
                 .flex_col()
-                .text_clip()
                 .border_radius(10.0)
                 .focusable()
                 .background(Color::from_rgb8(44, 44, 44))

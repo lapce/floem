@@ -2212,7 +2212,11 @@ impl Style {
         self.text_overflow(TextOverflow::NoWrap(NoWrapOverflow::Clip))
     }
 
-    /// Sets text to wrap using Parley's normal overflow-wrap behavior.
+    /// Breaks text between its words where its view is given less width than the text needs. A
+    /// word that is longer than the view sticks out. Without this a word is broken too.
+    ///
+    /// A view asks for the width of its whole text. In a row it is given less only with
+    /// `min_width(0)`, or a width of its own.
     pub fn text_wrap(self) -> Self {
         self.text_overflow(TextOverflow::Wrap {
             overflow_wrap: OverflowWrap::Normal,

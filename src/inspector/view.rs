@@ -86,7 +86,7 @@ pub fn capture(window_id: WindowId) {
 
                 Stack::vertical()
                     .children((tabs, separator, tab))
-                    .style(|s| s.width_full().height_full().text_clip())
+                    .style(|s| s.width_full().height_full())
                     .on_event(
                         listener::KeyUp,
                         move |_cx,
