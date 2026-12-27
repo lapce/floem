@@ -97,6 +97,8 @@ pub(crate) struct WindowHandle {
     pub(crate) window_state: WindowState,
     pub(crate) paint_state: PaintState,
     size: RwSignal<Size>,
+    /// A turn of the wheel leaves messages for the end of the update too, and many come at once.
+    last_input_was_wheel: bool,
     pub(crate) profile: Option<Profile>,
     is_maximized: bool,
     transparent: bool,
@@ -105,8 +107,6 @@ pub(crate) struct WindowHandle {
     pub(crate) simulated_keyboard: crate::keyboard_layout::SimulatedKeyboard,
     /// Whether the window last allowed IME.
     pub(crate) ime_allowed: bool,
-    /// A turn of the wheel leaves messages for the end of the update too, and many come at once.
-    last_input_was_wheel: bool,
     /// Where the window last put the input method's window. The system forgets it when input
     /// methods are turned off.
     ime_cursor_area: (winit::dpi::Position, winit::dpi::Size),
@@ -415,6 +415,7 @@ impl WindowHandle {
             scope,
             paint_state,
             size,
+            last_input_was_wheel: false,
             window_state,
             is_maximized,
             transparent,
@@ -422,7 +423,6 @@ impl WindowHandle {
             modifiers: Modifiers::default(),
             simulated_keyboard: Default::default(),
             ime_allowed: false,
-            last_input_was_wheel: false,
             ime_cursor_area: (
                 LogicalPosition::new(0, 0).into(),
                 LogicalSize::new(0, 0).into(),
