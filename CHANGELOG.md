@@ -56,7 +56,7 @@
 - `ToggleButton`, `Checkbox` and `TextInput` can be styled further [#727](https://github.com/lapce/floem/pull/727) [#728](https://github.com/lapce/floem/pull/728), and `TextInput` tells of the Enter key [#819](https://github.com/lapce/floem/pull/819).
 - **`TextInput` undoes and redoes**, and has `on_change`, the keys of each system and a caret that a finger's tap places. An app can refuse or change what is typed [#1413](https://github.com/lapce/floem/pull/1413).
 - **`TextArea`**, a text of several lines that is edited, such as a message. It wraps, grows with its text and then scrolls [#1414](https://github.com/lapce/floem/pull/1414). See [Text inputs](docs/upgrading-to-0.3.md#text-inputs).
-- `TextInput` and `TextArea` have a `handle()`, by which a menu or a button cuts, copies, pastes, selects all, undoes and redoes [#1424](https://github.com/lapce/floem/pull/1424).
+- `TextInput` and `TextArea` have a `handle()`, by which a menu or a button cuts, copies, pastes, selects all, undoes and redoes [#1427](https://github.com/lapce/floem/pull/1427).
 - `Scroll` can keep an area in view, and tells when its content changes size [#1000](https://github.com/lapce/floem/pull/1000). `VirtualStack` measures its items and scrolls to one [#760](https://github.com/lapce/floem/pull/760) [#1329](https://github.com/lapce/floem/pull/1329) [#1330](https://github.com/lapce/floem/pull/1330).
 - **Scrolling as in a browser.** A mouse wheel glides to where a notch takes it, and rests there within a fifth of a second of the last one [#1358](https://github.com/lapce/floem/pull/1358). A swipe stays with the view it began over, and on its axis. On Wayland the content goes on after a swipe on a touchpad, as on macOS [#1359](https://github.com/lapce/floem/pull/1359). The wheel's event says what scrolls and where in a gesture it is, and `EventCx::pass_to` hands an event to another view [#1357](https://github.com/lapce/floem/pull/1357).
 - **Fingers and pens.** A finger or a pen on the window is a pointer of its own, with the events that the mouse has [#1403](https://github.com/lapce/floem/pull/1403) [#1409](https://github.com/lapce/floem/pull/1409).
@@ -78,8 +78,8 @@
 ### Changes
 - The effects of a handler's writes run once, when the handler returns [#1227](https://github.com/lapce/floem/pull/1227), no effect runs inside another [#1211](https://github.com/lapce/floem/pull/1211), and a memo computes when something reads it [#1210](https://github.com/lapce/floem/pull/1210) [#1264](https://github.com/lapce/floem/pull/1264).
 - A line break inside a text that is pasted into a `TextInput` or set in it is a space [#1413](https://github.com/lapce/floem/pull/1413).
-- `TextInput` follows `line_height`, and leaves Escape, and Enter where nothing listens for it, to the views around it [#1424](https://github.com/lapce/floem/pull/1424). See [Text inputs](docs/upgrading-to-0.3.md#text-inputs-1).
-- A right click in a `TextInput` puts the caret there, unless it is on what is selected [#1424](https://github.com/lapce/floem/pull/1424).
+- `TextInput` follows `line_height`, and leaves Escape, and Enter where nothing listens for it, to the views around it [#1427](https://github.com/lapce/floem/pull/1427). See [Text inputs](docs/upgrading-to-0.3.md#text-inputs-1).
+- A right click in a `TextInput` puts the caret there, unless it is on what is selected [#1427](https://github.com/lapce/floem/pull/1427).
 - A click's count goes on past 4, up to 255, and every button has one [#1267](https://github.com/lapce/floem/pull/1267) [#1348](https://github.com/lapce/floem/pull/1348).
 - A key that the focused view does not use goes to the views around it [#1037](https://github.com/lapce/floem/pull/1037).
 - A view that listens to a resize, a move or its removal more than once hears each time in every listener [#955](https://github.com/lapce/floem/pull/955).
