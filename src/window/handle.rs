@@ -107,7 +107,8 @@ pub(crate) struct WindowHandle {
     pub(crate) ime_allowed: bool,
     /// Where the window last put the input method's window. The system forgets it when input
     /// methods are turned off.
-    ime_cursor_area: (winit::dpi::Position, winit::dpi::Size),
+    /// The place of the caret, in the window's own coordinates.
+    ime_cursor_area: kurbo::Rect,
     pub(crate) context_menu: BuiltinMenu,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) window_menu_actions: HashMap<MenuId, Box<dyn Fn()>>,
@@ -420,10 +421,7 @@ impl WindowHandle {
             modifiers: Modifiers::default(),
             simulated_keyboard: Default::default(),
             ime_allowed: false,
-            ime_cursor_area: (
-                LogicalPosition::new(0, 0).into(),
-                LogicalSize::new(0, 0).into(),
-            ),
+            ime_cursor_area: kurbo::Rect::ZERO,
             context_menu,
             #[cfg(not(target_arch = "wasm32"))]
             window_menu_actions: HashMap::new(),
@@ -710,10 +708,32 @@ impl WindowHandle {
         self.frame_clock.read_frame(self.monitor.as_ref());
         let scale = self.window_state.effective_scale();
         self.paint_state.set_scale(scale);
+        self.tell_ime_cursor_area();
         self.event(Event::Window(WindowEvent::ScaleChanged(scale)));
         self.window_state.request_paint = true;
         self.schedule_repaint();
         self.set_window_semantics();
+    }
+
+    fn ime_cursor_area(&self) -> (winit::dpi::Position, winit::dpi::Size) {
+        let area = self
+            .ime_cursor_area
+            .scale_from_origin(self.window_state.user_scale);
+        (
+            LogicalPosition::new(area.x0, area.y0).into(),
+            LogicalSize::new(area.width(), area.height()).into(),
+        )
+    }
+
+    /// Tells the system where the caret is, if an input method is on.
+    fn tell_ime_cursor_area(&self) {
+        let capabilities = self.window.ime_capabilities();
+        if capabilities.is_some_and(|capabilities| capabilities.cursor_area()) {
+            let (position, size) = self.ime_cursor_area();
+            let _ = self.window.request_ime_update(ImeRequest::Update(
+                ImeRequestData::default().with_cursor_area(position, size),
+            ));
+        }
     }
 
     pub(crate) fn automation_info(&self) -> crate::automation::WindowInfo {
@@ -1969,6 +1989,7 @@ impl WindowHandle {
                         self.id.request_layout();
                         let scale = cx.window_state.effective_scale();
                         self.paint_state.set_scale(scale);
+                        self.tell_ime_cursor_area();
                     }
                     UpdateMessage::ShowContextMenu { menu, pos } => {
                         opens_menu = true;
@@ -2014,7 +2035,7 @@ impl WindowHandle {
                         self.ime_allowed = allowed;
                         if self.window.ime_capabilities().is_some() != allowed {
                             let ime = if allowed {
-                                let (position, size) = self.ime_cursor_area;
+                                let (position, size) = self.ime_cursor_area();
                                 let request_data = ImeRequestData::default()
                                     .with_cursor_area(position, size)
                                     .with_hint_and_purpose(ImeHint::NONE, ImePurpose::Normal);
@@ -2039,22 +2060,8 @@ impl WindowHandle {
                         self.reset_dead_keys();
                     }
                     UpdateMessage::SetImeCursorArea { position, size } => {
-                        let scale = self.window_state.user_scale;
-                        let position: winit::dpi::Position =
-                            LogicalPosition::new(position.x * scale, position.y * scale).into();
-                        let size: winit::dpi::Size =
-                            LogicalSize::new(size.width * scale, size.height * scale).into();
-                        self.ime_cursor_area = (position, size);
-                        if self
-                            .window
-                            .ime_capabilities()
-                            .map(|caps| caps.cursor_area())
-                            .unwrap_or(false)
-                        {
-                            let _ = self.window.request_ime_update(ImeRequest::Update(
-                                ImeRequestData::default().with_cursor_area(position, size),
-                            ));
-                        }
+                        self.ime_cursor_area = kurbo::Rect::from_origin_size(position, size);
+                        self.tell_ime_cursor_area();
                     }
                     UpdateMessage::Inspect => {
                         inspector::capture(self.window_id);

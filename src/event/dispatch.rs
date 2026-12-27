@@ -1084,6 +1084,11 @@ impl<'a> EventCx<'a> {
         *self.default_prevented = true;
     }
 
+    /// The event in the window's coordinates, as [`Self::triggered_by`] has it.
+    pub(crate) fn window_event(&self) -> &'a Event {
+        self.window_event
+    }
+
     /// Check if preventDefault() was called on this event.
     pub fn is_default_prevented(&self) -> bool {
         *self.default_prevented

@@ -143,3 +143,39 @@ fn a_click_on_a_labeled_signal_checkboxs_box_or_label_toggles_its_signal_once() 
         }
     }
 }
+
+#[test]
+#[serial]
+fn a_click_is_the_cause_of_the_change_that_a_checkbox_or_a_radio_button_tells() {
+    use floem::context::EventCx;
+    use floem::event::{Event, InteractionEvent};
+    use floem::views::{CheckboxChanged, RadioButton, RadioButtonSelected};
+    let causes = Rc::new(RefCell::new(Vec::new()));
+    for is_radio in [false, true] {
+        let root = TestRoot::new();
+        let heard = causes.clone();
+        let hear = move |cx: &mut EventCx| heard.borrow_mut().push(cx.triggered_by.cloned());
+        let view = if is_radio {
+            RadioButton::new(1, 0)
+                .on_event_stop(RadioButtonSelected::<i32>::listener(), move |cx, _| {
+                    hear(cx)
+                })
+                .into_any()
+        } else {
+            Checkbox::new(false)
+                .on_event_stop(CheckboxChanged::listener(), move |cx, _| hear(cx))
+                .into_any()
+        };
+        let id = view.view_id();
+        let mut harness = harness(root, view);
+        click(&mut harness, id);
+        let causes = causes.take();
+        assert!(
+            matches!(
+                causes[..],
+                [Some(Event::Interaction(InteractionEvent::Click))]
+            ),
+            "{causes:?}"
+        );
+    }
+}

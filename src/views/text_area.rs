@@ -40,7 +40,7 @@ const CARET_ROOM: f64 = 2.0;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextAreaChanged(String);
 
-custom_event!(TextAreaChanged for TextArea, String, |changed| &changed.0);
+custom_event!(TextAreaChanged for TextArea, String, |changed| &changed.0, allow_disabled = |_| true);
 
 /// Fired at a [`TextArea`] with [`on_enter`](TextArea::on_enter) when Enter is pressed in it,
 /// carrying the text.
@@ -312,6 +312,9 @@ impl View for TextArea {
     }
 
     fn update(&mut self, cx: &mut UpdateCx, state: Box<dyn Any>) {
+        let Some(state) = self.edit.borrow_mut().in_turn(state) else {
+            return;
+        };
         if let Some(by) = state.downcast_ref::<ShowCaret>() {
             let caret = self.edit.borrow().caret_rect(Point::ZERO);
             self.shown.scroll_to(Some(caret));
@@ -477,6 +480,8 @@ mod tests {
     use crate::views::scroll::ScrollClass;
     use crate::views::{Decorators, Empty, Scroll, Stack};
     use crate::{HasViewId, ParentView};
+
+    use crate::views::TextFieldHandle;
 
     const WIDTH: f64 = 300.0;
     const NONE: Modifiers = Modifiers::empty();
@@ -1857,6 +1862,102 @@ mod tests {
         handle.cut();
         a.harness.rebuild();
         assert_eq!(a.text.get_untracked(), "");
+    }
+
+    #[test]
+    fn an_area_that_is_disabled_ends_what_is_composed_and_tells_of_it() {
+        let disabled = RwSignal::new(false);
+        let mut a = area("one ", |area| {
+            area.style(move |s| s.set_disabled(disabled.get()))
+        });
+        a.focus().go_to_end();
+        a.preedit("ni");
+        a.harness.rebuild();
+        assert_eq!(a.text.get_untracked(), "one ");
+        disabled.set(true);
+        a.harness.rebuild();
+        assert!(!a.edit.borrow().is_composing());
+        assert_eq!(a.shown_text(), "one ni");
+        assert_eq!(a.text.get_untracked(), "one ni", "the app is told");
+    }
+
+    #[test]
+    fn what_a_handle_does_in_one_go_is_undone_as_what_it_does_one_by_one() {
+        let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+        crate::Clipboard::set_contents("ab".to_string()).unwrap();
+        type App = fn(String) -> String;
+        let apps: [(&str, App); 3] = [
+            ("takes all", |new| new),
+            ("changes", |new| new.replace('a', "aa").to_uppercase()),
+            ("cuts", |new| new.chars().take(5).collect()),
+        ];
+        type Act = fn(&TextFieldHandle);
+        let acts: [&[Act]; 5] = [
+            &[
+                TextFieldHandle::paste,
+                TextFieldHandle::paste,
+                TextFieldHandle::paste,
+            ],
+            &[
+                TextFieldHandle::select_all,
+                TextFieldHandle::cut,
+                TextFieldHandle::paste,
+            ],
+            &[
+                TextFieldHandle::select_all,
+                TextFieldHandle::paste,
+                TextFieldHandle::paste,
+            ],
+            &[
+                TextFieldHandle::paste,
+                TextFieldHandle::undo,
+                TextFieldHandle::paste,
+            ],
+            &[
+                TextFieldHandle::paste,
+                TextFieldHandle::select_all,
+                TextFieldHandle::cut,
+            ],
+        ];
+        for (n, ((what, app), acts)) in apps
+            .iter()
+            .flat_map(|app| acts.iter().map(move |acts| (app, acts)))
+            .enumerate()
+        {
+            let app = *app;
+            let run = |one_go: bool| {
+                let value = RwSignal::new("12".to_string());
+                let mut handle = None;
+                let mut a = area_in(
+                    "",
+                    |_| {
+                        let area = TextArea::new(move || value.get())
+                            .on_change(move |new| value.set(app(new)));
+                        handle = Some(area.handle());
+                        area
+                    },
+                    |area| area.into_any(),
+                );
+                let handle = handle.unwrap();
+                a.focus().key(NamedKey::End);
+                crate::Clipboard::set_contents("ab".to_string()).unwrap();
+                for act in *acts {
+                    act(&handle);
+                    if !one_go {
+                        a.harness.rebuild();
+                    }
+                }
+                a.harness.rebuild();
+                let mut seen = vec![(a.shown_text(), value.get_untracked())];
+                for _ in 0..4 {
+                    handle.undo();
+                    a.harness.rebuild();
+                    seen.push((a.shown_text(), value.get_untracked()));
+                }
+                seen
+            };
+            assert_eq!(run(true), run(false), "an app that {what}, {n}");
+        }
     }
 
     #[test]

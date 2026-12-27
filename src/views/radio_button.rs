@@ -66,7 +66,7 @@ fn fire_selected<T: Clone + 'static>(cx: &EventCx, id: ViewId, value: T) {
             target: id.element_id(),
             phases: Phases::TARGET,
         },
-        Some(cx.event.clone()),
+        Some(cx.window_event().clone()),
     );
 }
 

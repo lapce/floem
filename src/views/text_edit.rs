@@ -25,12 +25,13 @@ use crate::event::{
     AccessibilityAction, Event, EventPropagation, FocusEvent, ImeEvent, InteractionEvent, KeyEvent,
     Phases, RouteKind,
 };
+use crate::message::UpdateMessage;
 use crate::platform::{Duration, Instant};
 use crate::style::{
     FontFamily, FontProps, FontStyle, FontWeight, LineHeight, PropExtractorExt, SelectionStyle,
     Style, StyleClass, TextAlignProp, TextBoxEdgeProp, TextCenterEdgeProp, TextColor,
 };
-use crate::text::field::{Preedit, TextField};
+use crate::text::field::{Motion, Preedit, TextField};
 use crate::text::keys::{KeyCommand, System, command};
 use crate::text::lines::{Caret, LineStyle, TextLines};
 use crate::text::{Affinity, Attrs, AttrsList, FamilyOwned, TextBoxEdge};
@@ -88,6 +89,19 @@ enum Message {
     Value(String),
     Placeholder(String),
     Blink(Timer),
+    /// Comes behind an event that tells of a change, and then behind what the app answered.
+    Told {
+        change: u64,
+        answered: bool,
+    },
+}
+
+/// What a [`TextFieldHandle`] changed, until the app has answered it.
+struct Asked {
+    change: u64,
+    told: bool,
+    /// What came for the field before the app was told, in its order.
+    waits: Vec<Box<dyn Any>>,
 }
 
 /// A press that is held.
@@ -192,6 +206,9 @@ pub(crate) struct TextEdit {
     /// The window's turn in which a change was last told: a value that comes in it answers that
     /// change.
     told: Option<u64>,
+    /// How many changes a handle has made.
+    changes: u64,
+    asked: Option<Asked>,
     placeholder: Option<(String, TextLines)>,
     width: Option<f32>,
 
@@ -237,6 +254,8 @@ impl TextEdit {
             changed_event,
             changed: false,
             told: None,
+            changes: 0,
+            asked: None,
             placeholder: None,
             width: None,
             font: FontProps::default(),
@@ -380,6 +399,36 @@ impl TextEdit {
 
     // -- The view's passes --
 
+    /// Has a message to the view wait while the app has still to answer a change that a handle made
+    /// before it, as it answers a key before the next one comes. Returns one that need not wait.
+    pub fn in_turn(&mut self, state: Box<dyn Any>) -> Option<Box<dyn Any>> {
+        let message = state.downcast_ref::<Message>();
+        let waits = state.is::<KeyCommand>() || matches!(message, Some(Message::Value(_)));
+        let told = match message {
+            Some(&Message::Told { change, answered }) => Some((change, answered)),
+            _ => None,
+        };
+        let asked = self.asked.as_mut();
+        match (told, asked) {
+            (None, Some(asked)) if waits && !asked.told => asked.waits.push(state),
+            (None, _) => return Some(state),
+            (Some((change, answered)), Some(asked)) if asked.change == change => {
+                asked.told = true;
+                if answered {
+                    for state in self.asked.take().into_iter().flat_map(|asked| asked.waits) {
+                        let id = self.id;
+                        id.add_update_message(UpdateMessage::State { id, state });
+                    }
+                } else {
+                    let answered = true;
+                    self.id.update_state(Message::Told { change, answered });
+                }
+            }
+            (Some(_), _) => {}
+        }
+        None
+    }
+
     /// Takes a message to the view. Returns whether the text is to be laid out again, or the
     /// message if it is another's.
     pub fn update(
@@ -402,13 +451,18 @@ impl TextEdit {
                 return Ok(true);
             }
             Message::Blink(timer) if self.blink == Some(timer) => self.blink = None,
-            Message::Blink(_) => {}
+            Message::Blink(_) | Message::Told { .. } => {}
         }
         Ok(false)
     }
 
     /// Reads the view's style. Returns whether the text is to be laid out again.
     pub fn read_style(&mut self, cx: &mut StyleCx<'_>) -> bool {
+        // What the input method commits does not come to a view that is disabled.
+        if self.is_composing() && self.id.is_disabled() {
+            self.commit_preedit();
+            self.tell(cx.window_state.turn, || None);
+        }
         let style = cx.style();
         let placeholder =
             cx.resolve_nested_maps(Style::new(), &[PlaceholderTextClass::class_ref()], self.id);
@@ -575,7 +629,7 @@ impl TextEdit {
         handle: impl FnOnce(&mut Self, &mut EventCx<'_>) -> Option<EventPropagation>,
     ) -> Option<EventPropagation> {
         let mut done = handle(self, cx);
-        if self.tell(cx.window_state.turn, || Some(cx.event.clone())) {
+        if self.tell(cx.window_state.turn, || Some(cx.window_event().clone())) {
             done = done.or(Some(EventPropagation::Stop));
         }
         if done.is_some() {
@@ -610,7 +664,20 @@ impl TextEdit {
             return false;
         }
         let ran = self.run(command);
-        let done = self.tell(cx.window_state.turn, || None) || ran;
+        let told = self.tell(cx.window_state.turn, || None);
+        if told {
+            self.changes += 1;
+            let change = self.changes;
+            let waits = self.asked.take().map_or(Vec::new(), |asked| asked.waits);
+            self.asked = Some(Asked {
+                change,
+                told: false,
+                waits,
+            });
+            let answered = false;
+            self.id.update_state(Message::Told { change, answered });
+        }
+        let done = told || ran;
         if done {
             self.acted_at = now_here();
         }
@@ -738,6 +805,9 @@ impl TextEdit {
                     self.flush_input_method();
                     return Some(EventPropagation::Stop);
                 }
+                if place.page.is_none() && self.leaves_selection_up_or_down(event) {
+                    return Some(EventPropagation::Continue);
+                }
                 let command = command(System::HERE, event, place.page)?;
                 self.run(command).then_some(EventPropagation::Stop)
             }
@@ -768,6 +838,27 @@ impl TextEdit {
             }
             _ => None,
         }
+    }
+
+    /// Has Up and Down leave a selection in a line at its start and end. The key goes on to the
+    /// app, which may move in a list by it.
+    fn leaves_selection_up_or_down(&mut self, event: &KeyboardEvent) -> bool {
+        let motion = match command(System::HERE, event, Some(0.0)) {
+            Some(KeyCommand::Go {
+                motion: Motion::Up,
+                select: false,
+            }) => Motion::Left,
+            Some(KeyCommand::Go {
+                motion: Motion::Down,
+                select: false,
+            }) => Motion::Right,
+            _ => return false,
+        };
+        let leaves = !self.field.selected().is_caret();
+        if leaves {
+            self.field.go(motion, false);
+        }
+        leaves
     }
 
     fn press(&mut self, point: Point, count: u8, select: bool) {
