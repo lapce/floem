@@ -17,6 +17,7 @@ use crate::window::sticky::{StickyInsets, sticky_offset};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec};
 use taffy::{AvailableSpace, NodeId};
+use ui_events::keyboard::Code;
 use ui_events::pointer::{PointerButton, PointerId, PointerInfo};
 use understory_event_state::{click::ClickState, focus::FocusState, hover::HoverState};
 use understory_focus::{FocusEntry, FocusSpace};
@@ -200,6 +201,8 @@ pub struct WindowState {
     // TODO: Track hover state per pointer
     pub(crate) hover_state: HoverState<ElementId>,
     pub(crate) key_trigger_state: bool,
+    /// The keys that click and are down, each with what had the focus as it went down.
+    pub(crate) trigger_presses: SmallVec<[(Code, ElementId); 1]>,
     pub(crate) focus_state: FocusState<ElementId>,
     pub(crate) last_focused_element: Option<ElementId>,
     /// The files dragged over the window from outside the app, and where they are.
@@ -252,8 +255,9 @@ pub struct WindowState {
     pub(crate) listeners: FxHashMap<crate::event::listener::EventListenerKey, Vec<ViewId>>,
     /// Goes up once an event and all the messages it set off are through.
     pub(crate) turn: u64,
-    /// What a view began to listen for since the last layout: it may have no place yet.
-    pub(crate) listens_anew: FxHashSet<crate::event::listener::EventListenerKey>,
+    /// Whether a view began to listen for something since the last layout: it may have no place
+    /// yet.
+    pub(crate) has_new_listeners: bool,
     pub(crate) needs_layout: bool,
     pub(crate) needs_box_tree_from_layout: bool,
     pub(crate) needs_box_tree_commit: bool,
@@ -339,6 +343,7 @@ impl WindowState {
             focus_state: FocusState::new(),
             last_focused_element: None,
             key_trigger_state: false,
+            trigger_presses: SmallVec::new(),
             click_state: ClickState::new(),
             hover_state: HoverState::new(),
             files_over: None,
@@ -374,7 +379,7 @@ impl WindowState {
             needs_box_tree_commit: true,
             listeners: FxHashMap::default(),
             turn: 0,
-            listens_anew: FxHashSet::default(),
+            has_new_listeners: false,
             views_needing_box_tree_update: FxHashSet::default(),
             focus_nav_cache: FocusNavCache::default(),
             frame_start: root_view_id.now(),
@@ -606,6 +611,25 @@ impl WindowState {
     #[deprecated(since = "0.3.0", note = "use `WindowState::is_active`")]
     pub fn is_clicking(&self, id: impl Into<ElementId>) -> bool {
         self.is_active(id)
+    }
+
+    pub(crate) fn trigger_goes_down(&mut self, code: Code) {
+        self.trigger_goes_up(code);
+        let focus = self.focus_state.current_path().last();
+        self.trigger_presses
+            .extend(focus.map(|focus| (code, *focus)));
+    }
+
+    pub(crate) fn trigger_goes_up(&mut self, code: Code) {
+        self.trigger_presses.retain(|(down, _)| *down != code);
+    }
+
+    /// Whether `event` is of a key that clicks and went down while `id` had the focus. The focus may
+    /// have come to `id` since, and then the release is no click on it.
+    pub(crate) fn clicks_by_key(&self, id: impl Into<ElementId>, event: &Event) -> bool {
+        let id = id.into();
+        event.is_keyboard_trigger()
+            && matches!(event, Event::Key(key) if self.trigger_presses.contains(&(key.code, id)))
     }
 
     pub fn is_active(&self, id: impl Into<ElementId>) -> bool {
@@ -1295,11 +1319,13 @@ impl WindowState {
         self.apply_overlay_parent_transforms();
 
         commit(&mut self.box_tree.borrow_mut());
+        if changed {
+            clear_hit_test_cache();
+        }
 
         let pointer = self.last_pointer;
         for damage_rect in &dirty_rects {
             if damage_rect.contains(pointer.0) {
-                clear_hit_test_cache();
                 if !self.pointer_is_inside {
                     continue;
                 }
