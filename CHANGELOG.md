@@ -85,7 +85,7 @@
 - A key that the focused view does not use goes to the views around it [#1037](https://github.com/lapce/floem/pull/1037).
 - A view that listens to a resize, a move or its removal more than once hears each time in every listener [#955](https://github.com/lapce/floem/pull/955).
 - `FocusLost` comes before `FocusGained`, and a view that keeps the focus hears neither [#932](https://github.com/lapce/floem/pull/932) [#1426](https://github.com/lapce/floem/pull/1426). See [Events](docs/upgrading-to-0.3.md#events).
-- `cx.prevent_default()` in a `PointerDown` handler leaves the focus where it is, for a button that acts on what has it. Without that the focus moves once the press has been told, as in 0.2 [#1431](https://github.com/lapce/floem/pull/1431).
+- `cx.prevent_default()` in a `PointerDown` handler leaves the focus where it is, for a button that acts on what has it. Without that the focus moves once the press has been told, as in 0.2 [#1432](https://github.com/lapce/floem/pull/1432).
 - Focus moves to a view around it when the focused view is hidden or removed [#1272](https://github.com/lapce/floem/pull/1272).
 - `Application::quit` closes the windows first, and `WillTerminate` comes on every platform [#1239](https://github.com/lapce/floem/pull/1239) [#1320](https://github.com/lapce/floem/pull/1320).
 - Text with no font family is drawn in the platform's own font [#1186](https://github.com/lapce/floem/pull/1186).
