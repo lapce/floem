@@ -1349,7 +1349,7 @@ mod tests {
         let text = format!("{in_view}{line}\n{line}");
         let first = in_view.len();
         let second = first + line.len() + 1;
-        let go = |ed: &Editor, what| {
+        let go = |ed: &Editor, what, rows| {
             let affinity = &mut CursorAffinity::Backward;
             let mode = Mode::Insert;
             let (to, _) = match what {
@@ -1358,7 +1358,7 @@ mod tests {
                 "up over rows" => move_up(ed, second, affinity, None, mode, 3),
                 "down in a line" => move_down(ed, first, affinity, None, mode, 1),
                 "down from another line" => move_down(ed, first - 1, affinity, None, mode, 2),
-                "down over a line" => move_down(ed, first, affinity, None, mode, 13),
+                "down over a line" => move_down(ed, first, affinity, None, mode, rows + 1),
                 "start of the row" => start_of_line(ed, affinity, second - 2),
                 "Home" => first_non_blank(ed, affinity, second - 2),
                 "End" => end_of_line(ed, affinity, first, mode),
@@ -1386,8 +1386,9 @@ mod tests {
                 }
                 ed
             });
-            assert_eq!(laid_out.text_layout(50).line_count(), 12);
-            assert_eq!(go(&ed, what), go(&laid_out, what), "{what}");
+            let rows = laid_out.text_layout(50).line_count();
+            assert!(rows > 3, "{rows} rows");
+            assert_eq!(go(&ed, what, rows), go(&laid_out, what, rows), "{what}");
         }
     }
 
@@ -1397,16 +1398,20 @@ mod tests {
         let line = "a row of words ".repeat(20);
         let affinity = CursorAffinity::Backward;
         let ed = make_wrapped(&line, None, 200.0);
-        let of_caret = || cursor_caret(&ed, 290, false, affinity).rvline;
-        let place = || ed.points_of_offset(290, affinity).0;
+        let last = RVLine::new(0, ed.text_layout(0).line_count() - 1);
+        assert!(last.line_index > 3, "{last:?}");
+        let at = ed.rvline_info(last).interval.start + 1;
+        let of_caret = || cursor_caret(&ed, at, false, affinity).rvline;
+        let place = || ed.points_of_offset(at, affinity).0;
         // What the screen shows is read before the layouts go.
         ed.screen_lines.with_untracked(|_| ());
         ed.current_lines().clear_unchanged();
-        assert_eq!(of_caret(), RVLine::new(0, 11));
+        assert_eq!(of_caret(), last);
         ed.current_lines().clear_unchanged();
         let y = place().y;
         assert_eq!(y, place().y);
-        assert!(y > 10.0 * f64::from(ed.line_height(0)), "{y}");
+        let above = last.line_index as f64 * f64::from(ed.line_height(0));
+        assert!(y > above - 1.0, "{y}, {above} above the row");
     }
 
     #[test]
