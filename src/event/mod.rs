@@ -469,8 +469,8 @@ pub enum Phase {
     Target,
     /// Target-to-parent traversal.
     Bubble,
-    /// A phase for global and fallback events.
-    /// Currently this is used for keyboard and ime events that are broadcast after failing to be handled by the focus path.
+    /// The phase of an event that is sent to many views and to no single target, with
+    /// [`RouteKind::Broadcast`] or [`RouteKind::Subtree`].
     Broadcast,
 }
 impl Phase {
@@ -1256,8 +1256,9 @@ pub enum DragEvent {
 /// - **Target**: The event reaches the actual target element
 /// - **Bubble**: Events travel from target back to root, allowing ancestors to handle after target
 ///
-/// There is also a broadcast phases where events propagate recursively depth first through the element tree.
-/// This is used internally only for keyboard events. This way your keyboard event listeners can run even without the view having focus.
+/// There is also a broadcast phase, in which an event goes through the element tree depth first. floem
+/// sends no key that way: a key goes to the focused view and the views around it, and with nothing
+/// focused to the app's view.
 ///
 /// Not all events propagate through all phases - see individual variants for details.
 ///

@@ -3198,6 +3198,8 @@ mod tests {
         of_a_id.clear_style_parent();
         // Behind the last overlay now, from which Tab goes on.
         assert_eq!(tabbed(&mut harness), [2, 0, 1, 3, 4, 5]);
+        of_a_id.set_style_parent(owner_id);
+        assert_eq!(tabbed(&mut harness), [0, 1, 2, 3, 4, 5]);
     }
 
     /// Moves `child`'s box under `new_parent`'s, after its children, leaving the view tree as it is.
