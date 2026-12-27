@@ -16,7 +16,7 @@ use crate::style::{ScrollbarWidth, Style};
 use crate::text::keys::{KeyCommand, System, command};
 use crate::view::{AvailableSpace, IntoText, IntoValue, IntoView, MeasureCx, View, ViewId};
 use crate::views::scroll::{HideBars, VerticalInset};
-use crate::views::text_edit::{Place, TextEdit};
+use crate::views::text_edit::{Place, TextEdit, TextFieldHandle};
 use crate::views::{Decorators, Scroll};
 use crate::{custom_event, style_class};
 
@@ -102,7 +102,8 @@ struct ShowCaretAround;
 /// # Keys
 ///
 /// Enter breaks the line, or calls [`on_enter`](TextArea::on_enter) if there is one, and
-/// Shift+Enter breaks the line then. Tab goes on to the next view.
+/// Shift+Enter breaks the line then. Tab goes on to the next view, and Escape to the views around
+/// the area, unless it ends what an input method composes.
 ///
 /// For a single line there is [`TextInput`](super::TextInput), and for code there is `TextEditor`,
 /// with line numbers, several carets and Vim's keys.
@@ -216,6 +217,12 @@ impl TextArea {
         self
     }
 
+    /// Something to cut, copy, paste, select and undo with from outside, as from a menu. See
+    /// [`TextFieldHandle`].
+    pub fn handle(&self) -> TextFieldHandle {
+        TextFieldHandle::new(self.id)
+    }
+
     /// Lays the area out for a change that the app made.
     fn lay_out_by_app(&self, showed_caret: bool) {
         self.lay_out();
@@ -314,6 +321,13 @@ impl View for TextArea {
         } else if state.is::<ShowCaretAround>() {
             let caret = self.edit.borrow().caret_rect(self.origin());
             self.id.scroll_to(Some(caret));
+        } else if let Some(command) = state.downcast_ref::<KeyCommand>() {
+            if self.edit.borrow_mut().run_command(cx, command.clone()) {
+                self.lay_out();
+                if *command != KeyCommand::Copy {
+                    self.id.update_state_deferred(ShowCaret::User);
+                }
+            }
         } else {
             let mut edit = self.edit.borrow_mut();
             let showed_caret = edit.is_focused() && shows_caret(&edit, self.showed.get());
@@ -1464,13 +1478,6 @@ mod tests {
         assert_eq!(a.text.get_untracked(), "a");
     }
 
-    #[test]
-    fn escape_gives_up_the_focus() {
-        let mut a = area("a", |area| area);
-        a.focus().key(NamedKey::Escape);
-        assert!(!a.harness.is_focused(a.id));
-    }
-
     /// The input method's window can be up on Enter and Escape: both are its keys then.
     #[test]
     fn enter_and_escape_in_a_preedit_reach_no_other_view() {
@@ -1497,8 +1504,10 @@ mod tests {
         assert!(!a.edit.borrow().is_composing());
         assert!(a.harness.is_focused(a.id));
         assert_eq!(*keys.borrow(), []);
+        // With nothing composed it is no key of the area's.
         a.key(NamedKey::Escape);
-        assert!(!a.harness.is_focused(a.id));
+        assert_eq!(*keys.borrow(), [Key::Named(NamedKey::Escape)]);
+        assert!(a.harness.is_focused(a.id));
     }
 
     /// A row keeps the spaces it is wrapped after, however many they are.
@@ -1711,5 +1720,160 @@ mod tests {
                 assert_near(a.height(), content.min(120.0), &when);
             }
         }
+    }
+
+    #[test]
+    fn a_right_click_leaves_the_selection_it_is_in_and_else_puts_the_caret_there() {
+        let mut a = area("one two\nthree", |area| area);
+        a.focus();
+        let caret_at = |a: &Area, offset| {
+            let edit = a.edit.borrow();
+            let caret = edit
+                .lines()
+                .caret(offset, crate::text::Affinity::Downstream);
+            a.view().origin() + (caret.x, (caret.top + caret.bottom) / 2.0)
+        };
+        let word = caret_at(&a, 5);
+        a.harness.double_click(word.x, word.y);
+        assert_eq!(a.selected(), 4..7);
+        a.harness.secondary_click(word.x + 2.0, word.y);
+        assert_eq!(a.selected(), 4..7, "in it");
+        let below = caret_at(&a, 10);
+        a.harness.secondary_click(below.x, below.y);
+        assert_eq!(a.selected(), 10..10, "outside of it");
+
+        let mut a = area("one two", |area| area);
+        a.harness.secondary_click(word.x, word.y);
+        assert_eq!(a.selected(), 5..5);
+        assert!(a.harness.is_focused(a.id));
+    }
+
+    #[test]
+    fn a_handle_does_what_the_keys_do_and_tells_of_it() {
+        let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+        use crate::Clipboard;
+        let told = Rc::new(RefCell::new(Vec::new()));
+        let mut handle = None;
+        let mut a = area("one two", |area| {
+            handle = Some(area.handle());
+            let told = told.clone();
+            area.on_change(move |text| told.borrow_mut().push(text))
+        });
+        let handle = handle.unwrap();
+        a.focus();
+        let selected = |a: &mut Area| {
+            a.harness.rebuild();
+            a.selected()
+        };
+        handle.select_all();
+        assert_eq!(selected(&mut a), 0..7);
+        handle.copy();
+        a.harness.rebuild();
+        assert_eq!(Clipboard::get_contents().unwrap(), "one two");
+        assert_eq!(*told.borrow(), [""; 0], "nothing is changed yet");
+        handle.cut();
+        a.harness.rebuild();
+        assert_eq!(a.text.get_untracked(), "");
+        handle.paste();
+        handle.paste();
+        a.harness.rebuild();
+        assert_eq!(a.text.get_untracked(), "one twoone two");
+        handle.undo();
+        a.harness.rebuild();
+        assert_eq!(a.text.get_untracked(), "one two");
+        handle.redo();
+        a.harness.rebuild();
+        assert_eq!(a.text.get_untracked(), "one twoone two");
+        assert_eq!(
+            *told.borrow(),
+            ["", "one two", "one twoone two", "one two", "one twoone two"]
+        );
+    }
+
+    /// As the key does, though the value it is answered with is set in another way.
+    #[test]
+    fn what_a_handle_pastes_and_the_app_changes_is_undone_in_one() {
+        let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+        let mut handle = None;
+        let text = Rc::new(Cell::new(None));
+        let mut a = area("", |area| {
+            handle = Some(area.handle());
+            let text = text.clone();
+            area.on_change(move |typed| {
+                let signal: RwSignal<String> = text.get().unwrap();
+                signal.set(typed.to_uppercase());
+            })
+        });
+        text.set(Some(a.text));
+        a.focus();
+        crate::Clipboard::set_contents("ab".to_string()).unwrap();
+        handle.unwrap().paste();
+        a.harness.rebuild();
+        assert_eq!(a.shown_text(), "AB");
+        handle.unwrap().undo();
+        a.harness.rebuild();
+        assert_eq!(a.shown_text(), "");
+    }
+
+    #[test]
+    fn a_handle_brings_the_caret_into_view() {
+        let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+        let mut handle = None;
+        let mut a = area(&lines(40), |area| {
+            handle = Some(area.handle());
+            area.style(|s| s.max_height(100.0))
+        });
+        a.focus();
+        crate::Clipboard::set_contents(lines(20)).unwrap();
+        handle.unwrap().paste();
+        a.harness.rebuild();
+        a.assert_caret_in_view("pasted");
+        assert!(a.scrolled() > 0.0);
+    }
+
+    #[test]
+    fn a_handle_of_a_disabled_area_does_nothing() {
+        let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+        let disabled = RwSignal::new(true);
+        let mut handle = None;
+        let mut a = area("one", |area| {
+            handle = Some(area.handle());
+            area.style(move |s| s.set_disabled(disabled.get()))
+        });
+        let handle = handle.unwrap();
+        handle.select_all();
+        handle.cut();
+        a.harness.rebuild();
+        assert_eq!(a.text.get_untracked(), "one");
+        disabled.set(false);
+        a.harness.rebuild();
+        handle.select_all();
+        handle.cut();
+        a.harness.rebuild();
+        assert_eq!(a.text.get_untracked(), "");
+    }
+
+    #[test]
+    fn a_handle_of_an_area_that_is_gone_does_nothing() {
+        let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+        let root = TestRoot::new();
+        let shows = RwSignal::new(true);
+        let text = RwSignal::new("one".to_string());
+        let area = TextArea::new_rw(text);
+        let handle = area.handle();
+        let area = RefCell::new(Some(area));
+        let view = Stack::new().children(move || {
+            let area = shows.get().then(|| area.borrow_mut().take().unwrap());
+            area.into_iter().collect::<Vec<_>>()
+        });
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 600.0);
+        harness.rebuild();
+        shows.set(false);
+        harness.rebuild();
+        handle.select_all();
+        handle.cut();
+        handle.undo();
+        harness.rebuild();
+        assert_eq!(text.get_untracked(), "one");
     }
 }

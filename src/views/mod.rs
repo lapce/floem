@@ -122,6 +122,7 @@ mod stack;
 pub use stack::*;
 
 mod text_edit;
+pub use text_edit::TextFieldHandle;
 mod text_input;
 pub use text_input::*;
 

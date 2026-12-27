@@ -9,11 +9,12 @@ use taffy::AvailableSpace;
 use ui_events::keyboard::{Key, KeyState, KeyboardEvent, NamedKey};
 
 use super::Decorators;
-use super::text_edit::{Place, TextEdit};
+use super::text_edit::{Place, TextEdit, TextFieldHandle};
 use crate::context::{EventCx, PaintCx, StyleCx, UpdateCx};
 use crate::event::{
     Event, EventPropagation, KeyEvent, Phase, Phases, RouteKind, TextOverflowChanged,
 };
+use crate::text::keys::KeyCommand;
 use crate::view::{IntoText, IntoValue, LayoutNodeCx, View};
 use crate::{ViewId, custom_event, style_class};
 
@@ -179,6 +180,12 @@ impl TextInput {
         self.on_event_stop(TextInputEnter::listener(), move |_cx, text| {
             on_enter(text.clone())
         })
+    }
+
+    /// Something to cut, copy, paste, select and undo with from outside, as from a menu. See
+    /// [`TextFieldHandle`].
+    pub fn handle(&self) -> TextFieldHandle {
+        TextFieldHandle::new(self.id)
     }
 
     fn lay_out_again(&self) {
@@ -351,6 +358,13 @@ impl View for TextInput {
         if state.is::<CaretMoved>() {
             self.show_caret();
             self.id.request_paint();
+            return;
+        }
+        if let Some(command) = state.downcast_ref::<KeyCommand>() {
+            if self.edit.borrow_mut().run_command(cx, command.clone()) {
+                self.refresh();
+                self.show_caret();
+            }
             return;
         }
         let updated = self.edit.borrow_mut().update(cx, state);
@@ -1025,5 +1039,95 @@ mod tests {
             assert!(!disabled(""), "nothing composed");
             assert!(disabled("ni"));
         }
+    }
+
+    #[test]
+    fn a_text_input_follows_its_line_height() {
+        use crate::text::LineHeightValue;
+        let height = RwSignal::new(20.0);
+        for text in ["hi", ""] {
+            let (mut harness, probe, _) = {
+                let root = TestRoot::new();
+                let buffer = RwSignal::new(text.to_string());
+                let input = TextInput::new_rw(buffer)
+                    .placeholder("Name")
+                    .style(move |s| {
+                        s.padding(0.0)
+                            .border(0.0)
+                            .width(200.0)
+                            .line_height(LineHeightValue::Pt(height.get()))
+                    });
+                let probe = Probe {
+                    id: input.view_id(),
+                    edit: input.edit.clone(),
+                    text_node: input.text_node,
+                };
+                let view = Stack::vertical().children((input,)).into_view();
+                (
+                    HeadlessHarness::new_with_size(root, view, 400.0, 400.0),
+                    probe,
+                    buffer,
+                )
+            };
+            for pt in [20.0, 44.0] {
+                height.set(pt);
+                harness.rebuild();
+                let what = format!("{text:?} at {pt}");
+                assert_eq!(probe.id.local_rect().height(), f64::from(pt), "{what}");
+                let caret = probe.edit.borrow().caret_rect(Point::ZERO);
+                assert_eq!(caret.height(), f64::from(pt), "the caret of {what}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_text_input_leaves_escape_to_the_views_around_it() {
+        use crate::event::{Event, ImeEvent, listener::KeyDown};
+        use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+        let escape = Key::Named(NamedKey::Escape);
+        let keys = Rc::new(RefCell::new(Vec::new()));
+        let root = TestRoot::new();
+        let input = TextInput::new("one").style(|s| s.width(200.0).height(30.0));
+        let (id, heard) = (input.view_id(), keys.clone());
+        let view = Stack::new()
+            .children((input,))
+            .on_event_cont(KeyDown, move |_, event| {
+                heard.borrow_mut().push(event.key.clone())
+            })
+            .into_view();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+        harness.rebuild();
+        harness.click(10.0, 10.0);
+        harness.dispatch_event(Event::Ime(ImeEvent::Preedit {
+            text: "ni".to_string(),
+            cursor: Some((2, 2)),
+        }));
+        let mut press = || harness.key_press(escape.clone(), Code::Escape, Modifiers::empty());
+        press();
+        assert_eq!(*keys.borrow(), [], "it ends what is composed");
+        press();
+        assert_eq!(*keys.borrow(), [escape.clone()]);
+        assert!(harness.is_focused(id));
+    }
+
+    #[test]
+    fn a_menu_of_an_input_cuts_by_its_handle() {
+        let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+        let root = TestRoot::new();
+        let text = RwSignal::new("one two".to_string());
+        let input = TextInput::new_rw(text).style(|s| s.width(200.0).height(30.0));
+        let handle = input.handle();
+        let mut harness = HeadlessHarness::new_with_size(root, input.into_view(), 400.0, 200.0);
+        harness.rebuild();
+        harness.double_click(5.0, 15.0);
+        harness.secondary_click(5.0, 15.0);
+        handle.cut();
+        harness.rebuild();
+        assert_eq!(text.get_untracked(), " two");
+        assert_eq!(crate::Clipboard::get_contents().unwrap(), "one");
+        harness.secondary_click(190.0, 15.0);
+        handle.paste();
+        harness.rebuild();
+        assert_eq!(text.get_untracked(), " twoone");
     }
 }
