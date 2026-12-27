@@ -513,9 +513,7 @@ impl<'a> GlobalEventCx<'a> {
                             }
                         }
                     }
-                    // A dialog can stop every key on its way up, so that none gets out of it.
-                    let is_handled = consumed.is_some_and(|step| step.phase != Phase::Bubble);
-                    rcx.click_by_key(ke, clicked, is_handled);
+                    rcx.click_by_key(ke, clicked);
                 }
                 Event::Ime(_) => {
                     rcx.dispatch(RouteKind::Focused {
@@ -806,12 +804,16 @@ impl RouteCx<'_, '_> {
         }
     }
 
-    /// Has `key` click `focus`, which it clicks unless its press was handled: that one, or for a
-    /// release the one before it.
-    fn click_by_key(&mut self, key: &KeyEvent, focus: Option<ElementId>, is_handled: bool) {
-        if key.state == KeyState::Down && (is_handled || self.prevent_default) {
-            self.gcx.window_state.trigger_goes_up(key.code);
-        } else if let Some(focus) = focus.filter(|_| !self.prevent_default) {
+    /// Has `key` click `focus`, the view it was to click before it was dispatched, unless that one
+    /// has taken it or its default is prevented.
+    fn click_by_key(&mut self, key: &KeyEvent, focus: Option<ElementId>) {
+        let window_state = &mut self.gcx.window_state;
+        if self.prevent_default {
+            if key.state == KeyState::Down {
+                window_state.trigger_goes_up(key.code);
+            }
+        } else if let Some(focus) = focus.filter(|focus| window_state.is_trigger(key.code, *focus))
+        {
             self.pending_events.push((
                 RouteKind::Directed {
                     target: focus,
@@ -1239,6 +1241,14 @@ impl<'a> EventCx<'a> {
             Phase::Capture => view.borrow_mut().event_capture(self),
             Phase::Broadcast | Phase::Target | Phase::Bubble => view.borrow_mut().event(self),
         };
+
+        // A key that the view uses itself is no click on it. A listener's stop only keeps the key
+        // from other views.
+        if (view_result.is_stop() || self.stop_immediate)
+            && let Event::Key(key) = self.window_event
+        {
+            self.window_state.trigger_is_used(key.code, self.target);
+        }
 
         if self.stop_immediate {
             return Outcome::Stop;
@@ -2650,7 +2660,7 @@ impl RouteCx<'_, '_> {
         if let Event::Key(key) = &self.event {
             // Only specific keys are considered "activation" keys.
             // These match typical UI semantics (button activation via keyboard).
-            // In a view that edits text they are typed.
+            // In a view that edits text they are typed. One may have got the focus since the press.
             let focus_state = &self.gcx.window_state.focus_state;
             let focus = focus_state.current_path().last();
             let types = focus.is_some_and(|focus| {
@@ -2660,7 +2670,7 @@ impl RouteCx<'_, '_> {
             if matches!(
                 key.code,
                 KeyCode::NumpadEnter | KeyCode::Enter | KeyCode::Space
-            ) && !types
+            ) && (key.state == KeyState::Up || !types)
             {
                 match key.state {
                     // Initial key press (non-repeat):
@@ -4861,7 +4871,7 @@ mod key_click_tests {
 
     use ui_events::keyboard::{Code, Key, KeyboardEvent, Modifiers, NamedKey};
 
-    use crate::event::{Event, EventCallbackConfig, EventPropagation, Phases, listener};
+    use crate::event::{Event, EventCallbackConfig, EventCx, EventPropagation, Phases, listener};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::view::ParentView;
     use crate::views::{Button, Decorators, Stack, TextArea, TextInput};
@@ -4970,18 +4980,98 @@ mod key_click_tests {
             })
     }
 
+    /// Has a [`Stack`] stop the key in `View::event`, or in `event_capture`.
+    struct StopsKeys {
+        stack: Stack,
+        in_capture: bool,
+    }
+
+    impl crate::view::View for StopsKeys {
+        fn id(&self) -> ViewId {
+            self.stack.view_id()
+        }
+
+        fn event_capture(&mut self, cx: &mut EventCx) -> EventPropagation {
+            self.answer(cx, true)
+        }
+
+        fn event(&mut self, cx: &mut EventCx) -> EventPropagation {
+            self.answer(cx, false)
+        }
+    }
+
+    impl StopsKeys {
+        fn answer(&self, cx: &EventCx, in_capture: bool) -> EventPropagation {
+            if in_capture == self.in_capture && matches!(cx.event, Event::Key(_)) {
+                EventPropagation::Stop
+            } else {
+                EventPropagation::Continue
+            }
+        }
+    }
+
+    type Handle = fn(Stack) -> AnyView;
+
+    /// The clicks on a view with the focus, handled in this way, and on the row around it.
+    fn clicks_of(handle: Handle, key: (Key, Code)) -> [Vec<String>; 2] {
+        let own_clicks = Log::default();
+        let (mut harness, row, log) = in_a_row(|| {
+            let own = own_view(&own_clicks);
+            let id = own.view_id();
+            (handle(own), id)
+        });
+        hold(&mut harness, row, key);
+        [own_clicks.take(), log.take()]
+    }
+
     #[test]
     fn a_key_whose_press_was_handled_makes_no_click() {
-        type Handle = fn(Stack) -> AnyView;
-        let ways: [(&str, Handle); 3] = [
-            ("stopped", |view| {
-                view.on_event_stop(listener::KeyDown, |_, _| {}).into_any()
-            }),
+        let ways: [(&str, Handle); 2] = [
             ("default prevented", |view| {
                 view.on_event_cont(listener::KeyDown, |cx, _| cx.prevent_default())
                     .into_any()
             }),
-            ("stopped on its way down", |view| {
+            ("stopped by the view", |stack| {
+                let in_capture = false;
+                StopsKeys { stack, in_capture }.into_any()
+            }),
+        ];
+        for key in keys() {
+            for (way, handle) in ways {
+                let clicks = clicks_of(handle, key.clone()).concat();
+                assert_eq!(clicks, Vec::<String>::new(), "{way}, {:?}", key.1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_release_whose_default_is_prevented_makes_no_click() {
+        for key in keys() {
+            let handle: Handle = |view| {
+                view.on_event_cont(listener::KeyUp, |cx, _| cx.prevent_default())
+                    .into_any()
+            };
+            // Those of the two repeats.
+            assert_eq!(clicks_of(handle, key), [["own"; 2], ["row"; 2]]);
+        }
+    }
+
+    /// As in a list that takes the arrows, or a dialog that lets no key out.
+    #[test]
+    fn a_key_that_a_listener_or_a_view_above_stops_clicks() {
+        let ways: [(&str, Handle); 5] = [
+            ("on the view", |view| {
+                view.on_event_stop(listener::KeyDown, |_, _| {})
+                    .on_event_stop(listener::KeyUp, |_, _| {})
+                    .into_any()
+            }),
+            ("above it", |view| {
+                Stack::new()
+                    .children((view,))
+                    .on_event_stop(listener::KeyDown, |_, _| {})
+                    .into_any()
+            }),
+            ("on the way down", |view| {
                 let capture = EventCallbackConfig {
                     phases: Phases::CAPTURE,
                 };
@@ -4990,38 +5080,56 @@ mod key_click_tests {
                     .on_event_with_config(listener::KeyDown, capture, |_, _| EventPropagation::Stop)
                     .into_any()
             }),
+            ("by a view above it", |view| {
+                let stack = Stack::new().children((view,));
+                let in_capture = false;
+                StopsKeys { stack, in_capture }.into_any()
+            }),
+            ("by a view above it, on the way down", |view| {
+                let stack = Stack::new().children((view,));
+                let in_capture = true;
+                StopsKeys { stack, in_capture }.into_any()
+            }),
         ];
         for key in keys() {
             for (way, handle) in ways {
-                let own_clicks = Log::default();
-                let (mut harness, row, log) = in_a_row(|| {
-                    let own = own_view(&own_clicks);
-                    let id = own.view_id();
-                    (handle(own), id)
-                });
-                hold(&mut harness, row, key.clone());
-                let clicks = [own_clicks.take(), log.take()].concat();
-                assert_eq!(clicks, Vec::<String>::new(), "{way}, {:?}", key.1);
+                let clicks = clicks_of(handle, key.clone());
+                assert_eq!(clicks, [["own"; 3], ["row"; 3]], "{way}, {:?}", key.1);
             }
         }
     }
 
-    /// As in a dialog that lets no key out.
+    /// As where Enter on a row opens a field for its name.
     #[test]
-    fn a_key_that_is_stopped_on_its_way_up_clicks() {
-        for key in keys() {
-            let own_clicks = Log::default();
-            let (mut harness, row, log) = in_a_row(|| {
-                let own = own_view(&own_clicks);
-                let id = own.view_id();
-                let dialog = Stack::new()
-                    .children((own,))
-                    .on_event_stop(listener::KeyDown, |_, _| {});
-                (dialog.into_any(), id)
-            });
-            hold(&mut harness, row, key);
-            assert_eq!(own_clicks.take(), ["own"; 3]);
-            assert_eq!(log.take(), ["row"; 3]);
+    fn a_press_that_opens_a_field_leaves_nothing_pressed() {
+        for (key, code) in keys() {
+            let root = TestRoot::new();
+            let input = TextInput::new("").style(|s| s.size(100., 30.));
+            let input_id = input.view_id();
+            let opens = own_view(&Log::default())
+                .on_event_cont(listener::KeyDown, move |_, _| input_id.request_focus());
+            let other = own_view(&Log::default());
+            let (opens_id, other_id) = (opens.view_id(), other.view_id());
+            let view =
+                Stack::new().children((opens.into_any(), input.into_any(), other.into_any()));
+            let mut harness = HeadlessHarness::new_with_size(root, view, 200., 100.);
+            harness.rebuild();
+            opens_id.request_focus();
+            harness.rebuild();
+
+            harness.key_down(key.clone(), code, Modifiers::empty());
+            harness.rebuild();
+            assert!(harness.is_focused(input_id));
+            harness.key_up(key.clone(), code, Modifiers::empty());
+            harness.rebuild();
+            assert!(!harness.is_active(input_id), "{code:?}: the field");
+
+            other_id.request_focus();
+            harness.rebuild();
+            assert!(!harness.is_active(other_id), "{code:?}: before its press");
+            harness.key_down(key, code, Modifiers::empty());
+            harness.rebuild();
+            assert!(harness.is_active(other_id), "{code:?}: while pressed");
         }
     }
 
