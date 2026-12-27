@@ -1882,6 +1882,30 @@ mod tests {
     }
 
     #[test]
+    fn a_value_set_after_an_edit_by_a_handle_leaves_the_app_and_the_area_with_one_text() {
+        let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+        let value = RwSignal::new("12".to_string());
+        let mut handle = None;
+        let mut a = area_in(
+            "",
+            |_| {
+                let area = TextArea::new_rw(value);
+                handle = Some(area.handle());
+                area
+            },
+            |area| area.into_any(),
+        );
+        a.focus();
+        crate::Clipboard::set_contents("ab".to_string()).unwrap();
+        crate::reactive::Effect::batch(|| {
+            handle.unwrap().paste();
+            value.set("set".to_string());
+        });
+        a.harness.rebuild();
+        assert_eq!(a.shown_text(), value.get_untracked());
+    }
+
+    #[test]
     fn what_a_handle_does_in_one_go_is_undone_as_what_it_does_one_by_one() {
         let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
         crate::Clipboard::set_contents("ab".to_string()).unwrap();

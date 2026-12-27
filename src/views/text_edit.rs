@@ -100,7 +100,7 @@ enum Message {
 struct Asked {
     change: u64,
     told: bool,
-    /// What came for the field before the app was told, in its order.
+    /// The edits that came before the app was told, in their order.
     waits: Vec<Box<dyn Any>>,
 }
 
@@ -399,11 +399,11 @@ impl TextEdit {
 
     // -- The view's passes --
 
-    /// Has a message to the view wait while the app has still to answer a change that a handle made
-    /// before it, as it answers a key before the next one comes. Returns one that need not wait.
+    /// Has an edit by a handle wait while the app has still to answer the one before it, as it
+    /// answers a key before the next one comes. Returns any other message.
     pub fn in_turn(&mut self, state: Box<dyn Any>) -> Option<Box<dyn Any>> {
         let message = state.downcast_ref::<Message>();
-        let waits = state.is::<KeyCommand>() || matches!(message, Some(Message::Value(_)));
+        let waits = state.is::<KeyCommand>();
         let told = match message {
             Some(&Message::Told { change, answered }) => Some((change, answered)),
             _ => None,

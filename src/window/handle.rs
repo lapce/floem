@@ -105,9 +105,8 @@ pub(crate) struct WindowHandle {
     pub(crate) simulated_keyboard: crate::keyboard_layout::SimulatedKeyboard,
     /// Whether the window last allowed IME.
     pub(crate) ime_allowed: bool,
-    /// Where the window last put the input method's window. The system forgets it when input
-    /// methods are turned off.
-    /// The place of the caret, in the window's own coordinates.
+    /// The place of the caret that the window last told the system for the input method's window,
+    /// in the window's own coordinates. The system forgets it when input methods are turned off.
     ime_cursor_area: kurbo::Rect,
     pub(crate) context_menu: BuiltinMenu,
     #[cfg(not(target_arch = "wasm32"))]
