@@ -179,7 +179,8 @@
 - A closed or late window no longer ends the app with a panic [#887](https://github.com/lapce/floem/pull/887) [#1296](https://github.com/lapce/floem/pull/1296), and a lost surface on Wayland is made again [#1074](https://github.com/lapce/floem/pull/1074).
 - A window does not flash white when it opens [#702](https://github.com/lapce/floem/pull/702).
 - A border alike on all sides fills the corners of a square box. They were rounded off. With vger a border on some sides of a round box follows its corners [#1437](https://github.com/lapce/floem/pull/1437).
-- vger draws a box that is rotated as it is, and cuts it off by the box around a rotated clip. It drew it upright [#1437](https://github.com/lapce/floem/pull/1437).
+- vger draws a box that is rotated as it is, and cuts it off by the box around a rotated clip. It drew it upright, as it still does text, images and svgs [#1437](https://github.com/lapce/floem/pull/1437).
+- vger draws a linear gradient from where the shape is, at its scale. It counted from the corner of the window in pixels of the screen [#1443](https://github.com/lapce/floem/pull/1443).
 - vger fills each part of a path, and by the nonzero rule. It took a path of several parts for one, and left out what a path went around twice. See [Layout and styles](docs/upgrading-to-0.3.md#layout-and-styles) [#1437](https://github.com/lapce/floem/pull/1437).
 - A window with `transparent(true)` shows what is behind it, with vger and vello, where the system can. It was black on macOS [#1437](https://github.com/lapce/floem/pull/1437).
 - A screenshot has the right colors where something is half transparent and nothing is behind it, with vger and vello [#1437](https://github.com/lapce/floem/pull/1437).
