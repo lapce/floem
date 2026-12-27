@@ -48,7 +48,7 @@ use ui_events::{
 use winit::{
     event::{
         ButtonSource, ElementState, FingerId, Force, MouseScrollDelta, PointerKind, PointerSource,
-        TabletToolButton, TabletToolData, WindowEvent,
+        TabletToolButton, TabletToolData, TabletToolKind, WindowEvent,
     },
     keyboard::ModifiersState,
 };
@@ -154,7 +154,12 @@ impl WindowEventReducer {
                     self.primary_state.position = PhysicalPosition::new(position.x, position.y);
                 }
                 let pointer = match kind {
-                    PointerKind::TabletTool(_) => pen(),
+                    PointerKind::TabletTool(_) => {
+                        // On Windows a window that a press drags takes the release.
+                        self.pen_buttons.clear();
+                        self.pen_doubled.clear();
+                        pen()
+                    }
                     _ => PRIMARY_MOUSE,
                 };
                 Some(WindowEventTranslation::Pointer(PointerEvent::Enter(
@@ -247,12 +252,13 @@ impl WindowEventReducer {
 
             WindowEvent::PointerButton {
                 state,
-                button: source @ ButtonSource::TabletTool { button, data, .. },
+                button: source @ ButtonSource::TabletTool { kind, button, data },
                 position,
                 ..
             } => {
-                let button = match button {
-                    &ERASER => PointerButton::PenEraser,
+                let button = match (kind, button) {
+                    (TabletToolKind::Eraser, TabletToolButton::Contact)
+                    | (_, &ERASER | &ERASER_ON_THE_WEB) => PointerButton::PenEraser,
                     _ => pointer::try_from_winit_button(source.clone().mouse_button()?)?,
                 };
                 let is_press = *state == ElementState::Pressed;
@@ -448,6 +454,9 @@ pub enum WindowEventTranslation {
 
 /// What winit calls a pen's eraser on Windows. It would be a mouse's button to go forward.
 const ERASER: TabletToolButton = TabletToolButton::Other(4);
+
+/// The web's number for a pen's eraser.
+const ERASER_ON_THE_WEB: TabletToolButton = TabletToolButton::Other(5);
 
 /// The longest time between the release of a click and the press of the next that counts up, in
 /// nanoseconds.
@@ -1336,6 +1345,23 @@ mod tests {
         assert!(pen(&mut hand, 3010, 10.0, Released, Contact).is_some());
     }
 
+    /// On Windows a window that is dragged by the pen takes its release.
+    #[test]
+    fn a_pen_that_comes_again_has_no_button_down() {
+        let mut hand = Hand::new();
+        let entered = WindowEvent::PointerEntered {
+            device_id: None,
+            primary: true,
+            position: (10.0, 10.0).into(),
+            kind: PointerKind::TabletTool(TabletToolKind::Pen),
+        };
+        for start in [0, 1000] {
+            hand.does(start, &entered);
+            assert!(pen(&mut hand, start, 10.0, Pressed, Contact).is_some());
+        }
+        assert!(pen(&mut hand, 1010, 10.0, Released, Contact).is_some());
+    }
+
     /// Windows' flag for the eraser is 4, which is a mouse's button to go forward.
     #[test]
     fn the_eraser_of_a_pen_is_told_as_that() {
@@ -1348,6 +1374,36 @@ mod tests {
             let up = pen(&mut hand, 10, 10.0, Released, released);
             assert_eq!(up, Some((false, PenEraser, vec![], 10.0, 1)));
             assert!(hand.reducer.pen_buttons.is_empty());
+        }
+
+        // The web has a number of its own for it, and Wayland a tool that touches.
+        for (kind, button) in [
+            (TabletToolKind::Pen, Other(5)),
+            (TabletToolKind::Eraser, Contact),
+        ] {
+            let event = |state| WindowEvent::PointerButton {
+                device_id: None,
+                state,
+                position: (10.0, 10.0).into(),
+                primary: true,
+                button: ButtonSource::TabletTool {
+                    kind,
+                    button,
+                    data: TabletToolData::default(),
+                },
+                is_macos_activation_click: false,
+            };
+            let mut hand = Hand::new();
+            for state in [Pressed, Released] {
+                let told = hand.reducer.reduce(1.0, &event(state));
+                let Some(WindowEventTranslation::Pointer(
+                    PointerEvent::Down(told) | PointerEvent::Up(told),
+                )) = told
+                else {
+                    panic!("{state:?} is {told:?}")
+                };
+                assert_eq!(told.button, Some(PenEraser));
+            }
         }
     }
 

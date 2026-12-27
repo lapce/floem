@@ -1814,6 +1814,33 @@ mod tests {
         (harness, bars)
     }
 
+    /// Each would otherwise be told of before the next, by a whole update.
+    #[test]
+    fn turns_of_the_wheel_that_come_at_once_take_one_update() {
+        let told = Rc::new(Cell::new(0));
+        let mut harness = HeadlessHarness::open(
+            |_| {
+                let told = told.clone();
+                Scroll::new(Empty::new().style(|s| s.size(50.0, 1000.0).flex_shrink(0.0)))
+                    .on_event_cont(ScrollChanged::listener(), move |_, _| {
+                        told.set(told.get() + 1)
+                    })
+                    .style(|s| s.size(50.0, 90.0))
+            },
+            (100.0, 100.0),
+        );
+        harness.settle().unwrap();
+        told.set(0);
+        harness.queue_events(true);
+        for turn in 0..10 {
+            // The harness has the mouse move before each.
+            harness.scroll(25.0 + f64::from(turn), 50.0, 0.0, -5.0);
+        }
+        harness.queue_events(false);
+        harness.settle().unwrap();
+        assert_eq!(told.get(), 1);
+    }
+
     #[test]
     fn the_vertical_handle_is_drawn_at_its_rect() {
         use crate::paint::PaintEntry;

@@ -619,7 +619,6 @@ impl WindowHandle {
     /// set, told, took away or gave the focus to. The style, the layout and the paint are one for
     /// all of them, but where the next one goes by them.
     pub(crate) fn input(&mut self, event: Event) {
-        let is_wheel = matches!(event, Event::PointerWheel(_));
         let key_up = match &event {
             Event::Key(key) if !key.state.is_down() => Some(key.code),
             _ => None,
@@ -628,7 +627,6 @@ impl WindowHandle {
             self.event(event);
             self.settle_input();
         }
-        self.last_input_was_wheel = is_wheel;
         if let Some(code) = key_up {
             self.window_state.trigger_goes_up(code);
         }
@@ -645,6 +643,10 @@ impl WindowHandle {
         } else if matches!(event, Event::Key(_) | Event::Ime(_)) && self.waits_for_style(event) {
             self.settle_styles(MAX_UPDATE_ROUNDS);
             self.settle_input();
+        }
+        // The mouse can move a little while its wheel turns.
+        if !matches!(event, Event::Pointer(PointerEvent::Move(_))) {
+            self.last_input_was_wheel = matches!(event, Event::PointerWheel(_));
         }
         !self.closing
     }
