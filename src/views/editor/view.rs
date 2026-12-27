@@ -1557,7 +1557,7 @@ mod tests {
 
     use floem_editor_core::{
         buffer::rope_text::RopeText,
-        command::MoveCommand,
+        command::{EditCommand, MoveCommand},
         cursor::{CursorAffinity, CursorMode},
         editor::EditType,
         mode::{Mode, VisualMode},
@@ -2565,6 +2565,64 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// An edit drops all layouts, and the end of the text holds the view back.
+    #[test]
+    fn a_caret_that_types_at_the_end_of_wrapped_text_stays_in_view() {
+        for words in [6, 20, 60] {
+            for height in [200.0, 300.0, 500.0] {
+                let root = TestRoot::new();
+                let line = "some words ".repeat(words);
+                let view = TextEditor::new(vec![line; 30].join("\n"))
+                    .editor_style(|s| s.wrap_method(WrapMethod::EditorWidth))
+                    .style(|s| s.size_full());
+                let ed = view.editor().clone();
+                let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, height);
+                harness.settle().unwrap();
+                let end = Selection::caret(ed.text().len(), CursorAffinity::Backward);
+                ed.cursor.update(|cursor| cursor.set_insert(end));
+                harness.settle().unwrap();
+                for letter in "\nabc def\n\nmore of it".chars() {
+                    match letter {
+                        '\n' => drop(ed.doc().run_command(
+                            &ed,
+                            &Command::Edit(EditCommand::InsertNewLine),
+                            None,
+                            Modifiers::empty(),
+                        )),
+                        letter => ed.receive_char(&letter.to_string()),
+                    }
+                    harness.settle().unwrap();
+                    assert_caret_in_view(&ed, &format!("{words} words, {height}, {letter:?}"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_caret_that_goes_into_a_line_wider_than_those_seen_is_in_view() {
+        let wide = "a wide line that is wider than the editor by far, some words more";
+        let root = TestRoot::new();
+        let text = "short\n".repeat(100) + wide + "\nshort";
+        let end = text.find(wide).unwrap() + wide.len();
+        let view = TextEditor::new(text)
+            .editor_style(|s| s.wrap_method(WrapMethod::None))
+            .style(|s| s.size_full());
+        let ed = view.editor().clone();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+        harness.settle().unwrap();
+        ed.cursor
+            .update(|cursor| cursor.set_insert(Selection::caret(end, CursorAffinity::Forward)));
+        harness.settle().unwrap();
+        let caret = cursor_caret(&ed, end, false, CursorAffinity::Forward);
+        let view = ed.viewport.get_untracked();
+        assert!(
+            view.x0 <= caret.x && caret.x + caret.width <= view.x1,
+            "{} {view:?}",
+            caret.x
+        );
+        assert_caret_in_view(&ed, "the wide line");
     }
 
     #[test]
