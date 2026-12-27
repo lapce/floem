@@ -19,7 +19,7 @@ pub fn clipboard_view() -> impl IntoView {
             "Copy from input",
             Stack::horizontal()
                 .children((
-                    TextInput::new(text1).style(|s| s.width_full().min_width(150)),
+                    TextInput::new_rw(text1).style(|s| s.width_full().min_width(150)),
                     Button::new()
                         .children("Copy")
                         .style(|s| s.flex_shrink(0.0))

@@ -728,7 +728,7 @@ mod leaving_tests {
         let root = TestRoot::new();
         let view = Stack::new().children_from(
             move || n.get(),
-            |n| TextInput::new(RwSignal::new(n.to_string())),
+            |n| TextInput::new_rw(RwSignal::new(n.to_string())),
         );
         let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
         for i in 1..4 {

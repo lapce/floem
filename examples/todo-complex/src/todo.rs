@@ -128,7 +128,7 @@ impl IntoView for TodoState {
             // TODO: is this necessary anymore? I think it was here because of mistakes in the old event dispatch
             .on_event_stop(listener::KeyDown, |_, _| {});
 
-        let input = TextInput::new(self.description)
+        let input = TextInput::new_rw(self.description)
             .placeholder("New To-Do")
             .into_view();
         let input_id = input.id();

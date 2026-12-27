@@ -491,7 +491,7 @@ fn an_action_on_a_percent_slider_moves_its_percent() {
 fn a_text_input_reports_its_text_and_placeholder() {
     let root = TestRoot::new();
     let text = RwSignal::new(String::new());
-    let input = TextInput::new(text)
+    let input = TextInput::new_rw(text)
         .placeholder("Name")
         .style(|s| s.width(200.0));
     let mut harness = HeadlessHarness::new_with_size(root, input, 400.0, 400.0);
@@ -515,7 +515,7 @@ fn a_text_input_reports_its_text_and_placeholder() {
 fn set_value_and_replace_selected_text_write_a_text_inputs_signal() {
     let root = TestRoot::new();
     let text = RwSignal::new("old".to_string());
-    let input = TextInput::new(text).style(|s| s.width(200.0));
+    let input = TextInput::new_rw(text).style(|s| s.width(200.0));
     let mut harness = HeadlessHarness::new_with_size(root, input, 400.0, 400.0);
 
     act_on_role(
@@ -559,7 +559,7 @@ fn set_value_and_replace_selected_text_write_a_text_inputs_signal() {
 fn replace_selected_text_leaves_the_caret_after_the_inserted_text() {
     let root = TestRoot::new();
     let text = RwSignal::new(String::new());
-    let input = TextInput::new(text).style(|s| s.width(200.0));
+    let input = TextInput::new_rw(text).style(|s| s.width(200.0));
     let mut harness = HeadlessHarness::new_with_size(root, input, 400.0, 400.0);
 
     for piece in ["ab", "cd"] {
@@ -578,7 +578,7 @@ fn replace_selected_text_leaves_the_caret_after_the_inserted_text() {
 fn replace_selected_text_replaces_the_selection() {
     let root = TestRoot::new();
     let text = RwSignal::new("abc".to_string());
-    let input = TextInput::new(text).style(|s| s.width(200.0).keyboard_navigable());
+    let input = TextInput::new_rw(text).style(|s| s.width(200.0).keyboard_navigable());
     let id = input.id();
     let mut harness = HeadlessHarness::new_with_size(root, input, 400.0, 400.0);
     id.request_focus();
@@ -600,6 +600,19 @@ fn replace_selected_text_replaces_the_selection() {
         Some(ActionData::Value("xyz".into())),
     );
     assert_eq!(text.get_untracked(), "xyz");
+
+    harness.key_press(
+        Key::Named(NamedKey::ArrowLeft),
+        Code::ArrowLeft,
+        Modifiers::SHIFT,
+    );
+    act_on_role(
+        &mut harness,
+        Role::TextInput,
+        Action::ReplaceSelectedText,
+        Some(ActionData::Value("".into())),
+    );
+    assert_eq!(text.get_untracked(), "xy");
 }
 
 #[test]

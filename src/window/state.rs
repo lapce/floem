@@ -253,6 +253,8 @@ pub struct WindowState {
 
     /// Tracking for views that have a visual position listener
     pub(crate) listeners: FxHashMap<crate::event::listener::EventListenerKey, Vec<ViewId>>,
+    /// Goes up once an event and all the messages it set off are through.
+    pub(crate) turn: u64,
     /// Whether a view began to listen for something since the last layout: it may have no place
     /// yet.
     pub(crate) has_new_listeners: bool,
@@ -376,6 +378,7 @@ impl WindowState {
             needs_box_tree_from_layout: true,
             needs_box_tree_commit: true,
             listeners: FxHashMap::default(),
+            turn: 0,
             has_new_listeners: false,
             views_needing_box_tree_update: FxHashSet::default(),
             focus_nav_cache: FocusNavCache::default(),

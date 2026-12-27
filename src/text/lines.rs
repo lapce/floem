@@ -341,6 +341,11 @@ impl TextLines {
         self.width
     }
 
+    #[cfg(test)]
+    pub fn with_layout<O>(&self, line: usize, with: impl FnOnce(&TextLayout) -> O) -> O {
+        with(&self.found(line).line.layout.borrow())
+    }
+
     /// The text's length.
     pub fn len(&self) -> usize {
         self.tree.info().bytes
@@ -357,6 +362,14 @@ impl TextLines {
     pub fn size(&self) -> Size {
         let sums = self.tree.info();
         Size::new(sums.width, sums.height)
+    }
+
+    /// The top and height of the box that `edge` gives, from the first line to the last.
+    pub fn text_box_at(&self, edge: TextBoxEdge) -> (f32, f32) {
+        let (first, last) = (self.found(0), self.found(self.line_count() - 1));
+        let top = first.line.layout.borrow().text_box_at(edge).0;
+        let (last_top, height) = last.line.layout.borrow().text_box_at(edge);
+        (top, last.top() as f32 + last_top + height - top)
     }
 
     /// The line `offset` is in, by its number. The text's end is in the last one.
@@ -1450,6 +1463,56 @@ pub(super) mod tests {
                 worst = worst.max(NODES_LOOKED_AT.get());
             }
             assert!(worst <= most, "{worst} nodes of {count} lines");
+        }
+    }
+
+    #[test]
+    fn the_letter_under_a_point_is_a_whole_one_in_its_row() {
+        // A flag, a family, accents, Hebrew with points, and two that the layout takes apart.
+        let text = "one \u{1f1ec}\u{1f1e7} two \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} \
+                    e\u{301}\u{323} \u{5e9}\u{5c1}\u{5b8}\u{5dc} x\u{903} a\u{e33} three four";
+        for center_edge in [TextBoxEdge::LineBox, TextBoxEdge::XHeight] {
+            let mut style = sized(14.0, 3.0);
+            style.center_edge = center_edge;
+            let lines = TextLines::new(&Rope::from(text), style, Some(60.0));
+            assert!(lines.row_count() > 3);
+            let mut boxes = Vec::new();
+            for (start, letter) in text.grapheme_indices(true) {
+                let of_letter = start..start + letter.len();
+                lines.selection_boxes(of_letter, 0.0..f64::INFINITY, |rect| {
+                    boxes.push((start, rect));
+                });
+            }
+            let mut asked = std::collections::BTreeSet::new();
+            // A space at a row's end has no box in the row.
+            for (start, rect) in boxes.iter().filter(|(_, rect)| rect.width() > 1.0) {
+                for share in [0.2, 0.5, 0.8] {
+                    let x = rect.x0 + rect.width() * share;
+                    let point = Point::new(x, rect.center().y);
+                    // The accents of some fonts reach over the letter before.
+                    let is_of_two = boxes
+                        .iter()
+                        .any(|(other, rect)| other != start && rect.contains(point));
+                    if !is_of_two {
+                        asked.insert(start);
+                        let found = lines.letter_at(point);
+                        assert_eq!(found, *start, "at {share}, {center_edge:?}");
+                    }
+                }
+            }
+            assert!(asked.len() > 20, "{asked:?}");
+        }
+    }
+
+    #[test]
+    fn the_letter_behind_a_row_is_its_last_and_not_its_break() {
+        for text in ["one\ntwo", "one\u{2028}two"] {
+            let lines = TextLines::new(&Rope::from(text), style(None), None);
+            for (row, letter) in [(0, 2), (1, text.len() - 1)] {
+                let row = lines.row(row);
+                let behind = Point::new(500.0, (row.top + row.bottom) / 2.0);
+                assert_eq!(lines.letter_at(behind), letter, "{text:?}");
+            }
         }
     }
 }

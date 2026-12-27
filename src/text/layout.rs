@@ -3003,4 +3003,16 @@ mod tests {
             assert_eq!(shown(&without), shown(&before), "{what}, last");
         }
     }
+
+    #[test]
+    fn the_letter_under_a_point_is_found_below_the_box_top() {
+        for edge in [TextBoxEdge::LineBox, TextBoxEdge::Cap, TextBoxEdge::XHeight] {
+            let attrs = Attrs::new().line_height(LineHeightValue::Normal(3.0));
+            let mut layout = TextLayout::new_with_text("one\ntwo", AttrsList::new(attrs), None);
+            layout.set_text_box_edge(edge);
+            let row = layout.visual_line_metrics(1).expect("a second row");
+            let point = Point::new(1.0, f64::from(row.top) + 1.0);
+            assert_eq!(layout.letter_at(point), Some(4), "{edge:?}");
+        }
+    }
 }

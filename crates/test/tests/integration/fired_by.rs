@@ -76,7 +76,7 @@ fn an_event_is_heard_on_the_views_it_names_and_on_any_view() {
             |_, taken: &DropdownAccept<u8>| _ = taken.value.count_ones(),
         )
         .on_event_cont(DropdownOpenChanged::listener(), |_, _| {});
-    TextInput::new(RwSignal::new(String::new()))
+    TextInput::new_rw(RwSignal::new(String::new()))
         .on_event_cont(TextInputEnter::listener(), |_, _| {})
         .on_event_cont(listener::TextOverflowChanged, |_, _| {});
     "a string is a label".on_event_cont(listener::TextOverflowChanged, |_, _| {});

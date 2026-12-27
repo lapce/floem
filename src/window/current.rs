@@ -161,6 +161,7 @@ pub(crate) mod tests {
     use crate::platform::Duration;
     use crate::prelude::*;
     use crate::timer::Timer;
+    #[cfg(feature = "editor")]
     use crate::views::TextEditor;
     use crate::views::dropdown::Dropdown;
     use crate::window::MockWindow;
@@ -543,7 +544,8 @@ pub(crate) mod tests {
                 .on_click(move |_| shown.set(false))
                 .style(|s| s.hover(|s| s.color(palette::css::RED)))
                 .animation(|a| a.duration(Duration::from_millis(5))),
-            TextInput::new(text).placeholder("name"),
+            TextInput::new_rw(text).placeholder("name"),
+            #[cfg(feature = "editor")]
             TextEditor::new("fn main() {}\n"),
             Checkbox::new(move || shown.get()),
             Dropdown::new(|| 1, 0..3),

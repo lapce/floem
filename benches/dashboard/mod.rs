@@ -174,7 +174,7 @@ impl Dashboard {
                     .background(css::WHITE_SMOKE)
             });
 
-        let search_box = TextInput::new(search).style(|s| s.width(240.0));
+        let search_box = TextInput::new_rw(search).style(|s| s.width(240.0));
         let search_box_id = search_box.view_id();
         let sort_button = Label::new(move || {
             if ascending.get() {

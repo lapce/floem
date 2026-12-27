@@ -121,6 +121,7 @@ pub use overlay::*;
 mod stack;
 pub use stack::*;
 
+mod text_edit;
 mod text_input;
 pub use text_input::*;
 

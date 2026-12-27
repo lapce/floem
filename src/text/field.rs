@@ -204,6 +204,10 @@ impl TextField {
         self.put_in(text, EditType::Paste)
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the text of many lines comes next")
+    )]
     pub fn insert_break(&mut self) -> bool {
         self.replace_selected("\n", EditType::InsertNewline)
     }
@@ -816,6 +820,10 @@ mod tests {
         assert_eq!(shown(&field), "a\nb|");
         assert!(field.undo());
         assert_eq!(shown(&field), "<one two three|");
+        field.replace_all("a");
+        field.type_text("b");
+        assert!(field.undo());
+        assert_eq!(shown(&field), "a|", "what is typed next is its own step");
         assert!(field.replace_all(""));
         assert_eq!(shown(&field), "|");
         assert!(!field.replace_all(""));
@@ -1234,6 +1242,15 @@ mod tests {
             assert_eq!(shown(&field), before);
         }
 
+        // What is typed behind it goes on with that step.
+        let mut goes_on = field(before);
+        goes_on.set_preedit(preedit("ni"));
+        goes_on.commit("\u{4f60}");
+        goes_on.type_text("x");
+        assert_eq!(shown(&goes_on), "one \u{4f60}x| three");
+        goes_on.undo();
+        assert_eq!(shown(&goes_on), before);
+
         let mut given_up = field(before);
         given_up.set_preedit(preedit("ni"));
         given_up.set_preedit(None);
@@ -1257,6 +1274,16 @@ mod tests {
             assert!(!puts_in(&mut field));
             assert_eq!(shown(&field), "<one|");
         }
+    }
+
+    #[test]
+    fn nothing_typed_commits_a_preedit() {
+        let mut field = field("a |b");
+        assert!(!field.type_text(""));
+        field.set_preedit(preedit("ni"));
+        assert!(field.type_text(""), "the text changed");
+        assert_eq!(shown(&field), "a ni|b");
+        assert_eq!(field.preedit(), None);
     }
 
     #[test]

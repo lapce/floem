@@ -1423,7 +1423,7 @@ mod tests {
             }),
             widget("text input", vec![typed("a", Code::KeyA)], |worked| {
                 let text = RwSignal::new("text".to_string());
-                TextInput::new(text)
+                TextInput::new_rw(text)
                     .on_event_cont(listener::KeyUp, move |_, _| {
                         worked.set(text.get_untracked() != "text")
                     })

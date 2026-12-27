@@ -69,13 +69,12 @@ pub fn app_view() -> impl IntoView {
     let mode_picker = Stack::horizontal()
         .children(FlightMode::iter().map(move |fm| RadioButton::new_rw(fm, flight_mode).label(fm)));
 
-    let start_date_input =
-        TextInput::new(start_text)
-            .placeholder("Start date")
-            .style(move |s: Style| {
-                s.apply_if(!start_date_is_valid(), |s| s.background(palette::css::RED))
-            });
-    let return_date_input = TextInput::new(return_text)
+    let start_date_input = TextInput::new_rw(start_text)
+        .placeholder("Start date")
+        .style(move |s: Style| {
+            s.apply_if(!start_date_is_valid(), |s| s.background(palette::css::RED))
+        });
+    let return_date_input = TextInput::new_rw(return_text)
         .placeholder("Return date")
         .style(move |s: Style| {
             s.set_disabled(!return_text_is_enabled())

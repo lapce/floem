@@ -1,59 +1,21 @@
 #![deny(missing_docs)]
-use crate::event::KeyEvent;
-use crate::style::PropExtractorExt;
-use crate::{
-    Clipboard, ViewId, WindowState, custom_event,
-    event::{EventPropagation, FocusEvent, ImeEvent, Phase, RouteKind},
-    prop_extractor,
-    reactive::RwSignal,
-    style::{
-        FontFamily, FontProps, FontStyle, FontWeight, SelectionStyle, Style, StyleClass,
-        TextAlignProp, TextBoxEdgeProp, TextCenterEdgeProp, TextColor,
-    },
-    style_class,
-    timer::Timer,
-    view::LayoutNodeCx,
-};
-use floem_reactive::{Effect, SignalGet, SignalTrack, SignalUpdate, SignalWith};
+use std::any::Any;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
-use floem_renderer::Renderer;
-use taffy::Dimension;
-use ui_events::keyboard::{Key, KeyState, KeyboardEvent, Modifiers, NamedKey};
-use ui_events::pointer::{PointerButton, PointerButtonEvent, PointerEvent};
-use unicode_segmentation::UnicodeSegmentation;
-
-use crate::{peniko::color::palette, view::View};
-
-use std::{any::Any, ops::Range};
-
-use crate::app::headless::now_here;
-use crate::platform::{Duration, Instant};
-#[derive(Clone)]
-/// An IME preedit
-struct Preedit {
-    /// preedit string
-    pub text: String,
-    /// where the cursor is for the preedit
-    pub cursor: Option<(usize, usize)>,
-    /// the offset
-    pub offset: usize,
-}
-
-use crate::{
-    style::TextOverflow,
-    text::{Affinity, Attrs, AttrsList, FamilyOwned, TextLayoutState, TextSelection},
-};
-
-use peniko::Brush;
-use peniko::kurbo::{Point, Rect, Size};
-use std::{cell::RefCell, rc::Rc};
-
-use crate::{
-    context::{EventCx, UpdateCx},
-    event::Event,
-};
+use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+use peniko::kurbo::Point;
+use taffy::AvailableSpace;
+use ui_events::keyboard::{Key, KeyState, KeyboardEvent, NamedKey};
 
 use super::Decorators;
+use super::text_edit::{Place, TextEdit};
+use crate::context::{EventCx, PaintCx, StyleCx, UpdateCx};
+use crate::event::{
+    Event, EventPropagation, KeyEvent, Phase, Phases, RouteKind, TextOverflowChanged,
+};
+use crate::view::{IntoText, IntoValue, LayoutNodeCx, View};
+use crate::{ViewId, custom_event, style_class};
 
 style_class!(
     /// The style class that is applied to all `TextInput` views.
@@ -64,1211 +26,310 @@ style_class!(
     pub PlaceholderTextClass
 );
 
-prop_extractor! {
-    Extractor {
-        color: TextColor,
-        text_align: TextAlignProp,
-        text_box_edge: TextBoxEdgeProp,
-        text_center_edge: TextCenterEdgeProp,
-    }
-}
+/// Fired at a [`TextInput`] when the user changes its text, carrying the new text.
+///
+/// Not fired when the input follows a change in what its `value` closure reads.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct TextInputChanged(String);
 
-prop_extractor! {
-    PlaceholderStyle {
-        pub color: TextColor,
-        //TODO: pub font_size: FontSize,
-        pub font_weight: FontWeight,
-        pub font_style: FontStyle,
-        pub font_family: FontFamily,
-        pub text_align: TextAlignProp,
-    }
-}
+custom_event!(TextInputChanged for TextInput, String, |changed| &changed.0);
 
-/// Holds text buffer of InputText view.
-struct BufferState {
-    buffer: RwSignal<String>,
-    last_buffer: String,
-}
+/// Fired at a [`TextInput`] when Enter is pressed in it, carrying its text. See
+/// [`TextInput::on_enter`].
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct TextInputEnter(String);
 
-impl BufferState {
-    fn update(&mut self, update: impl FnOnce(&mut String)) {
-        self.buffer.update(|s| {
-            let last = s.clone();
-            update(s);
-            self.last_buffer = last;
-        });
-    }
+custom_event!(TextInputEnter for TextInput, String, |enter| &enter.0);
 
-    fn get_untracked(&self) -> String {
-        self.buffer.get_untracked()
-    }
+/// How far the caret is kept from the ends of what is shown of a text that does not fit.
+const CARET_MARGIN: f64 = 10.0;
 
-    fn with_untracked<T>(&self, f: impl FnOnce(&String) -> T) -> T {
-        self.buffer.with_untracked(f)
-    }
-}
-
-/// Fired at a [`TextInput`] when Enter is pressed in it. See [`TextInput::on_enter`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct TextInputEnter;
-
-custom_event!(TextInputEnter for TextInput);
-
-/// A line of text the user can edit, held in a signal.
+/// A line of text the user can edit.
 ///
 /// ```rust
 /// # use floem::prelude::*;
 /// let name = RwSignal::new(String::new());
-/// TextInput::new(name)
+/// TextInput::new(move || name.get())
 ///     .placeholder("Your name")
-///     .on_enter(move || println!("{}", name.get_untracked()));
+///     .on_change(move |text| name.set(text))
+///     .on_enter(|text| println!("{text}"));
+/// // the same, with the signal written for you
+/// TextInput::new_rw(name).placeholder("Your name");
 /// ```
 ///
-/// [`on_enter`](TextInput::on_enter) is the short name for listening for [`TextInputEnter`]. The
-/// signal tells of each edit.
-pub struct TextInput {
-    id: ViewId,
-    buffer: BufferState,
-    /// Optional text shown when the text input buffer is empty.
-    placeholder_text: Option<String>,
-    placeholder_style: PlaceholderStyle,
-    selection_style: SelectionStyle,
-    preedit: Option<Preedit>,
-    // Index of where are we in the main buffer, in bytes.
-    cursor_glyph_idx: usize,
-    // This can be retrieved from the glyph, but we store it for efficiency.
-    cursor_x: f64,
-    /// Layout data containing text layouts and overflow handling logic
-    layout_data: Rc<RefCell<TextLayoutState>>,
-    /// Horizontal scroll offset for text that overflows the visible area
-    scroll_offset: f64,
-    selection: Option<TextSelection>,
-    style: Extractor,
-    font: FontProps,
-    cursor_width: f64, // TODO: make this configurable
-    is_focused: bool,
-    last_pointer_down: Point,
-    last_cursor_action_on: Instant,
-    last_ime_cursor_area: Option<(Point, Size)>,
-    text_node: Option<taffy::NodeId>,
-    layout_node: Option<taffy::NodeId>,
-    cursor_blink_timer: Option<Timer>,
-}
-
-/// Type of cursor movement in navigation.
-#[derive(Clone, Copy, Debug)]
-#[doc(hidden)]
-pub enum Movement {
-    /// Move by a glyph.
-    Glyph,
-    /// Move by a word.
-    Word,
-    /// Move by a line.
-    Line,
-}
-
-/// Type of text direction in the file.
-#[derive(Clone, Copy, Debug)]
-enum TextDirection {
-    /// Text direction from left to right.
-    Left,
-    /// Text direction from right to left.
-    Right,
-}
-
-/// Creates a [TextInput] view. This can be used for basic text input.
-/// ### Examples
+/// [`on_change`](TextInput::on_change) and [`on_enter`](TextInput::on_enter) are the short names
+/// for listening for [`TextInputChanged`] and [`TextInputEnter`]; listen for those events with
+/// [`Decorators::on_event`] when the handler needs the [`EventCx`].
+///
+/// ## Whose text it is
+///
+/// The input holds its text. When what `value` reads is set, the input asks for the value again,
+/// and takes it over if it differs from the text. So an app that does nothing on a change leaves
+/// what is typed in the input, one that sets another text has that shown, and one that refuses the
+/// change sets its old text again. A `Memo` between the two hides such a refusal: its value stays
+/// the same, so the input does not ask for it.
+///
+/// ```rust
+/// # use floem::prelude::*;
+/// // Only capitals.
+/// let code = RwSignal::new(String::new());
+/// TextInput::new(move || code.get()).on_change(move |text| code.set(text.to_uppercase()));
+/// ```
+///
+/// A text that is set in answer to a change, before anything else happens, is undone in one step
+/// with that change. Any other text that the app sets empties the history of undo.
+///
+/// The text has no line breaks: those at the ends of what is set, typed or pasted are dropped, and
+/// each one between is a space.
+///
+/// ## Looks
+///
+/// The input has [`TextInputClass`], and its placeholder is styled by [`PlaceholderTextClass`]
+/// within the input's style.
+///
 /// ```rust
 /// # use floem::prelude::*;
 /// # use floem::prelude::palette::css;
-/// # use floem::text::FontWeight;
 /// # use floem::style::SelectionCornerRadius;
-/// # use floem::views::TextInput;
-/// // Create empty `String` as a text buffer in the read-write signal
-/// let text = RwSignal::new(String::new());
-/// // Create simple text imput from it
-/// let simple = TextInput::new(text)
-///     // Optional placeholder text
-///     .placeholder("Placeholder text")
-///     // Width of the text widget
-///     .style(|s| s
-///         .width(250.)
-///         // Enable keyboard navigation on the widget
-///         .focusable()
-///      );
-///
-/// // Stylized text example:
-/// let stylized = TextInput::new(text)
-///     .placeholder("Placeholder text")
-///     .style(|s| s
+/// # let text = RwSignal::new(String::new());
+/// TextInput::new_rw(text).placeholder("Search").style(|s| {
+///     s.width(250.0)
 ///         .border(1.5)
-///         .width(250.0)
-///         .background(css::LIGHT_GRAY)
-///         .border_radius(15.0)
-///         .border_color(css::DIM_GRAY)
-///         .padding(10.0)
-///         // Styles applied on widget pointer hover.
-///         .hover(|s| s.background(css::LIGHT_GRAY.multiply_alpha(0.5)).border_color(css::DARK_GRAY))
+///         .focus(|s| s.border_color(css::SKY_BLUE))
 ///         .set(SelectionCornerRadius, 4.0)
-///         // Styles applied when widget holds the focus.
-///         .focus(|s| s
-///             .border_color(css::SKY_BLUE)
-///             // Styles applied on widget pointer hover when focused.
-///             .hover(|s| s.border_color(css::SKY_BLUE))
-///         )
-///         // Apply class and override some of its styles.
-///         .class(PlaceholderTextClass, |s| s
-///             .color(css::SKY_BLUE)
-///             .font_style(floem::text::FontStyle::Italic)
-///             .font_weight(FontWeight::BOLD)
-///         )
-///         .font_family("monospace".to_owned())
-///         .focusable()
-///     );
+///         .class(PlaceholderTextClass, |s| s.color(css::SKY_BLUE))
+/// });
 /// ```
-/// ### Reactivity
-/// The view is reactive and will track updates on buffer signal.
-/// ### Info
-/// For more advanced editing see [TextEditor](super::text_editor::TextEditor).
+pub struct TextInput {
+    id: ViewId,
+    edit: Rc<RefCell<TextEdit>>,
+    /// How far the text is scrolled to the left.
+    scrolled: Cell<f64>,
+    text_node: taffy::NodeId,
+}
+
+/// Creates a [TextInput] view that shows and writes a signal.
 #[doc(hidden)]
-#[deprecated(since = "0.3.0", note = "use `TextInput::new(buffer)` instead")]
+#[deprecated(since = "0.3.0", note = "use `TextInput::new_rw(buffer)` instead")]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn text_input(buffer: RwSignal<String>) -> TextInput {
-    TextInput::new(buffer)
+    TextInput::new_rw(buffer)
 }
-
-pub(crate) enum TextCommand {
-    SelectAll,
-    Copy,
-    Paste,
-    Cut,
-    None,
-}
-use ui_events::keyboard::Code;
-
-impl From<&KeyboardEvent> for TextCommand {
-    fn from(event: &KeyboardEvent) -> Self {
-        #[cfg(target_os = "macos")]
-        match (event.modifiers, event.code) {
-            (Modifiers::META, Code::KeyA) => Self::SelectAll,
-            (Modifiers::META, Code::KeyC) => Self::Copy,
-            (Modifiers::META, Code::KeyX) => Self::Cut,
-            (Modifiers::META, Code::KeyV) => Self::Paste,
-            _ => Self::None,
-        }
-        #[cfg(not(target_os = "macos"))]
-        match (event.modifiers, event.code) {
-            (Modifiers::CONTROL, Code::KeyA) => Self::SelectAll,
-            (Modifiers::CONTROL, Code::KeyC) => Self::Copy,
-            (Modifiers::CONTROL, Code::KeyX) => Self::Cut,
-            (Modifiers::CONTROL, Code::KeyV) => Self::Paste,
-            _ => Self::None,
-        }
-    }
-}
-
-/// Determines if motion should be word based.
-fn get_word_based_motion(event: &KeyboardEvent) -> Option<Movement> {
-    #[cfg(not(target_os = "macos"))]
-    return event
-        .modifiers
-        .contains(Modifiers::CONTROL)
-        .then_some(Movement::Word);
-
-    #[cfg(target_os = "macos")]
-    return event
-        .modifiers
-        .contains(Modifiers::ALT)
-        .then_some(Movement::Word)
-        .or(event
-            .modifiers
-            .contains(Modifiers::META)
-            .then_some(Movement::Line));
-}
-
-const CURSOR_BLINK_INTERVAL_MS: u64 = 500;
 
 impl TextInput {
-    /// Creates a [TextInput] view. This can be used for basic text input.
+    /// Creates an input that shows `value`: a text, or a closure returning one, which the input
+    /// follows. See [`IntoValue`].
+    ///
+    /// Each edit fires [`TextInputChanged`]; see [`on_change`](Self::on_change).
     #[cfg_attr(debug_assertions, track_caller)]
-    pub fn new(buffer: RwSignal<String>) -> Self {
+    pub fn new<M>(value: impl IntoValue<String, M>) -> Self {
         let id = ViewId::new();
-
-        Effect::new(move |_| {
-            buffer.track();
-            id.update_state(());
+        let edit = TextEdit::new(id, true, value.into_value(), |text| {
+            Event::new_custom(TextInputChanged(text))
         });
-
-        let mut text_input = Self {
+        let text_node = add_text_node(id, edit.clone());
+        Self {
             id,
-            cursor_glyph_idx: 0,
-            placeholder_text: None,
-            placeholder_style: Default::default(),
-            selection_style: Default::default(),
-            preedit: None,
-            buffer: BufferState {
-                buffer,
-                last_buffer: buffer.get_untracked(),
-            },
-            layout_data: Rc::new(RefCell::new(TextLayoutState::new(Some(id)))),
-            style: Default::default(),
-            font: FontProps::default(),
-            cursor_x: 0.0,
-            selection: None,
-            scroll_offset: 0.0,
-            cursor_width: 1.5,
-            is_focused: false,
-            last_pointer_down: Point::ZERO,
-            last_cursor_action_on: now_here(),
-            last_ime_cursor_area: None,
-            text_node: None,
-            layout_node: None,
-            cursor_blink_timer: None,
-        };
-
-        text_input.update_text_layout();
-        text_input.set_taffy_layout();
-        text_input.class(TextInputClass)
+            edit,
+            scrolled: Cell::new(0.0),
+            text_node,
+        }
+        .class(TextInputClass)
     }
 
-    /// Add placeholder text visible when buffer is empty.
-    /// ```
-    /// # use floem::views::TextInput;
-    /// # use floem_reactive::RwSignal;
-    /// let text = RwSignal::new(String::new());
-    /// let simple = TextInput::new(text)
-    ///     // Optional placeholder text
-    ///     .placeholder("Placeholder text");
-    /// ```
-    /// ### Reactivity
-    /// This method is not reactive.
-    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
-        self.placeholder_text = Some(text.into());
+    /// Creates an input that shows `value` and writes it when the user edits the text.
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn new_rw(value: impl SignalGet<String> + SignalUpdate<String> + Copy + 'static) -> Self {
+        Self::new(move || value.get())
+            .on_event_stop(TextInputChanged::listener(), move |_cx, text| {
+                value.set(text.clone())
+            })
+    }
+
+    /// Shows `text` while the input is empty: text, or a closure returning it, which the
+    /// placeholder follows. See [`IntoText`].
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn placeholder<M>(self, text: impl IntoText<M>) -> Self {
+        self.edit.borrow_mut().follow_placeholder(text.into_text());
+        self.lay_out_again();
         self
     }
 
-    /// Runs `on_enter` each time Enter is pressed in the input.
+    /// Runs `on_change` with the text each time the user edits it, not when the app does.
+    ///
+    /// It is [`on_event_stop`](Decorators::on_event_stop) with [`TextInputChanged`]. Each call
+    /// adds a handler.
+    pub fn on_change(self, on_change: impl Fn(String) + 'static) -> Self {
+        self.on_event_stop(TextInputChanged::listener(), move |_cx, text| {
+            on_change(text.clone())
+        })
+    }
+
+    /// Runs `on_enter` with the text each time Enter is pressed in the input.
     ///
     /// It is [`on_event_stop`](Decorators::on_event_stop) with [`TextInputEnter`]. Each call adds
     /// a handler.
     ///
     /// ```rust
     /// # use floem::prelude::*;
-    /// let name = RwSignal::new(String::new());
-    /// TextInput::new(name).on_enter(move || println!("{}", name.get_untracked()));
+    /// TextInput::new("").on_enter(|text| println!("{text}"));
     /// ```
-    pub fn on_enter(self, on_enter: impl Fn() + 'static) -> Self {
-        self.on_event_stop(TextInputEnter::listener(), move |_, _| on_enter())
+    pub fn on_enter(self, on_enter: impl Fn(String) + 'static) -> Self {
+        self.on_event_stop(TextInputEnter::listener(), move |_cx, text| {
+            on_enter(text.clone())
+        })
     }
 
-    fn set_taffy_layout(&mut self) {
-        let taffy_node = self.id.taffy_node();
-        let taffy = self.id.taffy();
-        let mut taffy = taffy.borrow_mut();
-        let text_node = taffy
-            .new_leaf(taffy::Style {
-                min_size: taffy::Size {
-                    width: taffy::LengthPercentageAuto::length(0.),
-                    height: taffy::LengthPercentageAuto::auto(),
-                },
-                size: taffy::Size {
-                    width: Dimension::percent(1.0),
-                    height: Dimension::percent(1.0),
-                },
-                display: taffy::Display::Block,
-                ..taffy::Style::DEFAULT
-            })
-            .unwrap();
-
-        let layout_fn = TextLayoutState::create_taffy_layout_fn(self.layout_data.clone());
-        let finalize_fn = TextLayoutState::create_finalize_fn(self.layout_data.clone());
-
-        self.text_node = Some(text_node);
-        self.layout_node = Some(taffy_node);
-
-        taffy
-            .set_node_context(
-                text_node,
-                Some(LayoutNodeCx::Custom {
-                    measure: layout_fn,
-                    finalize: Some(finalize_fn),
-                    baseline: None,
-                }),
-            )
-            .unwrap();
-        taffy.set_children(taffy_node, &[text_node]).unwrap();
-    }
-}
-
-impl TextInput {
-    fn mark_text_measure_dirty(&self) {
-        if let Some(text_node) = self.text_node {
-            let _ = self.id.taffy().borrow_mut().mark_dirty(text_node);
-        }
+    fn lay_out_again(&self) {
+        let _ = self.id.taffy().borrow_mut().mark_dirty(self.text_node);
         let _ = self.id.mark_view_layout_dirty();
+        self.id.request_layout();
+        self.id.request_paint();
     }
 
-    fn move_cursor(&mut self, move_kind: Movement, direction: TextDirection) -> bool {
-        match (move_kind, direction) {
-            (Movement::Glyph, TextDirection::Left) => {
-                let untracked_buffer = self.buffer.get_untracked();
-                let mut grapheme_iter = untracked_buffer[..self.cursor_glyph_idx].graphemes(true);
-                match grapheme_iter.next_back() {
-                    None => false,
-                    Some(prev_character) => {
-                        self.cursor_glyph_idx -= prev_character.len();
-                        true
-                    }
-                }
-            }
-            (Movement::Glyph, TextDirection::Right) => {
-                let untracked_buffer = self.buffer.get_untracked();
-                let mut grapheme_iter = untracked_buffer[self.cursor_glyph_idx..].graphemes(true);
-                match grapheme_iter.next() {
-                    None => false,
-                    Some(next_character) => {
-                        self.cursor_glyph_idx += next_character.len();
-                        true
-                    }
-                }
-            }
-            (Movement::Line, TextDirection::Right) => {
-                if self.cursor_glyph_idx < self.buffer.with_untracked(|buff| buff.len()) {
-                    self.cursor_glyph_idx = self.buffer.with_untracked(|buff| buff.len());
-                    return true;
-                }
-                false
-            }
-            (Movement::Line, TextDirection::Left) => {
-                if self.cursor_glyph_idx > 0 {
-                    self.cursor_glyph_idx = 0;
-                    return true;
-                }
-                false
-            }
-            (Movement::Word, TextDirection::Right) => self.buffer.with_untracked(|buff| {
-                for (idx, word) in buff.unicode_word_indices() {
-                    let word_end_idx = idx + word.len();
-                    if word_end_idx > self.cursor_glyph_idx {
-                        self.cursor_glyph_idx = word_end_idx;
-                        return true;
-                    }
-                }
-                false
-            }),
-            (Movement::Word, TextDirection::Left) if self.cursor_glyph_idx > 0 => {
-                self.buffer.with_untracked(|buff| {
-                    let mut prev_word_idx = 0;
-                    for (idx, _) in buff.unicode_word_indices() {
-                        if idx < self.cursor_glyph_idx {
-                            prev_word_idx = idx;
-                        } else {
-                            break;
-                        }
-                    }
-                    self.cursor_glyph_idx = prev_word_idx;
-                    true
-                })
-            }
-            (_movement, _dir) => false,
-        }
+    fn text_width(&self) -> f64 {
+        self.edit.borrow().lines().size().width
     }
 
-    fn cursor_visual_idx(&self) -> usize {
-        let Some(preedit) = &self.preedit else {
-            return self.cursor_glyph_idx;
+    fn scroll_to(&self, scrolled: f64) {
+        let most = self.text_width() - self.id.local_content_rect().width();
+        self.scrolled.set(scrolled.min(most).max(0.0));
+    }
+
+    fn scroll_to_caret(&self) {
+        let (caret, margin) = {
+            let edit = self.edit.borrow();
+            // The letter under a pointer that is down stays there.
+            let margin = if edit.is_dragging() {
+                0.0
+            } else {
+                CARET_MARGIN
+            };
+            (edit.caret_rect(Point::ZERO).x0, margin)
         };
-
-        let Some(cursor) = preedit.cursor else {
-            return self.cursor_glyph_idx + preedit.text.len();
-        };
-
-        self.cursor_glyph_idx + cursor.0
+        let width = self.id.local_content_rect().width();
+        let scrolled = self.scrolled.get();
+        self.scroll_to(if caret < scrolled + margin {
+            caret - margin
+        } else if caret > scrolled + width - margin {
+            caret - width + margin
+        } else {
+            scrolled
+        });
     }
 
-    fn get_cursor_rect(&self) -> Rect {
-        if self.layout_node.is_none() || self.text_node.is_none() {
-            return Rect::ZERO;
-        }
-
-        let text_origin = self.get_text_origin();
-        let text_height = self
-            .layout_data
-            .borrow()
-            .with_effective_text_layout(|layout| layout.size().height);
-
-        let cursor_start = Point::new(
-            self.cursor_x - self.scroll_offset + text_origin.x,
-            text_origin.y,
-        );
-
-        Rect::from_points(
-            cursor_start,
-            Point::new(
-                cursor_start.x + self.cursor_width,
-                text_origin.y + text_height,
-            ),
+    /// Where the text stands: the box that the text box edge gives is centred in the content box.
+    fn origin(&self) -> Point {
+        // The box may have grown since.
+        self.scroll_to(self.scrolled.get());
+        let content = self.id.local_content_rect();
+        let edit = self.edit.borrow();
+        let (top, height) = edit.lines().text_box_at(edit.text_box_edge());
+        let above = ((content.height() - f64::from(height)) * 0.5).max(0.0);
+        Point::new(
+            content.x0 - self.scrolled.get(),
+            content.y0 + above - f64::from(top),
         )
     }
 
-    fn scroll(&mut self, offset: f64, visible_width: f64) {
-        self.scroll_offset += offset;
-
-        // Get text width from layout_data
-        let text_width = self
-            .layout_data
-            .borrow()
-            .with_effective_text_layout(|layout| layout.size().width);
-
-        let max_scroll = (text_width - visible_width).max(0.0);
-        self.scroll_offset = self.scroll_offset.max(0.0).min(max_scroll);
-    }
-
-    fn handle_double_click(&mut self, pos_x: f64) {
-        let clicked_glyph_idx = self.hit_byte_index(pos_x);
-        let range = self
-            .buffer
-            .with_untracked(|buff| get_dbl_click_selection(clicked_glyph_idx, buff));
-        if range.start != range.end {
-            self.cursor_glyph_idx = range.end;
-            self.selection = self.selection_from_byte_positions(range.start, range.end);
-        }
-    }
-
-    fn handle_triple_click(&mut self) {
-        self.select_all();
-    }
-
-    fn hit_cursor(&self, pos_x: f64) -> Option<crate::text::Cursor> {
-        if self.layout_node.is_none() || self.text_node.is_none() {
-            return None;
-        }
-
-        let text_loc = self.get_text_origin();
-
-        self.layout_data
-            .borrow()
-            .with_effective_text_layout(|layout| {
-                layout.hit_test(Point::new(pos_x + self.scroll_offset - text_loc.x, 0.0))
-            })
-    }
-
-    fn hit_byte_index(&self, pos_x: f64) -> usize {
-        let Some(cursor) = self.hit_cursor(pos_x) else {
-            return 0;
-        };
-        self.layout_data
-            .borrow()
-            .with_effective_text_layout(|layout| {
-                layout
-                    .selection_text_range(&layout.collapsed_selection(cursor))
-                    .start
-            })
-    }
-
-    fn selection_from_byte_positions(&self, anchor: usize, focus: usize) -> Option<TextSelection> {
-        self.layout_data
-            .borrow()
-            .get_effective_text_layout()
-            .and_then(|layout| layout.selection_from_byte_positions(anchor, focus))
-    }
-
-    fn selection_byte_range(&self) -> Option<Range<usize>> {
-        let selection = self.selection?;
-        self.layout_data
-            .borrow()
-            .get_effective_text_layout()
-            .map(|layout| layout.selection_text_range(&selection))
-    }
-
-    fn update_selection(&mut self, selection_anchor: usize, selection_focus: usize) {
-        let next_selection = if self.selection.is_none() && selection_anchor != selection_focus {
-            self.layout_data
-                .borrow()
-                .get_effective_text_layout()
-                .and_then(|layout| {
-                    layout.begin_selection_from_byte_positions(selection_anchor, selection_focus)
-                })
-        } else {
-            self.selection_from_byte_positions(selection_anchor, selection_focus)
-        };
-        self.selection = next_selection;
-    }
-
-    fn update_ime_cursor_area(&mut self) {
-        if !self.is_focused {
-            return;
-        }
-
-        if self.layout_node.is_none() || self.text_node.is_none() {
-            return;
-        }
-
-        let text_loc = self.get_text_origin();
-        let visual_origin = self.id.visual_origin();
-
-        let pos = Point::new(
-            visual_origin.x + self.cursor_x - self.scroll_offset + text_loc.x,
-            visual_origin.y + text_loc.y,
+    /// After a change of the text or its look, or a move of the caret.
+    fn refresh(&self) {
+        fit(
+            &mut self.edit.borrow_mut(),
+            self.id.local_content_rect().width() as f32,
         );
-
-        let width = self
-            .preedit
-            .as_ref()
-            .map(|preedit| {
-                let start_idx = preedit.offset;
-                let end_idx = start_idx + preedit.text.len();
-
-                self.layout_data
-                    .borrow()
-                    .with_effective_text_layout(|text_layout| {
-                        let start_x = text_layout.cursor_point(start_idx, Affinity::Upstream).x;
-                        let end_x = text_layout.cursor_point(end_idx, Affinity::Upstream).x;
-                        (end_x - start_x).abs()
-                    })
-            })
-            .unwrap_or_default();
-
-        let height = self
-            .layout_data
-            .borrow()
-            .with_effective_text_layout(|layout| layout.size().height);
-        let size = Size::new(width, height);
-
-        if self.last_ime_cursor_area != Some((pos, size)) {
-            self.id.window().set_ime_cursor_area(pos, size);
-            self.last_ime_cursor_area = Some((pos, size));
-        }
+        self.lay_out_again();
     }
 
-    fn commit_preedit(&mut self) -> bool {
-        if let Some(preedit) = self.preedit.take() {
-            self.buffer
-                .update(|buf| buf.insert_str(self.cursor_glyph_idx, &preedit.text));
+    fn show_caret(&self) {
+        self.scroll_to_caret();
+        let origin = self.origin();
+        self.edit.borrow_mut().place_input_window(origin);
+    }
+}
 
-            if self.is_focused {
-                // toggle IME to flush external preedit state
-                self.id.window().set_ime_allowed(false);
-                self.id.window().set_ime_allowed(true);
-                // ime area will be set in compute_layout
-            }
+/// The caret of an input with the focus may have left its view. Comes once all is laid out.
+struct CaretMoved;
 
-            self.update_text_layout();
-            true
-        } else {
-            false
+impl CaretMoved {
+    fn tell(edit: &TextEdit, id: ViewId) {
+        if edit.is_focused() {
+            id.update_state_deferred(Self);
         }
     }
+}
 
-    fn update_text_layout(&mut self) {
-        let buffer_is_empty = self.buffer.with_untracked(|buff| {
-            buff.is_empty() && self.preedit.as_ref().is_none_or(|p| p.text.is_empty())
-        });
+/// Aligns the text within `width` if it fits, and has it in one row if not. Returns whether it
+/// fits.
+fn fit(edit: &mut TextEdit, width: f32) -> bool {
+    edit.set_width(None);
+    let fits = edit.lines().size().width as f32 <= width;
+    if fits && edit.is_aligned() {
+        edit.set_width(Some(width));
+    }
+    fits
+}
 
-        if let (Some(placeholder_text), true) = (&self.placeholder_text, buffer_is_empty) {
-            let attrs_list = self.get_placeholder_text_attrs();
-            let align = self.placeholder_style.text_align();
-
-            let mut layout_data = self.layout_data.borrow_mut();
-            layout_data.set_text_center_edge(self.style.text_center_edge());
-            layout_data.set_text(placeholder_text, attrs_list, align);
-            layout_data.set_text_overflow(TextOverflow::NoWrap(crate::style::NoWrapOverflow::Clip));
-        } else {
-            let attrs_list = self.get_text_attrs();
-            let align = self.style.text_align();
-            self.buffer.with_untracked(|buff| {
-                let preedited;
-                let display_text = if let Some(preedit) = &self.preedit {
-                    let preedit_offset = self.cursor_glyph_idx.min(buff.len());
-
-                    preedited = [
-                        &buff[..preedit_offset],
-                        &preedit.text,
-                        &buff[preedit_offset..],
-                    ]
-                    .concat();
-
-                    &preedited
-                } else {
-                    buff
-                };
-
-                let mut layout_data = self.layout_data.borrow_mut();
-                layout_data.set_text_center_edge(self.style.text_center_edge());
-                layout_data.set_text(display_text, attrs_list, align);
-                layout_data
-                    .set_text_overflow(TextOverflow::NoWrap(crate::style::NoWrapOverflow::Clip));
+fn add_text_node(id: ViewId, edit: Rc<RefCell<TextEdit>>) -> taffy::NodeId {
+    let measured = edit.clone();
+    let overflows = Cell::new(None);
+    let width = Cell::new(0.0);
+    let context = LayoutNodeCx::Custom {
+        measure: Box::new(move |known, available, node, _style, cx| {
+            cx.needs_finalization(node);
+            let mut edit = measured.borrow_mut();
+            edit.set_width(None);
+            let text = edit.lines().size();
+            let width = known.width.unwrap_or(match available.width {
+                AvailableSpace::Definite(width) => width,
+                AvailableSpace::MinContent | AvailableSpace::MaxContent => text.width as f32,
             });
-        }
-
-        self.mark_text_measure_dirty();
-    }
-
-    fn update_cursor_position_and_scroll(&mut self) {
-        // Update cursor position from the text layout
-        let cursor_glyph_pos = self
-            .layout_data
-            .borrow()
-            .with_effective_text_layout(|layout| {
-                layout
-                    .cursor_point(self.cursor_visual_idx(), Affinity::Upstream)
-                    .x
-            });
-        self.cursor_x = cursor_glyph_pos;
-
-        // Update scroll offset using layout context
-        let visible_width = self.id.local_content_rect().size().width;
-        const SCROLL_PADDING: f64 = 10.0;
-
-        let mut scroll_offset = self.scroll_offset;
-
-        // If cursor is too far left, scroll left
-        if self.cursor_x < scroll_offset + SCROLL_PADDING {
-            scroll_offset = (self.cursor_x - SCROLL_PADDING).max(0.0);
-        }
-        // If cursor is too far right, scroll right
-        else if self.cursor_x > scroll_offset + visible_width - SCROLL_PADDING {
-            scroll_offset = self.cursor_x - visible_width + SCROLL_PADDING;
-        }
-
-        // Constrain scroll to valid range
-        let text_width = self
-            .layout_data
-            .borrow()
-            .with_effective_text_layout(|layout| layout.size().width);
-        let max_scroll = (text_width - visible_width).max(0.0);
-        self.scroll_offset = scroll_offset.max(0.0).min(max_scroll);
-    }
-
-    fn font_size(&self) -> f32 {
-        self.font.size() as f32
-    }
-
-    /// Retrieve attributes for the placeholder text.
-    pub fn get_placeholder_text_attrs(&self) -> AttrsList {
-        let mut attrs = Attrs::new().color(
-            self.placeholder_style
-                .color()
-                .unwrap_or(palette::css::BLACK),
-        );
-
-        //TODO:
-        // self.placeholder_style
-        //     .font_size()
-        //     .unwrap_or(self.font_size())
-        attrs = attrs.font_size(self.font_size());
-
-        if let Some(font_style) = self.placeholder_style.font_style() {
-            attrs = attrs.font_style(font_style);
-        } else if let Some(font_style) = self.font.style() {
-            attrs = attrs.font_style(font_style);
-        }
-
-        if let Some(font_weight) = self.placeholder_style.font_weight() {
-            attrs = attrs.weight(font_weight);
-        } else if let Some(font_weight) = self.font.weight() {
-            attrs = attrs.weight(font_weight);
-        }
-
-        let input_font_family = self.font.family().as_ref().map(|font_family| {
-            let family: Vec<FamilyOwned> = FamilyOwned::parse_list(font_family).collect();
-            family
-        });
-
-        let placeholder_font_family =
-            self.placeholder_style
-                .font_family()
-                .as_ref()
-                .map(|font_family| {
-                    let family: Vec<FamilyOwned> = FamilyOwned::parse_list(font_family).collect();
-                    family
-                });
-
-        // Inherit the font family of the text input unless overridden by the placeholder
-        if let Some(font_family) = placeholder_font_family.as_ref() {
-            attrs = attrs.family(font_family);
-        } else if let Some(font_family) = input_font_family.as_ref() {
-            attrs = attrs.family(font_family);
-        }
-
-        AttrsList::new(attrs)
-    }
-
-    /// Retrieve attributes for the text.
-    pub fn get_text_attrs(&self) -> AttrsList {
-        let mut attrs = Attrs::new().color(self.style.color().unwrap_or(palette::css::BLACK));
-
-        attrs = attrs.font_size(self.font_size());
-
-        if let Some(font_style) = self.font.style() {
-            attrs = attrs.font_style(font_style);
-        }
-        let font_family = self.font.family().as_ref().map(|font_family| {
-            let family: Vec<FamilyOwned> = FamilyOwned::parse_list(font_family).collect();
-            family
-        });
-        if let Some(font_family) = font_family.as_ref() {
-            attrs = attrs.family(font_family);
-        }
-        if let Some(font_weight) = self.font.weight() {
-            attrs = attrs.weight(font_weight);
-        }
-        AttrsList::new(attrs)
-    }
-
-    /// Select all text in the buffer.
-    fn select_all(&mut self) {
-        let len = self.buffer.with_untracked(|val| val.len());
-
-        if len == 0 {
-            return;
-        }
-
-        self.cursor_glyph_idx = len;
-
-        // Update cursor position and scroll
-        self.update_cursor_position_and_scroll();
-
-        self.selection = None;
-        self.update_selection(0, len);
-    }
-
-    fn handle_modifier_cmd(&mut self, event: &KeyboardEvent) -> bool {
-        if event.modifiers.is_empty() || event.modifiers == Modifiers::SHIFT {
-            return false;
-        }
-
-        let command = event.into();
-
-        match command {
-            TextCommand::SelectAll => {
-                self.select_all();
-                true
+            taffy::Size {
+                // Room for the caret behind the text.
+                width: width + 1.0,
+                height: known.height.unwrap_or(text.height as f32),
             }
-            TextCommand::Copy => {
-                if let Some(selection) = self.selection_byte_range() {
-                    let selection_txt = self
-                        .buffer
-                        .with_untracked(|buf| buf[selection.clone()].to_string());
-                    let _ = Clipboard::set_contents(selection_txt);
-                }
-                true
+        }),
+        finalize: Some(Box::new(move |_node, layout| {
+            let content = layout.content_box_width();
+            if width.replace(content) != content {
+                CaretMoved::tell(&edit.borrow(), id);
             }
-            TextCommand::Cut => {
-                if let Some(selection) = self.selection_byte_range() {
-                    let selection_txt = self
-                        .buffer
-                        .with_untracked(|buf| buf[selection.clone()].to_string());
-                    let _ = Clipboard::set_contents(selection_txt);
-
-                    self.buffer
-                        .update(|buf| replace_range(buf, selection.clone(), None));
-
-                    self.cursor_glyph_idx = selection.start;
-                    self.selection = None;
-                }
-
-                true
-            }
-            TextCommand::Paste => {
-                let mut clipboard_content = match Clipboard::get_contents() {
-                    Ok(content) => content,
-                    Err(_) => return false,
-                };
-
-                clipboard_content.retain(|c| c != '\r' && c != '\n');
-
-                if clipboard_content.is_empty() {
-                    return false;
-                }
-
-                if let Some(selection) = self.selection_byte_range() {
-                    self.selection = None;
-                    self.buffer.update(|buf| {
-                        replace_range(buf, selection.clone(), Some(&clipboard_content))
-                    });
-
-                    self.cursor_glyph_idx = selection.start + clipboard_content.len();
-                } else {
-                    self.buffer
-                        .update(|buf| buf.insert_str(self.cursor_glyph_idx, &clipboard_content));
-                    self.cursor_glyph_idx += clipboard_content.len();
-                }
-
-                true
-            }
-            TextCommand::None => {
-                self.selection = None;
-                false
-            }
-        }
-    }
-
-    fn handle_key_down(&mut self, window_state: &mut WindowState, event: &KeyboardEvent) -> bool {
-        let handled = match event.key {
-            Key::Character(ref c) if c == " " => {
-                if let Some(selection) = self.selection_byte_range() {
-                    self.buffer
-                        .update(|buf| replace_range(buf, selection.clone(), None));
-                    self.cursor_glyph_idx = selection.start;
-                    self.selection = None;
-                } else {
-                    self.buffer
-                        .update(|buf| buf.insert(self.cursor_glyph_idx, ' '));
-                }
-                self.move_cursor(Movement::Glyph, TextDirection::Right)
-            }
-            Key::Named(NamedKey::Backspace) => {
-                let selection = self.selection_byte_range();
-                if let Some(selection) = selection {
-                    self.cursor_glyph_idx = selection.start;
-                    self.buffer
-                        .update(|buf| replace_range(buf, selection, None));
-                    self.selection = None;
-                    true
-                } else {
-                    let prev_cursor_idx = self.cursor_glyph_idx;
-
-                    self.move_cursor(
-                        get_word_based_motion(event).unwrap_or(Movement::Glyph),
-                        TextDirection::Left,
-                    );
-
-                    if self.cursor_glyph_idx == prev_cursor_idx {
-                        return false;
-                    }
-
-                    self.buffer.update(|buf| {
-                        replace_range(buf, self.cursor_glyph_idx..prev_cursor_idx, None);
-                    });
-                    true
-                }
-            }
-            Key::Named(NamedKey::Delete) => {
-                let selection = self.selection_byte_range();
-                if let Some(selection) = selection {
-                    self.cursor_glyph_idx = selection.start;
-                    self.buffer
-                        .update(|buf| replace_range(buf, selection, None));
-                    self.selection = None;
-                    return true;
-                }
-
-                let prev_cursor_idx = self.cursor_glyph_idx;
-
-                self.move_cursor(
-                    get_word_based_motion(event).unwrap_or(Movement::Glyph),
-                    TextDirection::Right,
+            let overflow = !fit(&mut edit.borrow_mut(), content);
+            if overflows.replace(Some(overflow)) != Some(overflow) {
+                id.route_event(
+                    Event::new_custom(TextOverflowChanged {
+                        is_overflowing: overflow,
+                    }),
+                    RouteKind::Directed {
+                        target: id.element_id(),
+                        phases: Phases::TARGET,
+                    },
                 );
-
-                if self.cursor_glyph_idx == prev_cursor_idx {
-                    return false;
-                }
-
-                self.buffer.update(|buf| {
-                    replace_range(buf, prev_cursor_idx..self.cursor_glyph_idx, None);
-                });
-
-                self.cursor_glyph_idx = prev_cursor_idx;
-                true
             }
-            Key::Named(NamedKey::Escape) => {
-                self.id.clear_focus();
-                true
-            }
-            Key::Named(NamedKey::Enter) => {
-                self.id.route_event(
-                    Event::new_custom(TextInputEnter),
-                    RouteKind::target(self.id.element_id()),
-                );
-                true
-            }
-            Key::Named(NamedKey::End) => {
-                if event.modifiers.contains(Modifiers::SHIFT) {
-                    let selection_start = match &self.selection {
-                        Some(selection_value) => self
-                            .layout_data
-                            .borrow()
-                            .with_effective_text_layout(|layout| {
-                                layout.selection_text_range(selection_value).start
-                            }),
-                        None => self.cursor_glyph_idx,
-                    };
-                    match &self.selection {
-                        Some(_) | None => self
-                            .update_selection(selection_start, self.buffer.get_untracked().len()),
-                    }
-                } else {
-                    self.selection = None;
-                }
-                self.move_cursor(Movement::Line, TextDirection::Right)
-            }
-            Key::Named(NamedKey::Home) => {
-                if event.modifiers.contains(Modifiers::SHIFT) {
-                    let selection_end = match &self.selection {
-                        Some(selection_value) => self
-                            .layout_data
-                            .borrow()
-                            .with_effective_text_layout(|layout| {
-                                layout.selection_text_range(selection_value).end
-                            }),
-                        None => self.cursor_glyph_idx,
-                    };
-                    match &self.selection {
-                        Some(_) | None => self.update_selection(0, selection_end),
-                    }
-                } else {
-                    self.selection = None;
-                }
-                self.move_cursor(Movement::Line, TextDirection::Left)
-            }
-            Key::Named(NamedKey::ArrowLeft) => {
-                let old_glyph_idx = self.cursor_glyph_idx;
+        })),
+        baseline: None,
+    };
 
-                let move_kind = get_word_based_motion(event).unwrap_or(Movement::Glyph);
-                let cursor_moved = self.move_cursor(move_kind, TextDirection::Left);
-
-                if event.modifiers.contains(Modifiers::SHIFT) {
-                    self.move_selection(old_glyph_idx, self.cursor_glyph_idx);
-                } else if let Some(selection) = self.selection.take() {
-                    // clear and jump to the start of the selection
-                    if matches!(move_kind, Movement::Glyph) {
-                        self.cursor_glyph_idx = self
-                            .layout_data
-                            .borrow()
-                            .with_effective_text_layout(|layout| {
-                                layout.selection_text_range(&selection).start
-                            });
-                        window_state.request_paint(self.id);
-                    }
-                }
-
-                cursor_moved
-            }
-            Key::Named(NamedKey::ArrowRight) => {
-                let old_glyph_idx = self.cursor_glyph_idx;
-
-                let move_kind = get_word_based_motion(event).unwrap_or(Movement::Glyph);
-                let cursor_moved = self.move_cursor(move_kind, TextDirection::Right);
-
-                if event.modifiers.contains(Modifiers::SHIFT) {
-                    self.move_selection(old_glyph_idx, self.cursor_glyph_idx);
-                } else if let Some(selection) = self.selection.take() {
-                    // clear and jump to the end of the selection
-                    if matches!(move_kind, Movement::Glyph) {
-                        self.cursor_glyph_idx = self
-                            .layout_data
-                            .borrow()
-                            .with_effective_text_layout(|layout| {
-                                layout.selection_text_range(&selection).end
-                            });
-                        window_state.request_paint(self.id);
-                    }
-                }
-
-                cursor_moved
-            }
-            _ => false,
-        };
-        if handled {
-            return true;
-        }
-
-        match event.key {
-            Key::Character(ref ch) => {
-                let handled_modifier_cmd = self.handle_modifier_cmd(event);
-                if handled_modifier_cmd {
-                    return true;
-                }
-                let non_shift_mask = Modifiers::all().difference(Modifiers::SHIFT);
-                if event.modifiers.intersects(non_shift_mask) {
-                    return false;
-                }
-                self.insert_text(ch)
-            }
-            _ => false,
-        }
-    }
-
-    /// Applies `SetValue` or `ReplaceSelectedText`. Returns whether it was one of them.
-    fn perform_accessibility_action(&mut self, request: &accesskit::ActionRequest) -> bool {
-        let Some(accesskit::ActionData::Value(text)) = &request.data else {
-            return false;
-        };
-        match request.action {
-            accesskit::Action::SetValue => {
-                self.buffer.update(|buf| {
-                    buf.clear();
-                    buf.push_str(text);
-                });
-                self.cursor_glyph_idx = text.len();
-                self.selection = None;
-            }
-            accesskit::Action::ReplaceSelectedText => {
-                if let Some(selection) = self.selection_byte_range() {
-                    self.buffer
-                        .update(|buf| replace_range(buf, selection.clone(), None));
-                    self.cursor_glyph_idx = selection.start;
-                    self.selection = None;
-                }
-                self.buffer
-                    .update(|buf| buf.insert_str(self.cursor_glyph_idx, text));
-                self.cursor_glyph_idx += text.len();
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    fn insert_text(&mut self, ch: &str) -> bool {
-        let selection = self.selection_byte_range();
-        if let Some(selection) = selection {
-            self.buffer
-                .update(|buf| replace_range(buf, selection.clone(), None));
-            self.cursor_glyph_idx = selection.start;
-            self.selection = None;
-        }
-
-        self.buffer
-            .update(|buf| buf.insert_str(self.cursor_glyph_idx, ch));
-        self.move_cursor(Movement::Glyph, TextDirection::Right)
-    }
-
-    fn move_selection(&mut self, old_glyph_idx: usize, curr_glyph_idx: usize) {
-        let new_selection = if let Some(selection) = self.selection_byte_range() {
-            // we're making an assumption that the caret is at the selection's edge
-            // the opposite edge will be our anchor
-            let anchor = if selection.start == old_glyph_idx {
-                selection.end
-            } else {
-                selection.start
-            };
-
-            if anchor < curr_glyph_idx {
-                anchor..curr_glyph_idx
-            } else {
-                curr_glyph_idx..anchor
-            }
-        } else if old_glyph_idx < curr_glyph_idx {
-            old_glyph_idx..curr_glyph_idx
-        } else {
-            curr_glyph_idx..old_glyph_idx
-        };
-
-        self.selection = self.selection_from_byte_positions(new_selection.start, new_selection.end);
-    }
-
-    fn paint_selection_rect(&self, cx: &mut crate::context::PaintCx<'_>) {
-        let cursor_color = self.selection_style.selection_color();
-        let radius = self.selection_style.corner_radius();
-        let selection = if let Some(selection) = self.selection {
-            selection
-        } else if let Some(cursor) = self.preedit.as_ref().and_then(|p| p.cursor) {
-            let start = self.cursor_glyph_idx + cursor.0;
-            let end = self.cursor_glyph_idx + cursor.1;
-            let Some(selection) = self.selection_from_byte_positions(start, end) else {
-                return;
-            };
-            selection
-        } else {
-            return;
-        };
-
-        if self.layout_node.is_none() || self.text_node.is_none() {
-            return;
-        }
-
-        let text_start_point = self.get_text_origin();
-        let selection_origin =
-            Point::new(text_start_point.x - self.scroll_offset, text_start_point.y);
-
-        self.layout_data.borrow().selection_rects_for_selection(
-            &selection,
-            selection_origin,
-            |rect| {
-                // Clipping already handled by traversal.
-                cx.fill(&rect.to_rounded_rect(radius), &cursor_color, 0.0);
+    let (view_node, taffy) = (id.taffy_node(), id.taffy());
+    let mut taffy = taffy.borrow_mut();
+    let text_node = taffy
+        .new_leaf(taffy::Style {
+            min_size: taffy::Size {
+                width: taffy::LengthPercentageAuto::length(0.0),
+                height: taffy::LengthPercentageAuto::auto(),
             },
-        );
-    }
-
-    /// Where the line box is drawn from: it keeps its full height, and the box the text box
-    /// edge gives is centred in the content box.
-    fn get_text_origin(&self) -> Point {
-        let content_rect = self.id.local_content_rect();
-        let edge = self.style.text_box_edge();
-        let mut origin = content_rect.origin();
-        self.layout_data
-            .borrow()
-            .with_effective_text_layout(|layout| {
-                let (top, height) = layout.text_box_at(edge);
-                origin.y +=
-                    ((content_rect.height() - f64::from(height)) * 0.5).max(0.0) - f64::from(top);
-            });
-        origin
-    }
-}
-
-fn replace_range(buff: &mut String, del_range: Range<usize>, replacement: Option<&str>) {
-    assert!(del_range.start <= del_range.end);
-    if !buff.is_char_boundary(del_range.end) {
-        eprintln!("[Floem] Tried to delete range with invalid end: {del_range:?}");
-        return;
-    }
-
-    if !buff.is_char_boundary(del_range.start) {
-        eprintln!("[Floem] Tried to delete range with invalid start: {del_range:?}");
-        return;
-    }
-
-    // Get text after range to delete
-    let after_del_range = buff.split_off(del_range.end);
-
-    // Truncate up to range's start to delete it
-    buff.truncate(del_range.start);
-
-    if let Some(repl) = replacement {
-        buff.push_str(repl);
-    }
-
-    buff.push_str(&after_del_range);
-}
-
-fn get_dbl_click_selection(glyph_idx: usize, buffer: &str) -> Range<usize> {
-    let mut selectable_ranges: Vec<Range<usize>> = Vec::new();
-    let glyph_idx = usize::min(glyph_idx, buffer.len().saturating_sub(1));
-
-    for (idx, word) in buffer.unicode_word_indices() {
-        let word_range = idx..idx + word.len();
-
-        if let Some(prev) = selectable_ranges.last() {
-            if prev.end != idx {
-                // non-alphanumeric char sequence between previous word and current word
-                selectable_ranges.push(prev.end..idx);
-            }
-        } else if idx > 0 {
-            // non-alphanumeric char sequence at the beginning of the buffer(before the first word)
-            selectable_ranges.push(0..idx);
-        }
-
-        selectable_ranges.push(word_range);
-    }
-
-    // left-over non-alphanumeric char sequence at the end of the buffer(after the last word)
-    if let Some(last) = selectable_ranges.last()
-        && last.end != buffer.len()
-    {
-        selectable_ranges.push(last.end..buffer.len());
-    }
-
-    for range in selectable_ranges {
-        if range.contains(&glyph_idx) {
-            return range;
-        }
-    }
-
-    // should reach here only if buffer does not contain any words(only non-alphanumeric characters)
-    0..buffer.len()
+            size: taffy::Size {
+                width: taffy::Dimension::percent(1.0),
+                height: taffy::Dimension::percent(1.0),
+            },
+            display: taffy::Display::Block,
+            ..taffy::Style::DEFAULT
+        })
+        .unwrap();
+    taffy.set_node_context(text_node, Some(context)).unwrap();
+    taffy.set_children(view_node, &[text_node]).unwrap();
+    text_node
 }
 
 impl View for TextInput {
@@ -1278,44 +339,27 @@ impl View for TextInput {
 
     fn semantics(&self, node: &mut accesskit::Node) {
         node.set_role(accesskit::Role::TextInput);
-        node.set_value(self.buffer.buffer.get());
-        if let Some(placeholder) = &self.placeholder_text {
-            node.set_placeholder(placeholder.as_str());
-        }
-        node.add_action(accesskit::Action::SetValue);
-        node.add_action(accesskit::Action::ReplaceSelectedText);
+        self.edit.borrow().semantics(node);
     }
 
     fn debug_name(&self) -> std::borrow::Cow<'static, str> {
-        format!("TextInput: {:?}", self.buffer.get_untracked()).into()
+        format!("TextInput: {:?}", self.edit.borrow().text()).into()
     }
 
-    fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn Any>) {
-        if let Some(timer) = state.downcast_ref::<Timer>() {
-            if self.cursor_blink_timer == Some(*timer) {
-                self.cursor_blink_timer = None;
-            }
+    fn update(&mut self, cx: &mut UpdateCx, state: Box<dyn Any>) {
+        if state.is::<CaretMoved>() {
+            self.show_caret();
+            self.id.request_paint();
             return;
         }
-        if state.downcast::<()>().is_ok() {
-            // Only update recomputation if the state has actually changed
-            let text_updated = self.buffer.buffer.with_untracked(|buf| {
-                let updated = *buf != self.buffer.last_buffer;
-
-                if updated {
-                    self.buffer.last_buffer.clone_from(buf);
-                }
-
-                updated
-            });
-
-            if text_updated {
-                self.update_text_layout();
-                self.id.request_layout();
-                self.id.request_paint();
+        let updated = self.edit.borrow_mut().update(cx, state);
+        match updated {
+            Ok(true) => {
+                self.refresh();
+                CaretMoved::tell(&self.edit.borrow(), self.id);
             }
-        } else {
-            eprintln!("downcast failed");
+            Ok(false) => {}
+            Err(_) => eprintln!("downcast failed"),
         }
     }
 
@@ -1323,327 +367,57 @@ impl View for TextInput {
         if cx.phase != Phase::Target {
             return EventPropagation::Continue;
         }
-
-        let buff_len = self.buffer.with_untracked(|buff| buff.len());
-        // Workaround for cursor going out of bounds when text buffer is modified externally
-        // TODO: find a better way to handle this
-        if self.cursor_glyph_idx > buff_len {
-            self.cursor_glyph_idx = buff_len;
-        }
-
-        let is_handled = if let Some(action) = crate::event::AccessibilityAction::extract(&cx.event)
+        if let Event::Key(KeyEvent {
+            event:
+                KeyboardEvent {
+                    state: KeyState::Down,
+                    key: Key::Named(NamedKey::Enter),
+                    ..
+                },
+            ..
+        }) = &cx.event
+            && cx.window_state.is_focused(self.id)
+            && !self.edit.borrow().is_composing()
         {
-            self.perform_accessibility_action(&action.request)
-        } else {
-            match &cx.event {
-                // match on pointer primary button press
-                Event::Pointer(PointerEvent::Down(PointerButtonEvent {
-                    button: Some(PointerButton::Primary),
-                    state,
-                    pointer,
-                    ..
-                })) => {
-                    if let Some(pointer_id) = pointer.pointer_id {
-                        cx.window_state.set_pointer_capture(pointer_id, self.id);
-                    }
-                    let point = state.logical_point();
-                    self.last_pointer_down = point;
+            self.id.route_event_with_caused_by(
+                Event::new_custom(TextInputEnter(self.edit.borrow().text())),
+                RouteKind::target(self.id.element_id()),
+                Some(cx.event.clone()),
+            );
+            return EventPropagation::Stop;
+        }
 
-                    self.commit_preedit();
-
-                    if self.buffer.with_untracked(|buff| !buff.is_empty()) {
-                        if state.count == 2 {
-                            self.handle_double_click(point.x);
-                        } else if state.count == 3 {
-                            self.handle_triple_click();
-                        } else {
-                            self.cursor_glyph_idx = self.hit_byte_index(point.x);
-                            self.selection = None;
-                        }
-                    }
-                    true
-                }
-                Event::Pointer(PointerEvent::Move(pu)) => {
-                    if cx.window_state.has_capture(self.id)
-                        && self.buffer.with_untracked(|buff| !buff.is_empty())
-                    {
-                        if self.commit_preedit() {
-                            self.id.request_layout();
-                        }
-                        let pos = pu.current.logical_point();
-
-                        // Get visible width for scrolling using LayoutCx
-                        let content_rect = self.id.local_content_rect();
-                        let visible_width = content_rect.size().width;
-
-                        if pos.x < content_rect.x0 && pos.x < self.last_pointer_down.x {
-                            self.scroll(pos.x, visible_width);
-                        } else if pos.x > content_rect.x1 && pos.x > self.last_pointer_down.x {
-                            self.scroll(pos.x - visible_width, visible_width);
-                        }
-
-                        let selection_stop = self.hit_byte_index(pos.x);
-                        self.update_selection(self.cursor_glyph_idx, selection_stop);
-
-                        cx.window_state.request_paint(self.id);
-                    }
-                    false
-                }
-                Event::Key(KeyEvent {
-                    event:
-                        ke @ KeyboardEvent {
-                            state: KeyState::Down,
-                            ..
-                        },
-                    ..
-                }) => {
-                    if !cx.window_state.is_focused(self.id) {
-                        return EventPropagation::Continue;
-                    }
-                    self.handle_key_down(cx.window_state, ke)
-                }
-                Event::Ime(ImeEvent::Preedit { text, cursor }) => {
-                    if self.is_focused && !text.is_empty() {
-                        if let Some(selection) = self.selection_byte_range() {
-                            self.selection = None;
-                            self.cursor_glyph_idx = selection.start;
-                            self.buffer
-                                .update(|buf| replace_range(buf, selection.clone(), None));
-                        }
-
-                        let mut preedit = self.preedit.take().unwrap_or_else(|| Preedit {
-                            text: Default::default(),
-                            cursor: None,
-                            offset: 0,
-                        });
-                        preedit.text.clone_from(text);
-                        preedit.cursor = *cursor;
-                        self.preedit = Some(preedit);
-
-                        true
-                    } else {
-                        // clear preedit and queue UI update
-                        self.preedit.take().is_some()
-                    }
-                }
-                Event::Ime(ImeEvent::DeleteSurrounding {
-                    before_bytes,
-                    after_bytes,
-                }) if self.is_focused => {
-                    let selection = self.selection_byte_range();
-                    if let Some(selection) = selection.as_ref() {
-                        self.selection = None;
-                        self.cursor_glyph_idx = selection.start;
-                    }
-                    self.buffer.update(|buf| {
-                        if let Some(selection) = selection.clone() {
-                            buf.replace_range(selection, "");
-                        }
-                        // If the index falls inside a character, delete that character too.
-                        // This only happens on desynchronized input:
-                        // 1. IME sends a request with index on code point boundary
-                        // 2. Another source shifts text around
-                        // 3. Request arrives.
-                        // This situation is expected to be rare, so not trying to be too clever at handling it.
-                        let before_start = buf[..self.cursor_glyph_idx]
-                            .char_indices()
-                            .rev()
-                            .find(|(index, _)| self.cursor_glyph_idx - index >= *before_bytes)
-                            .map(|(i, _)| i)
-                            .unwrap_or(0);
-                        let after_end = buf[self.cursor_glyph_idx..]
-                            .char_indices()
-                            .map(|(index, _)| index)
-                            .find(|index| index >= after_bytes)
-                            .map(|i| i + self.cursor_glyph_idx)
-                            .unwrap_or(buf.len());
-                        buf.replace_range(before_start..after_end, "");
-                        self.cursor_glyph_idx = before_start;
-                    });
-                    true
-                }
-                Event::Ime(ImeEvent::Commit(text)) if self.is_focused => {
-                    self.buffer
-                        .update(|buf| buf.insert_str(self.cursor_glyph_idx, text));
-                    self.cursor_glyph_idx += text.len();
-                    self.preedit = None;
-
-                    true
-                }
-
-                Event::Focus(focus) => {
-                    match focus {
-                        FocusEvent::Gained(keyboard) => {
-                            self.id.window().set_ime_allowed(true);
-
-                            if *keyboard {
-                                // Keyboard navigation (Tab, etc.)
-                                // Select the entire contents for quick overwrite.
-                                self.select_all();
-                            }
-
-                            self.is_focused = true;
-                        }
-                        FocusEvent::Lost => {
-                            self.id.window().set_ime_allowed(false);
-                            self.is_focused = false;
-
-                            if let Some(timer) = self.cursor_blink_timer.take() {
-                                timer.cancel();
-                            }
-                        }
-                    }
-
-                    self.last_ime_cursor_area = None;
-
-                    self.commit_preedit();
-                    self.update_ime_cursor_area();
-
-                    true
-                }
-
-                _ => false,
-            }
+        let place = Place {
+            origin: self.origin(),
+            page: None,
         };
+        let Some(propagation) = self.edit.borrow_mut().event(cx, &place) else {
+            return EventPropagation::Continue;
+        };
+        self.refresh();
+        self.show_caret();
+        propagation
+    }
 
-        if is_handled {
-            self.update_text_layout();
-            // Update cursor position and scroll after text changes
-            self.update_cursor_position_and_scroll();
-            self.id.request_layout();
-            cx.window_state.request_paint(self.id);
-            self.last_cursor_action_on = now_here();
-        }
-
-        if is_handled {
-            EventPropagation::Stop
-        } else {
-            EventPropagation::Continue
+    fn style_pass(&mut self, cx: &mut StyleCx<'_>) {
+        let reshaped = self.edit.borrow_mut().read_style(cx);
+        if reshaped {
+            self.refresh();
+            CaretMoved::tell(&self.edit.borrow(), self.id);
         }
     }
 
-    fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
-        let style = cx.style();
-
-        let placeholder_style =
-            cx.resolve_nested_maps(Style::new(), &[PlaceholderTextClass::class_ref()], self.id);
-        self.placeholder_style.read_style(cx, &placeholder_style);
-
-        if self.font.read(cx) {
-            self.layout_data.borrow_mut().clear_overflow_state();
-            self.update_text_layout();
-            self.id.request_layout();
-        }
-        if self.style.read(cx) {
-            cx.window_state.request_paint(self.id);
-
-            // necessary to update the text layout attrs
-            self.layout_data.borrow_mut().clear_overflow_state();
-            self.update_text_layout();
-        }
-
-        if self.selection_style.read_style(cx, &style) {
-            cx.window_state.request_paint(self.id);
-        }
-    }
-
-    fn paint(&mut self, cx: &mut crate::context::PaintCx) {
-        if self.layout_node.is_none() || self.text_node.is_none() {
-            return;
-        }
-
-        let text_start_point = self.get_text_origin();
-
-        // Apply custom clip for text content area
-        let mut clip_rect = self.id.local_rect();
-        let content_rect = self.id.local_content_rect();
-        clip_rect.x0 = content_rect.x0;
-        clip_rect.x1 = content_rect.x1;
-        cx.clip(&clip_rect);
-
-        let is_focused = cx.window_state.is_focused(self.id);
-        let has_selection = self.selection.is_some()
-            || self
-                .preedit
-                .as_ref()
-                .is_some_and(|p| p.cursor.is_some_and(|c| c.0 != c.1));
-        if is_focused && has_selection {
-            self.paint_selection_rect(cx);
-        }
-
-        // Draw text using layout_data
-        self.layout_data
-            .borrow()
-            .with_effective_text_layout(|text_layout| {
-                text_layout.draw(
-                    cx,
-                    Point::new(text_start_point.x - self.scroll_offset, text_start_point.y),
-                );
-            });
-
-        // underline the preedit text
-        if let Some(preedit) = &self.preedit {
-            let start_idx = self.cursor_glyph_idx;
-            let end_idx = start_idx + preedit.text.len();
-
-            self.layout_data
-                .borrow()
-                .with_effective_text_layout(|text_layout| {
-                    let start_x = text_start_point.x
-                        + text_layout.cursor_point(start_idx, Affinity::Upstream).x
-                        - self.scroll_offset;
-                    let end_x = text_start_point.x
-                        + text_layout.cursor_point(end_idx, Affinity::Upstream).x
-                        - self.scroll_offset;
-
-                    let color = self.style.color().unwrap_or(palette::css::BLACK);
-                    let y = text_start_point.y
-                        + text_layout
-                            .line_metrics_at(start_idx, Affinity::Upstream)
-                            .map(|metrics| metrics.ascent as f64)
-                            .unwrap_or(0.0);
-
-                    cx.fill(
-                        &Rect::new(start_x, y, end_x, y + 1.0),
-                        &Brush::Solid(color),
-                        0.0,
-                    );
-                });
-        }
-
-        // Clear the custom clip we applied
+    fn paint(&mut self, cx: &mut PaintCx) {
+        let origin = self.origin();
+        let content = self.id.local_content_rect();
+        let mut clip = self.id.local_rect();
+        clip.x0 = content.x0;
+        clip.x1 = content.x1;
+        cx.clip(&clip);
+        let mut edit = self.edit.borrow_mut();
+        edit.paint(cx, origin, 0.0..f64::INFINITY);
         cx.clear_clip();
-
-        if !is_focused || has_selection {
-            return;
-        }
-
-        // see if we should render the cursor
-        let since_action = now_here().saturating_duration_since(self.last_cursor_action_on);
-        let is_cursor_visible =
-            (since_action.as_millis() / CURSOR_BLINK_INTERVAL_MS as u128).is_multiple_of(2);
-
-        if is_cursor_visible {
-            let cursor_color = self
-                .id
-                .state()
-                .borrow()
-                .combined_style
-                .builtin()
-                .cursor_color();
-            let cursor_rect = self.get_cursor_rect();
-            cx.fill(&cursor_rect, &cursor_color, 0.0);
-        }
-
-        // request paint either way if we're attempting draw a cursor
-        let id = self.id();
-        if self.cursor_blink_timer.is_none() {
-            let interval = Duration::from_millis(CURSOR_BLINK_INTERVAL_MS);
-            self.cursor_blink_timer = Some(Timer::after_with_itself(interval, move |timer| {
-                id.update_state(timer);
-                id.request_paint();
-            }));
-        }
+        edit.paint_caret(cx, origin);
     }
 }
 
@@ -1657,188 +431,56 @@ mod tests {
     use peniko::kurbo::{Point, Rect};
 
     use crate::headless::{HeadlessHarness, TestRoot};
-    use crate::views::text_input::get_dbl_click_selection;
     use crate::views::{Decorators, Stack, TextInput};
     use crate::{HasViewId, IntoView};
 
-    use super::replace_range;
-
     #[test]
-    fn replace_range_start() {
-        let mut s = "Sample text".to_owned();
-        replace_range(&mut s, 0..7, Some("Replaced___"));
-        assert_eq!("Replaced___text", s);
+    fn a_double_click_selects_a_word_or_what_is_between_two() {
+        for (text, letters, selected) in [
+            ("  select  ", vec![0, 1], 0..2),
+            ("  select  ", vec![2, 6], 2..8),
+            ("  select  ", vec![8, 9], 8..10),
+            ("select   select", vec![6, 7, 8], 6..9),
+            ("     s", vec![5], 5..6),
+            ("s", vec![0], 0..1),
+            (" s  s  ", vec![1], 1..2),
+            (" s  s  ", vec![4], 4..5),
+            ("123testtesttest123", vec![0, 5, 17], 0..18),
+            ("  word1  word2 ", vec![2, 6], 2..7),
+            ("       ", vec![2, 6], 0..7),
+        ] {
+            for letter in letters {
+                let (mut harness, probe, buffer) = placed_input(text, |s| {
+                    s.padding(0.0).border(0.0).width(200.0).height(60.0)
+                });
+                let (left, right) = probe.with_layout(|layout| {
+                    let x = |at| layout.cursor_point(at, crate::text::Affinity::Downstream).x;
+                    (x(letter), x(letter + 1))
+                });
+                harness.double_click(left + (right - left) / 4.0, 30.0);
+                harness.type_text("X");
+                let mut expected = text.to_string();
+                expected.replace_range(selected.clone(), "X");
+                assert_eq!(buffer.get_untracked(), expected, "{text:?} at {letter}");
+            }
+        }
     }
 
     #[test]
-    fn delete_range_start() {
-        let mut s = "Sample text".to_owned();
-        replace_range(&mut s, 0..7, None);
-        assert_eq!("text", s);
-    }
-
-    #[test]
-    fn replace_range_end() {
-        let mut s = "Sample text".to_owned();
-        let len = s.len();
-        replace_range(&mut s, 6..len, Some("++Replaced"));
-        assert_eq!("Sample++Replaced", s);
-    }
-
-    #[test]
-    fn delete_range_full() {
-        let mut s = "Sample text".to_owned();
-        let len = s.len();
-        replace_range(&mut s, 0..len, None);
-        assert_eq!("", s);
-    }
-
-    #[test]
-    fn replace_range_full() {
-        let mut s = "Sample text".to_owned();
-        let len = s.len();
-        replace_range(&mut s, 0..len, Some("Hello world"));
-        assert_eq!("Hello world", s);
-    }
-
-    #[test]
-    fn delete_range_end() {
-        let mut s = "Sample text".to_owned();
-        let len = s.len();
-        replace_range(&mut s, 6..len, None);
-        assert_eq!("Sample", s);
-    }
-
-    #[test]
-    fn dbl_click_whitespace_before_word() {
-        let s = "  select  ".to_owned();
-
-        let range = get_dbl_click_selection(0, &s);
-        assert_eq!(range, 0..2);
-
-        let range = get_dbl_click_selection(1, &s);
-        assert_eq!(range, 0..2);
-    }
-
-    #[test]
-    fn dbl_click_word_surrounded_by_whitespace() {
-        let s = "  select  ".to_owned();
-
-        let range = get_dbl_click_selection(2, &s);
-        assert_eq!(range, 2..8);
-
-        let range = get_dbl_click_selection(6, &s);
-        assert_eq!(range, 2..8);
-    }
-
-    #[test]
-    fn dbl_click_whitespace_bween_words() {
-        let s = "select   select".to_owned();
-
-        let range = get_dbl_click_selection(6, &s);
-        assert_eq!(range, 6..9);
-
-        let range = get_dbl_click_selection(7, &s);
-        assert_eq!(range, 6..9);
-
-        let range = get_dbl_click_selection(8, &s);
-        assert_eq!(range, 6..9);
-    }
-
-    #[test]
-    fn dbl_click_whitespace_after_word() {
-        let s = "  select  ".to_owned();
-
-        let range = get_dbl_click_selection(8, &s);
-        assert_eq!(range, 8..10);
-
-        let range = get_dbl_click_selection(9, &s);
-        assert_eq!(range, 8..10);
-    }
-
-    #[test]
-    fn dbl_click_letter_after_whitespace() {
-        let s = "     s".to_owned();
-        let range = get_dbl_click_selection(5, &s);
-
-        assert_eq!(range, 5..6);
-    }
-
-    #[test]
-    fn dbl_click_single_letter() {
-        let s = "s".to_owned();
-        let range = get_dbl_click_selection(0, &s);
-
-        assert_eq!(range, 0..1);
-    }
-
-    #[test]
-    fn dbl_click_outside_boundaries_selects_all() {
-        let s = "     ".to_owned();
-        let range = get_dbl_click_selection(100, &s);
-
-        assert_eq!(range, 0..5);
-    }
-
-    #[test]
-    fn dbl_click_letters_with_whitespace() {
-        let s = " s  s  ".to_owned();
-        let range = get_dbl_click_selection(1, &s);
-        assert_eq!(range, 1..2);
-
-        let range = get_dbl_click_selection(4, &s);
-        assert_eq!(range, 4..5);
-    }
-
-    #[test]
-    fn dbl_click_single_word() {
-        let s = "123testttttttttttttttttttt123".to_owned();
-        let range = get_dbl_click_selection(1, &s);
-        let len = s.len();
-        assert_eq!(range, 0..len);
-
-        let range = get_dbl_click_selection(5, &s);
-        assert_eq!(range, 0..len);
-
-        let range = get_dbl_click_selection(len - 1, &s);
-        assert_eq!(range, 0..len);
-    }
-
-    #[test]
-    fn dbl_click_two_words_and_whitespace() {
-        let s = "  word1  word2 ".to_owned();
-
-        let range = get_dbl_click_selection(2, &s);
-        assert_eq!(range, 2..7);
-
-        let range = get_dbl_click_selection(6, &s);
-        assert_eq!(range, 2..7);
-    }
-
-    #[test]
-    fn dbl_click_empty_string() {
-        let s = "".to_owned();
-
-        let range = get_dbl_click_selection(0, &s);
-        assert_eq!(range, 0..0);
-
-        let range = get_dbl_click_selection(1, &s);
-        assert_eq!(range, 0..0);
-    }
-
-    #[test]
-    fn dbl_click_whitespace_only() {
-        let s = "       ".to_owned();
-        let range = get_dbl_click_selection(2, &s);
-
-        assert_eq!(range, 0..s.len());
+    fn a_double_click_beside_the_text_selects_its_last_word() {
+        for (text, expected) in [("     ", "X"), ("one two", "one X"), ("", "X")] {
+            let (mut harness, _, buffer) = placed_input(text, |s| s.width(200.0).height(60.0));
+            harness.double_click(190.0, 30.0);
+            harness.type_text("X");
+            assert_eq!(buffer.get_untracked(), expected, "{text:?}");
+        }
     }
 
     #[test]
     fn a_text_input_set_from_outside_repaints_in_that_turn() {
         let buffer = RwSignal::new(String::from("abc"));
         let root = TestRoot::new();
-        let view = TextInput::new(buffer)
+        let view = TextInput::new_rw(buffer)
             .style(|s| s.width(200.0).height(30.0))
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
@@ -1855,7 +497,7 @@ mod tests {
     fn focusing_a_text_input_when_the_platform_refuses_ime_does_not_panic() {
         let root = TestRoot::new();
         let input =
-            TextInput::new(RwSignal::new(String::new())).style(|s| s.width(200.0).height(30.0));
+            TextInput::new_rw(RwSignal::new(String::new())).style(|s| s.width(200.0).height(30.0));
         let input_id = input.view_id();
         let mut harness = HeadlessHarness::new_with_size(root, input, 400.0, 200.0);
         harness.rebuild();
@@ -1871,7 +513,7 @@ mod tests {
     ) -> (HeadlessHarness, crate::ViewId, crate::ViewId) {
         use crate::paint::record::tests::{HIGHLIGHT, big_text};
         let root = TestRoot::new();
-        let input = TextInput::new(RwSignal::new(String::from("HHHH"))).style(move |s| {
+        let input = TextInput::new_rw(RwSignal::new(String::from("HHHH"))).style(move |s| {
             style(big_text(s)).width(250.0).height(60.0).set(
                 crate::style::SelectionColor,
                 peniko::Brush::Solid(HIGHLIGHT),
@@ -2018,18 +660,22 @@ mod tests {
         assert_eq!(highlight_radii(&mut harness, id), [8.0]);
     }
 
-    /// What a test reads from a built input: its view and its text-layout state.
+    /// What a test reads from a built input: its view and its text.
     struct Probe {
         id: crate::ViewId,
-        data: Rc<RefCell<crate::text::TextLayoutState>>,
+        edit: Rc<RefCell<crate::views::text_edit::TextEdit>>,
         text_node: taffy::NodeId,
     }
 
     impl Probe {
+        fn with_layout<O>(&self, with: impl FnOnce(&crate::text::TextLayout) -> O) -> O {
+            self.edit.borrow().lines().with_layout(0, with)
+        }
+
         /// Where a frame painted now draws the input's text from, relative to the input.
         fn drawn(&self, harness: &mut HeadlessHarness) -> Point {
             let record = harness.paint_record();
-            self.data.borrow().with_effective_text_layout(|layout| {
+            self.with_layout(|layout| {
                 crate::paint::record::tests::drawn_text_origin(&record, self.id, layout)
             })
         }
@@ -2042,11 +688,11 @@ mod tests {
     ) -> (HeadlessHarness, Probe, RwSignal<String>) {
         let root = TestRoot::new();
         let buffer = RwSignal::new(text.to_string());
-        let input = TextInput::new(buffer).style(style);
+        let input = TextInput::new_rw(buffer).style(style);
         let probe = Probe {
             id: input.view_id(),
-            data: input.layout_data.clone(),
-            text_node: input.text_node.expect("the input has a text node"),
+            edit: input.edit.clone(),
+            text_node: input.text_node,
         };
         let view = Stack::vertical()
             .children((input,))
@@ -2058,10 +704,7 @@ mod tests {
     }
 
     fn layout_height(probe: &Probe) -> f64 {
-        probe
-            .data
-            .borrow()
-            .with_effective_text_layout(|layout| layout.size().height)
+        probe.with_layout(|layout| layout.size().height)
     }
 
     #[test]
@@ -2159,7 +802,7 @@ mod tests {
             s.padding(0.0).border(0.0).width(200.0).height(60.0)
         });
         let origin = probe.drawn(&mut harness);
-        let (left, right) = probe.data.borrow().with_effective_text_layout(|layout| {
+        let (left, right) = probe.with_layout(|layout| {
             (
                 layout.cursor_point(1, crate::text::Affinity::Downstream).x,
                 layout.cursor_point(2, crate::text::Affinity::Downstream).x,
@@ -2235,7 +878,7 @@ mod tests {
                 |draw| matches!(draw, PaintEntry::Fill { brush, .. } if *brush == CARET.into()),
             )
         };
-        let half = Duration::from_millis(super::CURSOR_BLINK_INTERVAL_MS / 2);
+        let half = Duration::from_millis(250);
         assert!(drawn(&mut harness));
         for shown in [false, true, false] {
             harness.advance_clock(half);
@@ -2258,5 +901,128 @@ mod tests {
             0,
             "nothing blinks without the focus"
         );
+    }
+
+    #[test]
+    fn an_input_methods_window_is_at_the_caret() {
+        use crate::event::{Event, ImeEvent};
+        use crate::window::MockWindow;
+        use crate::window::handle::WindowHandle;
+        use peniko::kurbo::Size;
+
+        let root = crate::ViewId::new_root();
+        crate::window::current::set_current_root(root);
+        let (text, size) = (RwSignal::new(String::new()), RwSignal::new(20.0));
+        let input = TextInput::new_rw(text).style(move |s| {
+            s.size(200.0, 40.0)
+                .padding_left(7.0)
+                .border(0.0)
+                .font_size(size.get())
+        });
+        let id = input.view_id();
+        let mut handle = WindowHandle::new_headless(root, input, Size::new(200.0, 40.0), 1.0);
+        let window = std::sync::Arc::new(MockWindow::with_ime_cursor_area_refused());
+        handle.window = window.clone();
+        // Each place the input asks for, by its x and its width.
+        let places = || -> Vec<(f64, f64)> {
+            let number = |told: &str, name: &str| -> f64 {
+                let (_, rest) = told.split_once(name).expect(name);
+                let end = rest.find([',', ' ', '}']).unwrap();
+                rest[..end].parse().unwrap()
+            };
+            let told = window.take_told();
+            let areas = told
+                .iter()
+                .filter(|told| told.contains("cursor_area: Some"));
+            areas
+                .map(|told| (number(told, " x: "), number(told, "width: ")))
+                .collect()
+        };
+        let ime = |event| Event::Ime(event);
+
+        id.request_focus();
+        handle.process_update();
+        assert_eq!(places(), [(7.0, 0.0)]);
+
+        handle.event(ime(ImeEvent::Preedit {
+            text: "ni".into(),
+            cursor: None,
+        }));
+        handle.process_update();
+        let [(x, width)] = places()[..] else {
+            panic!("one place for a preedit")
+        };
+        assert!(width > 4.0, "{width}");
+        assert_eq!(x, 7.0 + width);
+
+        handle.event(ime(ImeEvent::Commit("x".into())));
+        handle.process_update();
+        let [last] = places()[..] else {
+            panic!("one place for a text")
+        };
+        assert!(last.0 > 7.0 && last.1 == 0.0, "{last:?}");
+
+        // As wide behind another letter.
+        for (text, place) in [("ni", (last.0 + width, width)), ("", last)] {
+            handle.event(ime(ImeEvent::Preedit {
+                text: text.into(),
+                cursor: None,
+            }));
+            handle.process_update();
+            let [found] = places()[..] else {
+                panic!("one place for {text:?}")
+            };
+            assert!((found.0 - place.0).abs() < 1.0 && (found.1 - place.1).abs() < 1.0);
+        }
+
+        id.clear_focus();
+        handle.process_update();
+        id.request_focus();
+        handle.process_update();
+        assert_eq!(places(), [last], "asked again with the focus");
+
+        // The app sets a text, and then a look, that moves the caret.
+        text.set("wx".into());
+        handle.process_update();
+        let [longer] = places()[..] else {
+            panic!("one place for the text set")
+        };
+        assert!(longer.0 > last.0, "{longer:?}");
+        size.set(40.0);
+        handle.process_update();
+        let [larger] = places()[..] else {
+            panic!("one place for the larger font")
+        };
+        assert!(larger.0 > longer.0, "{larger:?}");
+    }
+
+    #[test]
+    fn an_input_method_drops_what_a_key_or_a_press_committed() {
+        use crate::event::{Event, ImeEvent};
+        use crate::window::MockWindow;
+        use ui_events::keyboard::{Code, Key, Modifiers};
+        let type_x = |harness: &mut HeadlessHarness| {
+            harness.key_press(Key::Character("x".into()), Code::KeyX, Modifiers::empty());
+        };
+        for acts in [type_x, |harness: &mut HeadlessHarness| {
+            harness.click(1.0, 30.0);
+        }] {
+            let (mut harness, _, _) = input_to_highlight(|s| s);
+            let window = std::sync::Arc::new(MockWindow::with_ime_cursor_area_refused());
+            harness.with_window(|handle| handle.window = window.clone());
+            let mut disabled = |text: &str| {
+                harness.dispatch_event(Event::Ime(ImeEvent::Preedit {
+                    text: text.into(),
+                    cursor: None,
+                }));
+                harness.process_update_no_paint();
+                window.take_told();
+                acts(&mut harness);
+                harness.process_update_no_paint();
+                window.take_told().contains(&"Disable".to_string())
+            };
+            assert!(!disabled(""), "nothing composed");
+            assert!(disabled("ni"));
+        }
     }
 }

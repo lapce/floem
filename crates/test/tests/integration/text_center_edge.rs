@@ -87,10 +87,10 @@ fn hello(kind: Kind) -> (AnyView, ViewId) {
             );
             RichText::new(move || ("Hello".to_string(), attrs.clone())).into_any()
         }
-        Kind::TextInput => TextInput::new(RwSignal::new("Hello".to_string()))
+        Kind::TextInput => TextInput::new_rw(RwSignal::new("Hello".to_string()))
             .style(|s| low_cap(s).border(0.0).width(100.0))
             .into_any(),
-        Kind::Placeholder => TextInput::new(RwSignal::new(String::new()))
+        Kind::Placeholder => TextInput::new_rw(RwSignal::new(String::new()))
             .placeholder("Hello")
             .style(|s| low_cap(s).border(0.0).width(100.0))
             .into_any(),

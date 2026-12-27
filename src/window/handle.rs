@@ -2112,6 +2112,7 @@ impl WindowHandle {
                 }
             }
         }
+        self.window_state.turn += 1;
         // After all messages are processed, re-parent any scopes that couldn't find
         // a parent scope earlier (because the view tree wasn't fully assembled yet).
         crate::view::process_pending_scope_reparents();
@@ -3444,6 +3445,7 @@ mod tests {
         sets_all_rows_in_a_pass(Pass::Paint);
     }
 
+    #[cfg(feature = "editor")]
     #[test]
     fn a_line_first_laid_out_in_a_measure_can_change_the_rows_in_view() {
         use crate::headless::{HeadlessHarness, TestRoot};

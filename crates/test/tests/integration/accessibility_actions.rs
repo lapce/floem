@@ -377,7 +377,7 @@ fn key_down_and_key_up_each_send_one_event() {
 fn typed_text_reaches_a_focused_text_input() {
     let root = TestRoot::new();
     let text = RwSignal::new(String::new());
-    let input = TextInput::new(text).style(|s| s.size(80.0, 20.0));
+    let input = TextInput::new_rw(text).style(|s| s.size(80.0, 20.0));
     let id = input.id();
     let mut harness = HeadlessHarness::new_with_size(root, input, 100.0, 100.0);
     id.request_focus();
@@ -392,7 +392,7 @@ fn typed_text_reaches_a_focused_text_input() {
 fn typed_text_with_nothing_focused_changes_nothing() {
     let root = TestRoot::new();
     let text = RwSignal::new(String::new());
-    let input = TextInput::new(text).style(|s| s.size(80.0, 20.0));
+    let input = TextInput::new_rw(text).style(|s| s.size(80.0, 20.0));
     let mut harness = HeadlessHarness::new_with_size(root, input, 100.0, 100.0);
 
     harness.type_text("ignored");

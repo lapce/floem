@@ -30,7 +30,7 @@ fn app_view() -> impl IntoView {
                 let (down, up) = middle.get();
                 format!("middle down {down} up {up}")
             }),
-            TextInput::new(text)
+            TextInput::new_rw(text)
                 .placeholder("Type here")
                 .style(|s| s.width(200.0)),
             Button::new()
