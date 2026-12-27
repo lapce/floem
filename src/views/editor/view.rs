@@ -1486,7 +1486,7 @@ fn editor_content(
         // TODO:?
         // editor.kind.track();
 
-        let last_vline = editor.last_vline();
+        let known = (editor.last_vline(), editor.max_line_width());
         let LineRegion { x, width, rvline } =
             cursor_caret(&editor, offset, !cursor.is_insert(), cursor.affinity());
 
@@ -1516,7 +1516,10 @@ fn editor_content(
         // is worked out. One without counts as one row, and pushes the caret out of view once it
         // has more.
         let rect = caret();
-        let rows_above = match is_far(rect) || rect.y1 > viewport.y1 {
+        // The end of the text holds the view above the place that the caret asks for.
+        let to_end = (editor.last_vline().get() + 1) as f64 * line_height - rect.y1;
+        let is_near_end = to_end < viewport.height();
+        let rows_above = match is_far(rect) || rect.y1 > viewport.y1 || is_near_end {
             true => (viewport.height() / line_height).ceil() as usize + surrounding,
             false => surrounding,
         };
@@ -1527,8 +1530,8 @@ fn editor_content(
             }
             rows += editor.text_layout(line).line_count();
         }
-        // The scroll goes no further than the height it knows.
-        if editor.last_vline() != last_vline
+        // The scroll goes no further than the size it knows.
+        if (editor.last_vline(), editor.max_line_width()) != known
             && let Some(view) = editor.editor_view_id.get_untracked()
         {
             view.update_state(SetEditorLayout);
