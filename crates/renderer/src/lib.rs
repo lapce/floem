@@ -191,6 +191,9 @@ pub trait Renderer {
     ///
     /// The `clip` shape restricts drawing within the layer, and `transform` is
     /// applied to the layer contents.
+    ///
+    /// vger has no layers: it draws as if there were none, with no blending, transparency or
+    /// clip.
     fn push_layer(
         &mut self,
         blend: impl Into<BlendMode>,
