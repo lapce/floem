@@ -144,6 +144,27 @@ impl PhantomTextLine {
         last
     }
 
+    /// The side of the phantom text around `col`, a column after combining, whose end is nearer.
+    /// `None` where no phantom text is.
+    pub(crate) fn nearer_side(&self, col: usize) -> Option<CursorAffinity> {
+        let ends = |phantom: (usize, usize, usize, &PhantomText)| {
+            let (col_shift, size, hint_col, _) = phantom;
+            (hint_col + col_shift, hint_col + col_shift + size)
+        };
+        let (_, _, at, _) = self.offset_size_iter().find(|phantom| {
+            let (start, end) = ends(*phantom);
+            start < end && (start..=end).contains(&col)
+        })?;
+        // Those at one column are one text to the caret.
+        let here = || self.offset_size_iter().filter(|phantom| phantom.2 == at);
+        let (start, _) = here().next().map(ends)?;
+        let (_, end) = here().last().map(ends)?;
+        Some(match col - start < end - col {
+            true => CursorAffinity::Backward,
+            false => CursorAffinity::Forward,
+        })
+    }
+
     /// Insert the hints at their positions in the text
     pub fn combine_with_text<'a>(&self, text: &'a str) -> Cow<'a, str> {
         let mut text = Cow::Borrowed(text);

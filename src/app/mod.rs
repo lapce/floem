@@ -406,7 +406,9 @@ impl ApplicationHandler for Application {
 
     fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
         self.handle.handle_timer(event_loop);
-        for event in self.receiver.try_iter() {
+        // Not what comes of them: a window that never comes to rest asks for the next update in each.
+        let events: Vec<UserEvent> = self.receiver.try_iter().collect();
+        for event in events {
             self.handle.handle_user_event(event_loop, event);
         }
         if Runtime::has_pending_work() {

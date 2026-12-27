@@ -836,7 +836,7 @@ impl RouteCx<'_, '_> {
     ) -> Option<Dispatch> {
         use crate::event::Phases;
 
-        if let Some(path) = self.hit_path.clone().as_deref() {
+        if self.hit_path.is_some() {
             // Enter/Leave events are hover notifications — they are the *result* of hover
             // tracking, not events that should trigger another round of hover recalculation.
             // Calling update_hover_from_path for them causes infinite recursion:
@@ -850,11 +850,6 @@ impl RouteCx<'_, '_> {
             let is_here = self.event.is_pointer() && self.gcx.window_state.pointer_is_inside;
             if (is_here || self.event.is_file_drag()) && !is_hover_notification {
                 self.update_hover_from_point(self.event.point().unwrap());
-            }
-            if self.event.is_pointer_down()
-                && let Some(hit) = path.last().copied()
-            {
-                self.focus_by_press(hit);
             }
         }
 
@@ -1083,6 +1078,11 @@ impl<'a> EventCx<'a> {
     /// Prevent any default actions for this event.
     pub fn prevent_default(&mut self) {
         *self.default_prevented = true;
+    }
+
+    /// The event in the window's coordinates, as [`Self::triggered_by`] has it.
+    pub(crate) fn window_event(&self) -> &'a Event {
+        self.window_event
     }
 
     /// Check if preventDefault() was called on this event.
@@ -1366,6 +1366,12 @@ impl RouteCx<'_, '_> {
     /// Handle browser-style default behaviors: drag threshold, drag events,
     /// pointer-up capture release, tab/arrow navigation, context menus, etc.
     fn handle_default_behaviors(&mut self) {
+        if self.event.is_pointer_down()
+            && let Some(hit) = self.hit_path.as_ref().and_then(|path| path.last().copied())
+        {
+            self.focus_by_press(hit);
+        }
+
         // Pointer move — check drag threshold and dispatch active-drag events.
         let pointer_move = match &self.event {
             Event::Pointer(PointerEvent::Move(pu)) => Some(pu.clone()),
@@ -1744,7 +1750,9 @@ impl RouteCx<'_, '_> {
                 Self::is_effectively_focusable(box_tree, id)
             }
         });
-        self.set_focus_path(new_focus, keyboard_navigation, by_keyboard);
+        if !new_focus.is_empty() {
+            self.set_focus_path(new_focus, keyboard_navigation, by_keyboard);
+        }
     }
 
     /// Gives the focus to what a press on `hit` is for: the nearest view from there up that can
@@ -4856,6 +4864,50 @@ mod focus_change_tests {
             harness.is_focused(id) && !is_red(&harness),
             "by a press again"
         );
+    }
+
+    #[test]
+    fn a_button_whose_key_is_down_as_the_window_loses_the_keyboard_is_let_go() {
+        for code in [Code::Enter, Code::Space] {
+            let key = match code {
+                Code::Enter => Key::Named(NamedKey::Enter),
+                _ => Key::Character(" ".into()),
+            };
+            let root = TestRoot::new();
+            let clicks = Rc::new(Cell::new(0));
+            let count = clicks.clone();
+            let button = crate::views::Button::new()
+                .children("go")
+                .style(|s| s.width(60.0).active(|s| s.width(70.0)))
+                .on_event_stop(listener::Click, move |_, _| count.set(count.get() + 1));
+            let id = button.view_id();
+            let mut harness = HeadlessHarness::new_with_size(root, button, 100., 100.);
+            id.request_focus();
+            harness.rebuild();
+            let down = |harness: &mut HeadlessHarness| {
+                harness.key_down(key.clone(), code, Modifiers::empty());
+                harness.rebuild();
+            };
+            down(&mut harness);
+            assert!(harness.is_active(id), "{code:?} is down");
+            clicks.set(0);
+            harness.with_window(|window| window.focused(false));
+            harness.rebuild();
+            assert!(
+                !harness.is_active(id),
+                "{code:?}: the window lost the keyboard"
+            );
+            assert_eq!(harness.size(id).unwrap().width, 60.0, "{code:?}: its style");
+            harness.with_window(|window| window.focused(true));
+            harness.rebuild();
+            assert_eq!(clicks.get(), 0);
+            down(&mut harness);
+            assert!(harness.is_active(id), "{code:?} is down again");
+            harness.key_up(key.clone(), code, Modifiers::empty());
+            harness.rebuild();
+            assert!(!harness.is_active(id), "{code:?} is up");
+            assert_eq!(clicks.get(), 1, "{code:?}");
+        }
     }
 
     /// `outer` holds `first` and `inner`, which holds `second`.

@@ -579,6 +579,8 @@ mod inner {
         ///
         /// # Default Actions (preventable with `cx.prevent_default()`)
         /// - Moves keyboard focus to the hit element (fires synthetic `FocusLost`/`FocusGained`).
+        ///   It moves after the handlers of the press, which find it where it was. A button that
+        ///   acts on what has the focus prevents this.
         /// - On macOS: shows context menu on secondary button press.
         pub PointerDown: PointerButtonEvent,
         |event| {

@@ -43,7 +43,7 @@ use crate::views::editor::{
     visual_line::{RVLine, VLineInfo},
 };
 
-use super::{CHAR_WIDTH, Editor, command::Command};
+use super::{CARET_WIDTH, CHAR_WIDTH, Editor, command::Command};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum DiffSectionKind {
@@ -352,7 +352,7 @@ impl EditorView {
 
                     // Calculate dimensions
                     let line_height = f64::from(editor.line_height(0));
-                    let max_line_width = editor.max_line_width();
+                    let max_line_width = widest_row(&editor);
 
                     let width = if let Some(constraint) = width_constraint {
                         constraint as f64
@@ -973,7 +973,7 @@ impl View for EditorView {
             // TODO: don't assume there's a constant line height
             let line_height = f64::from(editor.line_height(0));
 
-            let width = editor.max_line_width().max(parent_size.width());
+            let width = widest_row(&editor).max(parent_size.width());
             let last_line_height = line_height * (editor.last_vline().get() + 1) as f64;
             let height = last_line_height.max(parent_size.height());
 
@@ -1245,6 +1245,12 @@ pub struct LineRegion {
     pub rvline: RVLine,
 }
 
+/// The width of the widest line, with the half of a caret at its end that stands past it.
+fn widest_row(ed: &Editor) -> f64 {
+    let is_wrapped = ed.wrap_edge().is_finite();
+    ed.max_line_width() + if is_wrapped { 0.0 } else { CARET_WIDTH / 2.0 }
+}
+
 /// Get the render information for a caret cursor at the given `offset`.
 ///
 /// Among the spaces that hang past the edge of wrapped text it stands at that edge, on its inside.
@@ -1311,8 +1317,8 @@ pub fn cursor_caret(
         }
     } else {
         LineRegion {
-            x: x0.min(ed.wrap_edge() - 1.0) - 1.0,
-            width: 2.0,
+            x: x0.min(ed.wrap_edge() - CARET_WIDTH / 2.0) - CARET_WIDTH / 2.0,
+            width: CARET_WIDTH,
             rvline,
         }
     }
@@ -1324,11 +1330,16 @@ pub fn editor_container_view(
     is_active: impl Fn(bool) -> bool + 'static + Copy,
     handle_key_event: impl Fn(KeypressKey) -> CommandExecuted + 'static,
 ) -> impl IntoView {
+    // The effects of the views read the editor's signals, so they have to go before those do.
+    let views = Scope::current().create_child();
+    let children = views.enter(|| {
+        (
+            editor_gutter(editor).into_any(),
+            editor_content(editor, is_active, handle_key_event).into_any(),
+        )
+    });
     Stack::new()
-        .children((
-            editor_gutter(editor),
-            editor_content(editor, is_active, handle_key_event),
-        ))
+        .children(children)
         .style(|s| {
             s.absolute()
                 .size_full()
@@ -1338,6 +1349,7 @@ pub fn editor_container_view(
         .on_cleanup(move || {
             // TODO: should we have some way for doc to tell us if we're allowed to cleanup the editor?
             let editor = editor.get_untracked();
+            views.dispose();
             editor.cx.get().dispose();
         })
 }
@@ -1474,40 +1486,62 @@ fn editor_content(
         // TODO:?
         // editor.kind.track();
 
+        let known = (editor.last_vline(), editor.max_line_width());
         let LineRegion { x, width, rvline } =
             cursor_caret(&editor, offset, !cursor.is_insert(), cursor.affinity());
 
         // TODO: don't assume line-height is constant
         let line_height = f64::from(editor.line_height(0));
+        let viewport = viewport.get_untracked();
+        let surrounding = editor.es.with(|s| s.cursor_surrounding_lines());
 
         // TODO: is there a good way to avoid the calculation of the vline here?
-        let vline = editor.vline_of_rvline(rvline);
-        let rect =
-            Rect::from_origin_size((x, vline.get() as f64 * line_height), (width, line_height))
-                .inflate(10.0, 1.0);
+        let caret = || {
+            let y = editor.vline_of_rvline(rvline).get() as f64 * line_height;
+            Rect::from_origin_size((x, y), (width, line_height)).inflate(10.0, 1.0)
+        };
+        let is_far = |rect: Rect| {
+            let distances = [
+                (viewport.y0 - rect.y0).abs(),
+                (viewport.y1 - rect.y0).abs(),
+                (viewport.y0 - rect.y1).abs(),
+                (viewport.y1 - rect.y1).abs(),
+            ];
+            let smallest = distances.into_iter().fold(f64::INFINITY, f64::min);
+            let biggest = distances.into_iter().fold(0.0, f64::max);
+            biggest > viewport.height() && smallest > viewport.height() / 2.0
+        };
 
-        let viewport = viewport.get_untracked();
-        let smallest_distance = (viewport.y0 - rect.y0)
-            .abs()
-            .min((viewport.y1 - rect.y0).abs())
-            .min((viewport.y0 - rect.y1).abs())
-            .min((viewport.y1 - rect.y1).abs());
-        let biggest_distance = (viewport.y0 - rect.y0)
-            .abs()
-            .max((viewport.y1 - rect.y0).abs())
-            .max((viewport.y0 - rect.y1).abs())
-            .max((viewport.y1 - rect.y1).abs());
-        let jump_to_middle =
-            biggest_distance > viewport.height() && smallest_distance > viewport.height() / 2.0;
+        // The lines that come into view above the caret have to have their layouts before its place
+        // is worked out. One without counts as one row, and pushes the caret out of view once it
+        // has more.
+        let rect = caret();
+        // The end of the text holds the view above the place that the caret asks for.
+        let to_end = (editor.last_vline().get() + 1) as f64 * line_height - rect.y1;
+        let is_near_end = to_end < viewport.height();
+        let rows_above = match is_far(rect) || rect.y1 > viewport.y1 || is_near_end {
+            true => (viewport.height() / line_height).ceil() as usize + surrounding,
+            false => surrounding,
+        };
+        let mut rows = rvline.line_index;
+        for line in (0..rvline.line).rev() {
+            if rows >= rows_above {
+                break;
+            }
+            rows += editor.text_layout(line).line_count();
+        }
+        // The scroll goes no further than the size it knows.
+        if (editor.last_vline(), editor.max_line_width()) != known
+            && let Some(view) = editor.editor_view_id.get_untracked()
+        {
+            view.update_state(SetEditorLayout);
+        }
 
-        let rect = if jump_to_middle {
+        let rect = caret();
+        let rect = if is_far(rect) {
             rect.inflate(0.0, viewport.height() / 2.0)
         } else {
-            let mut rect = rect;
-            let cursor_surrounding_lines = editor.es.with(|s| s.cursor_surrounding_lines()) as f64;
-            rect.y0 -= cursor_surrounding_lines * line_height;
-            rect.y1 += cursor_surrounding_lines * line_height;
-            rect
+            rect.inflate(0.0, surrounding as f64 * line_height)
         };
         // Worked out all the same, so that the effect tracks the same signals after each run.
         (!moved_elsewhere).then_some(rect)
@@ -1526,7 +1560,7 @@ mod tests {
 
     use floem_editor_core::{
         buffer::rope_text::RopeText,
-        command::MoveCommand,
+        command::{EditCommand, MoveCommand},
         cursor::{CursorAffinity, CursorMode},
         editor::EditType,
         mode::{Mode, VisualMode},
@@ -2490,5 +2524,152 @@ mod tests {
         }
         let commit = ImeEvent::Commit("好".to_string());
         assert_eq!(composed(commit), both("ab好", "ab好"));
+    }
+
+    /// Whether the row of the caret is in view.
+    #[track_caller]
+    fn assert_caret_in_view(ed: &Editor, what: &str) {
+        let (offset, affinity) = ed
+            .cursor
+            .with_untracked(|cursor| (cursor.offset(), cursor.affinity()));
+        let (top, bottom) = ed.points_of_offset(offset, affinity);
+        let view = ed.viewport.get_untracked();
+        assert!(
+            view.y0 <= top.y && bottom.y <= view.y1,
+            "{what}: the row {}..{} of {offset} is not in {view:?}",
+            top.y,
+            bottom.y,
+        );
+    }
+
+    #[test]
+    fn a_caret_that_goes_to_lines_without_a_layout_is_in_view() {
+        for words in [3, 8, 60] {
+            for surrounding in [0, 1, 4] {
+                let root = TestRoot::new();
+                let line = "some words ".repeat(words);
+                let view = TextEditor::new(vec![line; 60].join("\n"))
+                    .editor_style(move |s| {
+                        s.wrap_method(WrapMethod::EditorWidth)
+                            .cursor_surrounding_lines(surrounding)
+                    })
+                    .style(|s| s.size_full());
+                let ed = view.editor().clone();
+                let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+                harness.settle().unwrap();
+                for to in [9, 59, 30, 31, 45, 29, 12, 13, 0, 16, 59, 50, 0] {
+                    let what = format!("{words} words, {surrounding} around, line {to}");
+                    let offset = ed.rope_text().offset_of_line(to) + words * 5;
+                    ed.cursor.update(|cursor| {
+                        cursor.set_insert(Selection::caret(offset, CursorAffinity::Forward))
+                    });
+                    harness.settle().unwrap();
+                    assert_caret_in_view(&ed, &what);
+                }
+            }
+        }
+    }
+
+    /// An edit drops all layouts, and the end of the text holds the view back.
+    #[test]
+    fn a_caret_that_types_at_the_end_of_wrapped_text_stays_in_view() {
+        for words in [6, 20, 60] {
+            for height in [200.0, 300.0, 500.0] {
+                let root = TestRoot::new();
+                let line = "some words ".repeat(words);
+                let view = TextEditor::new(vec![line; 30].join("\n"))
+                    .editor_style(|s| s.wrap_method(WrapMethod::EditorWidth))
+                    .style(|s| s.size_full());
+                let ed = view.editor().clone();
+                let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, height);
+                harness.settle().unwrap();
+                let end = Selection::caret(ed.text().len(), CursorAffinity::Backward);
+                ed.cursor.update(|cursor| cursor.set_insert(end));
+                harness.settle().unwrap();
+                for letter in "\nabc def\n\nmore of it".chars() {
+                    match letter {
+                        '\n' => drop(ed.doc().run_command(
+                            &ed,
+                            &Command::Edit(EditCommand::InsertNewLine),
+                            None,
+                            Modifiers::empty(),
+                        )),
+                        letter => ed.receive_char(&letter.to_string()),
+                    }
+                    harness.settle().unwrap();
+                    assert_caret_in_view(&ed, &format!("{words} words, {height}, {letter:?}"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_caret_that_goes_into_a_line_wider_than_those_seen_is_in_view() {
+        let wide = "a wide line that is wider than the editor by far, some words more";
+        let root = TestRoot::new();
+        let text = "short\n".repeat(100) + wide + "\nshort";
+        let end = text.find(wide).unwrap() + wide.len();
+        let view = TextEditor::new(text)
+            .editor_style(|s| s.wrap_method(WrapMethod::None))
+            .style(|s| s.size_full());
+        let ed = view.editor().clone();
+        let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+        harness.settle().unwrap();
+        ed.cursor
+            .update(|cursor| cursor.set_insert(Selection::caret(end, CursorAffinity::Forward)));
+        harness.settle().unwrap();
+        let caret = cursor_caret(&ed, end, false, CursorAffinity::Forward);
+        let view = ed.viewport.get_untracked();
+        assert!(
+            view.x0 <= caret.x && caret.x + caret.width <= view.x1,
+            "{} {view:?}",
+            caret.x
+        );
+        assert_caret_in_view(&ed, "the wide line");
+    }
+
+    #[test]
+    fn the_caret_at_the_end_of_the_widest_line_is_in_view() {
+        let wide = "a wide line that is wider than the editor by far, some words more";
+        for text in [wide.to_string(), format!("x\n{wide}"), format!("{wide}\nx")] {
+            let root = TestRoot::new();
+            let view = TextEditor::new(text.clone())
+                .editor_style(|s| s.wrap_method(WrapMethod::None))
+                .style(|s| s.size_full());
+            let ed = view.editor().clone();
+            let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+            harness.settle().unwrap();
+            let end = text.find(wide).unwrap() + wide.len();
+            let end = Selection::caret(end, CursorAffinity::Forward);
+            ed.cursor.update(|cursor| cursor.set_insert(end));
+            harness.settle().unwrap();
+            let (offset, affinity) = ed.cursor.with_untracked(|c| (c.offset(), c.affinity()));
+            let caret = cursor_caret(&ed, offset, false, affinity);
+            let view = ed.viewport.get_untracked();
+            let end = caret.x + caret.width;
+            assert!(
+                end <= view.x1 + 0.01,
+                "{text:?}: the caret ends at {end}, {view:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_editor_that_is_taken_out_leaves_no_effect_behind() {
+        let root = TestRoot::new();
+        let shows = RwSignal::new(true);
+        let view = Stack::new().children_from(
+            move || shows.get(),
+            |shows| {
+                let editor = || TextEditor::new("some words\nand more");
+                shows.then(editor).into_iter().collect::<Vec<_>>()
+            },
+        );
+        let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+        harness.settle().unwrap();
+        for show in [false, true, false] {
+            shows.set(show);
+            harness.settle().unwrap();
+        }
     }
 }

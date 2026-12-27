@@ -161,6 +161,21 @@ pub struct EditConf<'a> {
     pub auto_indent: bool,
 }
 
+/// Where `region` is after `delta`, which types `len` bytes over each of the regions `from` it on.
+/// Those typed over the ones that touch are at one place to the delta.
+fn typed_at(region: SelRegion, from: &[SelRegion], delta: &RopeDelta, len: usize) -> SelRegion {
+    let behind = from
+        .windows(2)
+        .take_while(|pair| pair[0].max() == pair[1].min())
+        .count();
+    let region = region.apply_delta(delta, true, InsertDrift::Default);
+    SelRegion {
+        start: region.start - behind * len,
+        end: region.end - behind * len,
+        ..region
+    }
+}
+
 pub struct Action {}
 
 impl Action {
@@ -177,9 +192,16 @@ impl Action {
             if s.chars().count() != 1 {
                 let (text, delta, inval_lines) =
                     buffer.edit([(selection, s)], EditType::InsertChars);
-                let selection = selection.apply_delta(&delta, true, InsertDrift::Default);
+                let regions = selection.regions();
+                let len = delta.inserts_len() / regions.len().max(1);
+                let mut left = Selection::new();
+                for idx in 0..regions.len() {
+                    left.add_region(typed_at(regions[idx], &regions[idx..], &delta, len));
+                }
                 deltas.push((text, delta, inval_lines));
-                cursor.mode = CursorMode::Insert(selection);
+                buffer.set_cursor_before(cursor.mode.clone());
+                buffer.set_cursor_after(CursorMode::Insert(left.clone()));
+                cursor.mode = CursorMode::Insert(left);
             } else {
                 let c = s.chars().next().unwrap();
                 let matching_pair_type = matching_pair_direction(c);
@@ -192,12 +214,22 @@ impl Action {
                 // The regions that a pair goes around.
                 let mut surrounded = vec![];
 
+                let before = selection.clone();
+                let before = before.regions();
                 let mut selection = selection.clone();
                 for (idx, region) in selection.regions_mut().iter_mut().enumerate() {
-                    let offset = region.end;
-                    let cursor_char = buffer.char_at_offset(offset);
-                    let prev_offset = buffer.move_left(offset, Mode::Normal, 1);
-                    let prev_cursor_char = if prev_offset < offset {
+                    let offset = region.max();
+                    // What is next to the region once `c` is typed over the others.
+                    let touches = before.get(idx + 1).is_some_and(|next| next.min() == offset);
+                    let cursor_char = match touches {
+                        true => Some(c),
+                        false => buffer.char_at_offset(offset),
+                    };
+                    let start = region.min();
+                    let prev_offset = buffer.move_left(start, Mode::Normal, 1);
+                    let prev_cursor_char = if idx > 0 && before[idx - 1].max() == start {
+                        Some(c)
+                    } else if prev_offset < start {
                         buffer.char_at_offset(prev_offset)
                     } else {
                         None
@@ -224,7 +256,9 @@ impl Action {
                     }
 
                     if auto_closing_matching_pairs {
-                        if (c == '"' || c == '\'' || c == '`') && cursor_char == Some(c) {
+                        let is_caret = region.is_caret();
+                        if is_caret && (c == '"' || c == '\'' || c == '`') && cursor_char == Some(c)
+                        {
                             // Skip the closing character
                             let new_offset = buffer.next_grapheme_offset(offset, 1, buffer.len());
 
@@ -233,7 +267,7 @@ impl Action {
                         }
 
                         if matching_pair_type == Some(false) {
-                            if cursor_char == Some(c) {
+                            if is_caret && cursor_char == Some(c) {
                                 // Skip the closing character
                                 let new_offset =
                                     buffer.next_grapheme_offset(offset, 1, buffer.len());
@@ -242,12 +276,13 @@ impl Action {
                                 continue;
                             }
 
-                            let line = buffer.line_of_offset(offset);
+                            let line = buffer.line_of_offset(start);
                             let line_start = buffer.offset_of_line(line);
-                            if buffer.slice_to_cow(line_start..offset).trim() == "" {
+                            let is_first = idx == 0 || before[idx - 1].max() < line_start;
+                            if is_first && buffer.slice_to_cow(line_start..start).trim() == "" {
                                 let opening_character = matching_char(c).unwrap();
                                 if let Some(previous_offset) =
-                                    prev_unmatched(buffer, opening_character, offset)
+                                    prev_unmatched(buffer, opening_character, start)
                                 {
                                     // Auto-indent closing character to the same level as the opening.
                                     let previous_line = buffer.line_of_offset(previous_offset);
@@ -278,8 +313,10 @@ impl Action {
                                 .unwrap_or(true);
 
                             let should_insert_pair = match c {
+                                // The text that was selected can have its closing one already.
                                 '"' | '\'' | '`' => {
-                                    is_whitespace_or_punct
+                                    (touches || cursor_char != Some(c))
+                                        && is_whitespace_or_punct
                                         && prev_cursor_char
                                             .map(|c| {
                                                 let prop = get_char_property(c);
@@ -328,11 +365,10 @@ impl Action {
                     .enumerate()
                     .map(|(idx, region)| {
                         // What goes around a region, and at its edges around another, is outside.
-                        let drift = match surrounded.binary_search(&idx).is_ok() {
-                            true => InsertDrift::Outside,
-                            false => InsertDrift::Default,
-                        };
-                        region.apply_delta(&delta, true, drift)
+                        match surrounded.binary_search(&idx).is_ok() {
+                            true => region.apply_delta(&delta, true, InsertDrift::Outside),
+                            false => typed_at(*region, &before[idx..], &delta, c.len_utf8()),
+                        }
                     })
                     .collect();
                 deltas.push((text, delta, inval_lines));
@@ -2100,6 +2136,15 @@ mod test {
         selected: &[(usize, usize)],
         typed: &str,
     ) -> (String, Vec<(usize, usize)>) {
+        typed_over_with(text, selected, typed, true)
+    }
+
+    fn typed_over_with(
+        text: &str,
+        selected: &[(usize, usize)],
+        typed: &str,
+        surround: bool,
+    ) -> (String, Vec<(usize, usize)>) {
         let mut buffer = Buffer::new(text);
         let mut selection = Selection::new();
         for (start, end) in selected {
@@ -2107,7 +2152,14 @@ mod test {
         }
         let mut cursor = Cursor::new(CursorMode::Insert(selection), None, None);
         let before = places_of(&cursor);
-        Action::insert(&mut cursor, &mut buffer, typed, &prev_unmatched, true, true);
+        Action::insert(
+            &mut cursor,
+            &mut buffer,
+            typed,
+            &prev_unmatched,
+            true,
+            surround,
+        );
         let left = (buffer.to_string(), places_of(&cursor));
         let mut over = |command| {
             let (clipboard, register) = (&mut NoClipboard, &mut Register::default());
@@ -2193,6 +2245,124 @@ mod test {
         }
     }
 
+    #[test]
+    fn typing_over_selections_that_touch_leaves_a_caret_at_each() {
+        for selected in [[(0, 2), (2, 4), (4, 6)], [(2, 0), (4, 2), (6, 4)]] {
+            for surround in [true, false] {
+                let left = typed_over_with("abcdef g", &selected, "x", surround);
+                assert_eq!(left, ("xxx g".into(), vec![(1, 1), (2, 2), (3, 3)]));
+            }
+            let mut buffer = Buffer::new("abcdef g");
+            let mut selection = Selection::new();
+            for (start, end) in selected {
+                selection.add_region(SelRegion::new(start, end, CursorAffinity::Backward, None));
+            }
+            let mut cursor = Cursor::new(CursorMode::Insert(selection), None, None);
+            let typed = "\u{e9}t\u{e9}";
+            Action::insert(&mut cursor, &mut buffer, typed, &prev_unmatched, true, true);
+            assert_eq!(buffer.to_string(), typed.repeat(3) + " g");
+            assert_eq!(places_of(&cursor), [(5, 5), (10, 10), (15, 15)]);
+            let left = typed_over_with("abcdef g", &selected, "(", false);
+            assert_eq!(left, ("()()() g".into(), vec![(1, 1), (3, 3), (5, 5)]));
+        }
+    }
+
+    #[test]
+    fn a_pair_typed_over_a_selection_goes_by_what_is_around_it() {
+        for (text, typed, expected) in [
+            ("a bc d", "(", "a () d"),
+            ("a bcd", "(", "a (d"),
+            ("a bc d", "\"", "a \"\" d"),
+            ("a  c d", "\"", "a \"\" d"),
+            ("abbc d", "\"", "ab\" d"),
+        ] {
+            for (start, end) in [(2, 4), (4, 2)] {
+                let left = typed_over_with(text, &[(start, end)], typed, false);
+                assert_eq!(
+                    left,
+                    (expected.into(), vec![(3, 3)]),
+                    "{typed} in {text:?} from {start} to {end}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_closing_letter_typed_over_a_selection_takes_its_place() {
+        for (text, typed, surround) in [("(ab)", ")", true), ("\"ab\"", "\"", false)] {
+            for region in [(1, 3), (3, 1)] {
+                let (left, carets) = typed_over_with(text, &[region], typed, surround);
+                assert_eq!(left, format!("{}{typed}{typed}", &text[..1]), "{text}");
+                assert_eq!(carets, [(2, 2)], "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn typing_a_wide_letter_over_selections_that_touch_leaves_a_caret_at_each() {
+        let left = typed_over("abcd e", &[(0, 2), (2, 4)], "\u{e9}");
+        assert_eq!(left, ("\u{e9}\u{e9} e".into(), vec![(2, 2), (4, 4)]));
+    }
+
+    #[test]
+    fn letters_typed_at_once_are_undone_and_done_again_with_their_cursor() {
+        for typed in ["x", "\u{4f60}\u{597d}"] {
+            let mut buffer = Buffer::new("one two");
+            let selected = Selection::region(4, 7, CursorAffinity::Backward);
+            let mut cursor = Cursor::new(CursorMode::Insert(selected), None, None);
+            let before = cursor.mode.clone();
+            Action::insert(&mut cursor, &mut buffer, typed, &prev_unmatched, true, true);
+            let undone = buffer.do_undo().unwrap().3;
+            assert_eq!(undone, Some(before), "{typed}");
+            let done = buffer.do_redo().unwrap().3;
+            assert_eq!(done, Some(cursor.mode.clone()), "{typed}");
+        }
+    }
+
+    #[test]
+    fn a_closing_bracket_that_is_put_in_line_takes_the_place_of_what_is_selected() {
+        for (text, selected, expected, left) in [
+            ("{\n    ", vec![(6, 6)], "{\n}", vec![(3, 3)]),
+            ("{\na\n  b", vec![(2, 6)], "{\n}b", vec![(3, 3)]),
+            ("{\n  a\n  b", vec![(4, 8)], "{\n}b", vec![(3, 3)]),
+            ("{\na a\n  b", vec![(4, 8)], "{\na }b", vec![(5, 5)]),
+            (
+                "{\n    ",
+                vec![(3, 3), (5, 5)],
+                "{\n}  } ",
+                vec![(3, 3), (6, 6)],
+            ),
+            (
+                "{\n  ",
+                vec![(2, 2), (4, 4)],
+                "{\n}  }",
+                vec![(3, 3), (6, 6)],
+            ),
+            (
+                "  {\nab\ncd",
+                vec![(4, 7), (7, 9)],
+                "  {\n  }}",
+                vec![(7, 7), (8, 8)],
+            ),
+            (
+                "{\n  \n  ",
+                vec![(4, 4), (7, 7)],
+                "{\n}\n}",
+                vec![(3, 3), (5, 5)],
+            ),
+            ("  {\n{\n a", vec![(4, 7)], "  {\n  }a", vec![(7, 7)]),
+        ] {
+            let backward: Vec<_> = selected.iter().map(|(start, end)| (*end, *start)).collect();
+            for selected in [selected, backward] {
+                assert_eq!(
+                    typed_over(text, &selected, "}"),
+                    (expected.to_string(), left.clone()),
+                    "{text:?} at {selected:?}"
+                );
+            }
+        }
+    }
+
     /// The first caret goes over the quote, to where the other one is.
     #[test]
     fn two_carets_that_meet_as_a_quote_is_typed_are_one() {
@@ -2229,19 +2399,28 @@ mod test {
             let pair = ["()", "[]", "{}", "\"\"", "''", "``"][below(6)];
             let (open, close) = pair.split_at(1);
             let is_space = |c: Option<char>| c.is_none_or(char::is_whitespace);
+            let surround = below(2) == 0;
 
             let (mut expected, mut inside, mut done) = (String::new(), Vec::new(), 0);
-            for region in selection.regions() {
+            let regions = selection.regions();
+            for (n, region) in regions.iter().enumerate() {
                 let (min, max) = (region.min(), region.max());
+                // The letter typed over the one beside it is next to this one.
+                let touches = [
+                    n > 0 && regions[n - 1].max() == min,
+                    regions.get(n + 1).is_some_and(|next| next.min() == max),
+                ];
                 expected += &text[done..min];
                 done = max;
                 expected += open;
                 let start = expected.len();
-                expected += &text[min..max];
+                expected += if surround { &text[min..max] } else { "" };
                 let end = expected.len();
-                let closes = min < max
-                    || is_space(text[max..].chars().next())
-                        && (open != close || is_space(text[..min].chars().next_back()));
+                let closes = min < max && surround
+                    || (touches[1] || is_space(text[max..].chars().next()))
+                        && (open != close
+                            || touches[0]
+                            || is_space(text[..min].chars().next_back()));
                 expected += if closes { close } else { "" };
                 inside.push(if region.start <= region.end {
                     (start, end)
@@ -2255,11 +2434,11 @@ mod test {
                 .iter()
                 .map(|r| (r.start, r.end))
                 .collect();
-            let left = typed_over(&text, &selected, open);
+            let left = typed_over_with(&text, &selected, open, surround);
             assert_eq!(
                 left,
                 (expected, inside),
-                "round {round}: {open} in {text:?} at {selected:?}"
+                "round {round}, {surround}: {open} in {text:?} at {selected:?}"
             );
         }
     }

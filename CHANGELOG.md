@@ -79,12 +79,14 @@
 - The effects of a handler's writes run once, when the handler returns [#1227](https://github.com/lapce/floem/pull/1227), no effect runs inside another [#1211](https://github.com/lapce/floem/pull/1211), and a memo computes when something reads it [#1210](https://github.com/lapce/floem/pull/1210) [#1264](https://github.com/lapce/floem/pull/1264).
 - A line break inside a text that is pasted into a `TextInput` or set in it is a space [#1413](https://github.com/lapce/floem/pull/1413).
 - `TextInput` follows `line_height`, and leaves Escape, and Enter where nothing listens for it, to the views around it [#1427](https://github.com/lapce/floem/pull/1427). See [Text inputs](docs/upgrading-to-0.3.md#text-inputs-1).
+- Up and Down in a `TextInput` with a selection put the caret at its start and its end. The key goes on to the views around the input, as before [#1434](https://github.com/lapce/floem/pull/1434).
 - A right click in a `TextInput` puts the caret there, unless it is on what is selected [#1427](https://github.com/lapce/floem/pull/1427).
 - A click's count goes on past 4, up to 255, and every button has one [#1267](https://github.com/lapce/floem/pull/1267) [#1348](https://github.com/lapce/floem/pull/1348).
 - The views are laid out and painted once for all the keys and moves that come together, and each of them still meets what the one before it did [#1418](https://github.com/lapce/floem/pull/1418). See [Events](docs/upgrading-to-0.3.md#events).
 - A key that the focused view does not use goes to the views around it [#1037](https://github.com/lapce/floem/pull/1037).
 - A view that listens to a resize, a move or its removal more than once hears each time in every listener [#955](https://github.com/lapce/floem/pull/955).
 - `FocusLost` comes before `FocusGained`, and a view that keeps the focus hears neither [#932](https://github.com/lapce/floem/pull/932) [#1426](https://github.com/lapce/floem/pull/1426). See [Events](docs/upgrading-to-0.3.md#events).
+- `cx.prevent_default()` in a `PointerDown` handler leaves the focus where it is, for a button that acts on what has it. Without that the focus moves once the press has been told, as in 0.2 [#1432](https://github.com/lapce/floem/pull/1432).
 - Focus moves to a view around it when the focused view is hidden or removed [#1272](https://github.com/lapce/floem/pull/1272).
 - `Application::quit` closes the windows first, and `WillTerminate` comes on every platform [#1239](https://github.com/lapce/floem/pull/1239) [#1320](https://github.com/lapce/floem/pull/1320).
 - Text with no font family is drawn in the platform's own font [#1186](https://github.com/lapce/floem/pull/1186).
@@ -113,7 +115,13 @@
 - Vello draws faster [#921](https://github.com/lapce/floem/pull/921), and a cursor key in a very long wrapped line of the editor is fast [#1321](https://github.com/lapce/floem/pull/1321).
 
 ### Bug Fixes
+- Views that change their size in each layout, hand the focus to each other or fire an event again as they hear it no longer hold the window for ever. The log names them [#1433](https://github.com/lapce/floem/pull/1433).
+- A request for the focus by a view that cannot have it leaves the focus where it is. It used to take it away [#1433](https://github.com/lapce/floem/pull/1433).
+- A button that a key holds down is let go when the window loses the keyboard [#1433](https://github.com/lapce/floem/pull/1433).
 - After a move of the focus by Tab, a view that Tab passes over still gets the focus when the app asks for it. Nothing had it then [#1427](https://github.com/lapce/floem/pull/1427).
+- Editor: a jump to lines that were not shown yet, in wrapped text, leaves the caret in view, and the caret at the end of the widest line is whole [#1435](https://github.com/lapce/floem/pull/1435).
+- Editor: a click on phantom text goes to its nearer end, and the caret in a blank line with phantom line breaks alone stays in that line [#1435](https://github.com/lapce/floem/pull/1435).
+- A `TextEditor` that is taken out leaves no effects behind [#1435](https://github.com/lapce/floem/pull/1435).
 - Editor: moving, copying and pasting whole lines keeps every line a line, and edits on empty lines, at line ends and beside wide characters no longer panic [#1314](https://github.com/lapce/floem/pull/1314).
 - Editor: a right click keeps the selection under it, and only the first button of the mouse selects. Only that one starts a drag, moves a slider or a `Resizable`, and sends `Click` and `DoubleClick` [#1406](https://github.com/lapce/floem/pull/1406).
 - A menu that an app opens on a press ends that press, and the capture of the pointer with it. On macOS the view that opened it heard the next click on another view [#1415](https://github.com/lapce/floem/pull/1415).
@@ -135,6 +143,7 @@
 - Editor: the current line's color stays out of the gutter [#891](https://github.com/lapce/floem/pull/891).
 - Editor: a backtick is closed as a quote is [#723](https://github.com/lapce/floem/pull/723).
 - Editor: each selection stays on its text when a bracket or a quote is typed around several, and typing on no longer replaces other text or panics [#1416](https://github.com/lapce/floem/pull/1416).
+- Editor: a letter typed over selections that touch leaves a caret at each, and a closing bracket typed over a selection takes its place. An undo of several letters that came at once, as from an input method, puts the cursor back [#1431](https://github.com/lapce/floem/pull/1431).
 - Editor: `InsertsValueIter` gives two inserts at one place, as an undo has them, the same `old_offset` [#1395](https://github.com/lapce/floem/pull/1395).
 - Editor: a rope tells the right deletions and inserts of a delta that replaces text or inserts twice at one place, in `iter_deletions` and `iter_inserts`, and the right letter's end in `at_or_next_codepoint_boundary` [#1399](https://github.com/lapce/floem/pull/1399).
 - Editor: it fills the room it is given when that grows [#893](https://github.com/lapce/floem/pull/893).
@@ -143,6 +152,8 @@
 - Editor: `WordCursor::find_enclosing_pair` finds a pair that holds a bracket with no partner before the cursor [#1402](https://github.com/lapce/floem/pull/1402).
 - Files that are dragged over the window leave a view that moves away or hides under them at once, and enter the one that comes there. They did at their next move [#1436](https://github.com/lapce/floem/pull/1436).
 - The wheel, turned right after a click on a row that was cut off, scrolls. The list went back to the row [#1436](https://github.com/lapce/floem/pull/1436).
+- Editor: the line under what an input method composes has the theme's text color. It was white on every theme [#1434](https://github.com/lapce/floem/pull/1434).
+- An input method's window stays at the caret when the window's scale changes [#1434](https://github.com/lapce/floem/pull/1434).
 - A press on a label's padding finds the right place in its text [#768](https://github.com/lapce/floem/pull/768).
 - Text input: selecting with the keys and the pointer [#823](https://github.com/lapce/floem/pull/823) [#915](https://github.com/lapce/floem/pull/915), a paste of several lines [#924](https://github.com/lapce/floem/pull/924), a caret that stays where it was put [#922](https://github.com/lapce/floem/pull/922) [#930](https://github.com/lapce/floem/pull/930) [#931](https://github.com/lapce/floem/pull/931), shortcuts with caps lock on [#923](https://github.com/lapce/floem/pull/923), and a placeholder in its own style [#902](https://github.com/lapce/floem/pull/902).
 - A view does not get an event meant for the view over it, or for the scroll bar over it [#885](https://github.com/lapce/floem/pull/885) [#997](https://github.com/lapce/floem/pull/997).
@@ -158,7 +169,7 @@
 - A scroll view in a tab keeps its place when another tab was shown [#722](https://github.com/lapce/floem/pull/722).
 - A removed view's cleanup runs before its signals go [#1225](https://github.com/lapce/floem/pull/1225), also when its window closes [#1213](https://github.com/lapce/floem/pull/1213) or when it goes before it was attached [#1370](https://github.com/lapce/floem/pull/1370), and a message still on its way to it does no harm [#1306](https://github.com/lapce/floem/pull/1306).
 - With several windows, what a view asks of its window reaches that window [#1317](https://github.com/lapce/floem/pull/1317). `Window::move_by` and `set_outer_bounds` do what they say [#1315](https://github.com/lapce/floem/pull/1315).
-- A context menu on Linux opens its submenus [#735](https://github.com/lapce/floem/pull/735). Letting go of the button that opened it chooses no item [#1415](https://github.com/lapce/floem/pull/1415).
+- A context menu on Linux opens its submenus [#735](https://github.com/lapce/floem/pull/735). Letting go of the button that opened it chooses no item [#1415](https://github.com/lapce/floem/pull/1415). When it closes, the focus is back where it was [#1430](https://github.com/lapce/floem/pull/1430).
 - A timer that is cancelled does not run, and a debounced action is not lost [#1322](https://github.com/lapce/floem/pull/1322).
 - An image, a gradient and a stroke are drawn as given: curves [#834](https://github.com/lapce/floem/pull/834) [#839](https://github.com/lapce/floem/pull/839), clipped and transformed text [#842](https://github.com/lapce/floem/pull/842), svgs at their size and in their color [#740](https://github.com/lapce/floem/pull/740) [#797](https://github.com/lapce/floem/pull/797) [#886](https://github.com/lapce/floem/pull/886) [#1208](https://github.com/lapce/floem/pull/1208), a dropdown's arrow on Vello [#831](https://github.com/lapce/floem/pull/831), glyphs with ligatures [#939](https://github.com/lapce/floem/pull/939) and right-to-left text [#922](https://github.com/lapce/floem/pull/922).
 - The edge of a box, a border or a line on a whole pixel is sharp on the GPU, and two boxes that touch show no line of what is behind them [#1384](https://github.com/lapce/floem/pull/1384).

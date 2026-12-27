@@ -229,7 +229,7 @@ mod tests {
                 action_written.set(1);
             })
         };
-        let (tx, rx) = std::sync::mpsc::sync_channel(0);
+        let (tx, rx) = crate::ext_event::bounded(0);
         update_signal_from_channel(channel_written.write_only(), rx);
 
         std::thread::spawn(move || send(())).join().unwrap();

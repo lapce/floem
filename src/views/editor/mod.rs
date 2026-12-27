@@ -127,6 +127,8 @@ impl EditorStyle {
 }
 
 pub(crate) const CHAR_WIDTH: f64 = 7.5;
+/// How wide the caret of insert mode is. It stands half before its place and half behind.
+pub(crate) const CARET_WIDTH: f64 = 2.0;
 
 /// The main structure for the editor view itself.
 ///
@@ -1203,6 +1205,10 @@ impl Editor {
         // We have to unapply the phantom text shifting in order to get back to the column in
         // the actual buffer
         let col = text_layout.phantom_text.before_col(index);
+        let phantom_side = text_layout.phantom_text.nearer_side(index);
+        if let Some(side) = phantom_side {
+            affinity = side;
+        }
         // Ensure that the column doesn't end up out of bounds, so things like clicking on the far
         // right end will just go to the end of the line.
         let max_col = self.line_end_col(line, mode != Mode::Normal);
@@ -1217,14 +1223,17 @@ impl Editor {
 
         let tab_width = self.style().tab_width(self.id(), line);
         if self.style().atomic_soft_tabs(self.id(), line) && tab_width > 1 {
-            col = snap_to_soft_tab_line_col(
+            let snapped = snap_to_soft_tab_line_col(
                 &self.text(),
                 line,
                 col,
                 SnapDirection::Nearest,
                 tab_width,
             );
-            affinity = CursorAffinity::Forward;
+            if snapped != col || phantom_side.is_none() {
+                affinity = CursorAffinity::Forward;
+            }
+            col = snapped;
         }
 
         // Where one row ends and the next starts is one offset, or, with phantom text over the
