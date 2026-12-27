@@ -101,15 +101,6 @@ impl Default for TestRoot {
     }
 }
 
-/// Result of an event dispatch operation.
-#[derive(Debug, Clone)]
-pub struct EventResult {
-    /// Whether the event was handled (propagation stopped).
-    pub handled: bool,
-    /// Whether a pointer event was consumed.
-    pub consumed: bool,
-}
-
 /// A headless harness for UI testing and benchmarking.
 ///
 /// [`Self::open`] shows a view in a window that has no platform window behind it. The harness
@@ -506,7 +497,7 @@ impl HeadlessHarness {
     ///
     /// The event goes straight to the window, without the platform's translation, then the
     /// update passes and the app's work that follows run as after a window event.
-    pub fn dispatch_event(&mut self, event: Event) -> EventResult {
+    pub fn dispatch_event(&mut self, event: Event) {
         self.assert_open();
         with_app(|app| {
             if let Some(window) = app.window_mut(self.window) {
@@ -519,14 +510,10 @@ impl HeadlessHarness {
             app.pump();
             self.after_event(app);
         });
-        EventResult {
-            handled: true,
-            consumed: false,
-        }
     }
 
     /// Sends a platform window event to the window, as a real window's event loop delivers it.
-    pub(crate) fn send(&mut self, event: winit::event::WindowEvent) -> EventResult {
+    pub(crate) fn send(&mut self, event: winit::event::WindowEvent) {
         self.clone_send(event)
     }
 
@@ -603,7 +590,7 @@ impl HeadlessHarness {
         y: f64,
         state: winit::event::ElementState,
         button: winit::event::MouseButton,
-    ) -> EventResult {
+    ) {
         self.clone_send(self.mouse_move(x, y));
         self.clone_send(winit::event::WindowEvent::PointerButton {
             device_id: None,
@@ -617,7 +604,7 @@ impl HeadlessHarness {
 
     /// Sends a platform window event to the window, as a real window's event loop delivers it,
     /// for helpers that hold `&self`.
-    fn clone_send(&self, event: winit::event::WindowEvent) -> EventResult {
+    fn clone_send(&self, event: winit::event::WindowEvent) {
         self.assert_open();
         with_app(|app| {
             if self.queues_events {
@@ -627,15 +614,11 @@ impl HeadlessHarness {
             }
             self.after_event(app);
         });
-        EventResult {
-            handled: true,
-            consumed: false,
-        }
     }
 
     /// Simulate a pointer down event at the given position: the mouse moves there, then its
     /// primary button is pressed.
-    pub fn pointer_down(&mut self, x: f64, y: f64) -> EventResult {
+    pub fn pointer_down(&mut self, x: f64, y: f64) {
         self.mouse_button(
             x,
             y,
@@ -646,7 +629,7 @@ impl HeadlessHarness {
 
     /// Simulate a pointer up event at the given position: the mouse moves there, then its
     /// primary button is released.
-    pub fn pointer_up(&mut self, x: f64, y: f64) -> EventResult {
+    pub fn pointer_up(&mut self, x: f64, y: f64) {
         self.mouse_button(
             x,
             y,
@@ -656,13 +639,13 @@ impl HeadlessHarness {
     }
 
     /// Simulate a pointer move event to the given position.
-    pub fn pointer_move(&mut self, x: f64, y: f64) -> EventResult {
+    pub fn pointer_move(&mut self, x: f64, y: f64) {
         let event = self.mouse_move(x, y);
         self.send(event)
     }
 
     /// Simulate the pointer leaving the window.
-    pub fn pointer_leave(&mut self) -> EventResult {
+    pub fn pointer_leave(&mut self) {
         self.send(winit::event::WindowEvent::PointerLeft {
             device_id: None,
             position: None,
@@ -675,20 +658,20 @@ impl HeadlessHarness {
     ///
     /// As with a real mouse, a click at the same place within the double-click time of the last
     /// one counts as its second click.
-    pub fn click(&mut self, x: f64, y: f64) -> EventResult {
+    pub fn click(&mut self, x: f64, y: f64) {
         self.pointer_down(x, y);
         self.pointer_up(x, y)
     }
 
     /// Simulate a double click at the given position: two clicks, the second counted as a
     /// double click.
-    pub fn double_click(&mut self, x: f64, y: f64) -> EventResult {
+    pub fn double_click(&mut self, x: f64, y: f64) {
         self.click(x, y);
         self.click(x, y)
     }
 
     /// Simulate a secondary (right) click at the given position.
-    pub fn secondary_click(&mut self, x: f64, y: f64) -> EventResult {
+    pub fn secondary_click(&mut self, x: f64, y: f64) {
         self.mouse_button(
             x,
             y,
@@ -717,7 +700,7 @@ impl HeadlessHarness {
         }
     }
 
-    fn key(&mut self, state: KeyState, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
+    fn key(&mut self, state: KeyState, key: Key, code: Code, modifiers: Modifiers) {
         self.hold(modifiers);
         self.send(winit::event::WindowEvent::KeyboardInput {
             device_id: None,
@@ -730,19 +713,19 @@ impl HeadlessHarness {
     /// to the window: the modifiers change, if any, then the key.
     ///
     /// The key without modifiers is `key` itself.
-    pub fn key_down(&mut self, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
+    pub fn key_down(&mut self, key: Key, code: Code, modifiers: Modifiers) {
         self.key(KeyState::Down, key, code, modifiers)
     }
 
     /// Simulate a key release, as [`Self::key_down`] presses a key.
-    pub fn key_up(&mut self, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
+    pub fn key_up(&mut self, key: Key, code: Code, modifiers: Modifiers) {
         self.key(KeyState::Up, key, code, modifiers)
     }
 
     /// Simulate a key press and release.
     ///
     /// Space or Enter on a focused view activates it, as real input does.
-    pub fn key_press(&mut self, key: Key, code: Code, modifiers: Modifiers) -> EventResult {
+    pub fn key_press(&mut self, key: Key, code: Code, modifiers: Modifiers) {
         self.key_down(key.clone(), code, modifiers);
         self.key_up(key, code, modifiers)
     }
@@ -753,48 +736,43 @@ impl HeadlessHarness {
         self.keyboard = keyboard;
     }
 
-    fn physical_key(&mut self, state: KeyState, code: Code, modifiers: Modifiers) -> EventResult {
+    fn physical_key(&mut self, state: KeyState, code: Code, modifiers: Modifiers) {
         let keyboard = self.keyboard;
         let events = self
             .with_window(|window| window.simulated_key_events(keyboard, code, modifiers, state));
         self.modifiers = modifiers;
-        let mut result = EventResult {
-            handled: false,
-            consumed: false,
-        };
         for event in events {
-            result = self.send(event);
+            self.send(event);
         }
-        result
     }
 
     /// Simulate the physical key at `code` going down with `modifiers` held, as the keyboard
     /// set by [`Self::set_keyboard`] reports it: the modifiers change, then the key event that
     /// layout gives on that OS, or its IME events while the focused view allows IME and the OS
     /// routes a dead key through IME. A dead key composes with the next key.
-    pub fn physical_key_down(&mut self, code: Code, modifiers: Modifiers) -> EventResult {
+    pub fn physical_key_down(&mut self, code: Code, modifiers: Modifiers) {
         self.physical_key(KeyState::Down, code, modifiers)
     }
 
     /// Simulate the physical key at `code` going up, as [`Self::physical_key_down`] presses it.
-    pub fn physical_key_up(&mut self, code: Code, modifiers: Modifiers) -> EventResult {
+    pub fn physical_key_up(&mut self, code: Code, modifiers: Modifiers) {
         self.physical_key(KeyState::Up, code, modifiers)
     }
 
     /// Simulate a physical key press and release, as [`Self::physical_key_down`] describes.
-    pub fn physical_key_press(&mut self, code: Code, modifiers: Modifiers) -> EventResult {
+    pub fn physical_key_press(&mut self, code: Code, modifiers: Modifiers) {
         self.physical_key_down(code, modifiers);
         self.physical_key_up(code, modifiers)
     }
 
     /// Simulate text entry: `text` as one IME commit, routed to the focused view.
-    pub fn type_text(&mut self, text: &str) -> EventResult {
+    pub fn type_text(&mut self, text: &str) {
         self.send(winit::event::WindowEvent::Ime(winit::event::Ime::Commit(
             text.to_string(),
         )))
     }
 
-    fn touch(&self, state: Option<winit::event::ElementState>, x: f64, y: f64) -> EventResult {
+    fn touch(&self, state: Option<winit::event::ElementState>, x: f64, y: f64) {
         let finger_id = winit::event::FingerId::from_raw(1);
         let position = self.physical(x, y);
         self.clone_send(match state {
@@ -824,22 +802,22 @@ impl HeadlessHarness {
     /// Simulate a touch down event at the given position.
     ///
     /// Touch pointers automatically get implicit capture per W3C Pointer Events spec.
-    pub fn touch_down(&mut self, x: f64, y: f64) -> EventResult {
+    pub fn touch_down(&mut self, x: f64, y: f64) {
         self.touch(Some(winit::event::ElementState::Pressed), x, y)
     }
 
     /// Simulate a touch up event at the given position.
-    pub fn touch_up(&mut self, x: f64, y: f64) -> EventResult {
+    pub fn touch_up(&mut self, x: f64, y: f64) {
         self.touch(Some(winit::event::ElementState::Released), x, y)
     }
 
     /// Simulate a touch move event to the given position.
-    pub fn touch_move(&mut self, x: f64, y: f64) -> EventResult {
+    pub fn touch_move(&mut self, x: f64, y: f64) {
         self.touch(None, x, y)
     }
 
     /// Simulate a tap (touch down + touch up) at the given position.
-    pub fn tap(&mut self, x: f64, y: f64) -> EventResult {
+    pub fn tap(&mut self, x: f64, y: f64) {
         self.touch_down(x, y);
         self.touch_up(x, y)
     }
@@ -871,17 +849,13 @@ impl HeadlessHarness {
         delta: ScrollDelta,
         phase: ScrollPhase,
         source: ScrollSource,
-    ) -> EventResult {
+    ) {
         self.send(self.mouse_move(x, y));
         with_app(|app| {
             let window = app.window_mut(self.window).expect(WINDOW_CLOSED);
             window.simulated_wheel(delta, phase, source);
             self.after_event(app);
         });
-        EventResult {
-            handled: true,
-            consumed: false,
-        }
     }
 
     /// Simulate a scroll wheel event at the given position: the mouse moves there, then the
@@ -893,25 +867,24 @@ impl HeadlessHarness {
     ///
     /// Each call is a gesture of its own: scroll an inner view to its end, scroll once more, and the
     /// view around it moves. The events of [`wheel`](Self::wheel) can belong to one gesture.
-    pub fn scroll(&mut self, x: f64, y: f64, delta_x: f64, delta_y: f64) -> EventResult {
+    pub fn scroll(&mut self, x: f64, y: f64, delta_x: f64, delta_y: f64) {
         let delta = ScrollDelta::PixelDelta(dpi::PhysicalPosition::new(delta_x, delta_y));
         self.gesture_of_its_own(x, y, delta)
     }
 
     /// Sends a wheel event that belongs to no gesture before it or after it.
-    fn gesture_of_its_own(&mut self, x: f64, y: f64, delta: ScrollDelta) -> EventResult {
+    fn gesture_of_its_own(&mut self, x: f64, y: f64, delta: ScrollDelta) {
         self.with_window(|window| window.window_state.gestures = Default::default());
-        let result = self.wheel(x, y, delta, ScrollPhase::Moved, ScrollSource::Wheel);
+        self.wheel(x, y, delta, ScrollPhase::Moved, ScrollSource::Wheel);
         if !self.is_window_closed() {
             self.with_window(|window| window.window_state.gestures = Default::default());
         }
-        result
     }
 
     /// Simulate scrolling down (to see lower content).
     ///
     /// `amount` is how many pixels to scroll down (positive value).
-    pub fn scroll_down(&mut self, x: f64, y: f64, amount: f64) -> EventResult {
+    pub fn scroll_down(&mut self, x: f64, y: f64, amount: f64) {
         // Negative delta because scroll view negates it
         self.scroll(x, y, 0.0, -amount)
     }
@@ -919,7 +892,7 @@ impl HeadlessHarness {
     /// Simulate scrolling up (to see higher content).
     ///
     /// `amount` is how many pixels to scroll up (positive value).
-    pub fn scroll_up(&mut self, x: f64, y: f64, amount: f64) -> EventResult {
+    pub fn scroll_up(&mut self, x: f64, y: f64, amount: f64) {
         // Positive delta because scroll view negates it
         self.scroll(x, y, 0.0, amount)
     }
@@ -927,14 +900,14 @@ impl HeadlessHarness {
     /// Simulate scrolling right (to see content further right).
     ///
     /// `amount` is how many pixels to scroll right (positive value).
-    pub fn scroll_right(&mut self, x: f64, y: f64, amount: f64) -> EventResult {
+    pub fn scroll_right(&mut self, x: f64, y: f64, amount: f64) {
         self.scroll(x, y, -amount, 0.0)
     }
 
     /// Simulate scrolling left (to see content further left).
     ///
     /// `amount` is how many pixels to scroll left (positive value).
-    pub fn scroll_left(&mut self, x: f64, y: f64, amount: f64) -> EventResult {
+    pub fn scroll_left(&mut self, x: f64, y: f64, amount: f64) {
         self.scroll(x, y, amount, 0.0)
     }
 
@@ -947,14 +920,13 @@ impl HeadlessHarness {
     ///
     /// The content is where the wheel takes it when this returns, though it glides there in a
     /// window. The clock does not move. After [`wheel`](Self::wheel) it glides as the clock moves.
-    pub fn scroll_lines(&mut self, x: f64, y: f64, lines_x: f32, lines_y: f32) -> EventResult {
+    pub fn scroll_lines(&mut self, x: f64, y: f64, lines_x: f32, lines_y: f32) {
         self.with_window(|window| window.window_state.wheel_jumps = true);
         let delta = ScrollDelta::LineDelta(lines_x, lines_y);
-        let result = self.gesture_of_its_own(x, y, delta);
+        self.gesture_of_its_own(x, y, delta);
         if !self.is_window_closed() {
             self.with_window(|window| window.window_state.wheel_jumps = false);
         }
-        result
     }
 
     /// Find the visual id at the given position (hit test).

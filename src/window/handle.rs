@@ -7518,7 +7518,7 @@ mod restless_tests {
                 match by {
                     "a resize" => drop(harness.set_size(300., 100.)),
                     "a rebuild" => harness.rebuild(),
-                    _ => drop(harness.pointer_move(5., 5.)),
+                    _ => harness.pointer_move(5., 5.),
                 }
                 assert!(named(&harness, "Restless"), "{by}");
                 harness.click(5., 5.);
