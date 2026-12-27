@@ -791,7 +791,6 @@ mod tests {
     struct Fields {
         harness: HeadlessHarness,
         texts: [RwSignal<String>; 2],
-        ids: [crate::ViewId; 2],
         _clipboard: crate::platform::clipboard::InMemoryClipboard,
     }
 
@@ -823,7 +822,6 @@ mod tests {
             Self {
                 harness,
                 texts,
-                ids,
                 _clipboard,
             }
         }
