@@ -112,6 +112,7 @@
 - Vello draws faster [#921](https://github.com/lapce/floem/pull/921), and a cursor key in a very long wrapped line of the editor is fast [#1321](https://github.com/lapce/floem/pull/1321).
 
 ### Bug Fixes
+- After a move of the focus by Tab, a view that Tab passes over still gets the focus when the app asks for it. Nothing had it then [#1427](https://github.com/lapce/floem/pull/1427).
 - Editor: moving, copying and pasting whole lines keeps every line a line, and edits on empty lines, at line ends and beside wide characters no longer panic [#1314](https://github.com/lapce/floem/pull/1314).
 - Editor: a right click keeps the selection under it, and only the first button of the mouse selects. Only that one starts a drag, moves a slider or a `Resizable`, and sends `Click` and `DoubleClick` [#1406](https://github.com/lapce/floem/pull/1406).
 - A menu that an app opens on a press ends that press, and the capture of the pointer with it. On macOS the view that opened it heard the next click on another view [#1415](https://github.com/lapce/floem/pull/1415).

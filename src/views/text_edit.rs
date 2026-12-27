@@ -129,7 +129,8 @@ struct Finger {
 /// A right click leaves the selection if it is in it, and else puts the caret where it is.
 ///
 /// Each does what its key does in the field, and tells of a change as that does. It is done once
-/// the window handles what it was asked for, soon after the call, and in the order of the calls.
+/// the window handles what it was asked for, soon after the call, and in the order of the calls: a
+/// read of the clipboard right after [`copy`](Self::copy) has what was there before.
 /// The field need not have the focus, and does not get it. One that is disabled only selects and
 /// copies, and with one that is gone nothing happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

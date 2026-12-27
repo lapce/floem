@@ -1722,7 +1722,7 @@ impl RouteCx<'_, '_> {
     /// a key moves it there.
     fn move_focus(&mut self, element_id: ElementId, keyboard_navigation: bool, by_keyboard: bool) {
         let new_focus = self.resolve_focus_targets(element_id, |box_tree, id| {
-            if keyboard_navigation {
+            if by_keyboard {
                 Self::is_effectively_keyboard_navigable(box_tree, id)
             } else {
                 Self::is_effectively_focusable(box_tree, id)
@@ -4439,6 +4439,32 @@ mod focus_visible_tests {
             }
             panic!("Tab never reached {id:?}");
         }
+    }
+
+    #[test]
+    fn an_app_focuses_a_view_after_tab_that_tab_passes_over() {
+        let root = TestRoot::new();
+        let navigable = || Empty::new().style(|s| s.size(10., 10.).keyboard_navigable());
+        let views = [
+            navigable(),
+            Empty::new().style(|s| s.size(10., 10.).focusable()),
+            navigable(),
+        ];
+        let [first, passed_over, last] = views.each_ref().map(|view| view.view_id());
+        let view = Stack::horizontal().children(views);
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 100.);
+        harness.rebuild();
+        let tab = |harness: &mut HeadlessHarness| {
+            harness.key_down(Key::Named(NamedKey::Tab), Code::Tab, Modifiers::empty());
+            harness.rebuild();
+        };
+        tab(&mut harness);
+        assert!(harness.is_focused(first));
+        tab(&mut harness);
+        assert!(harness.is_focused(last), "Tab passes over it");
+        passed_over.request_focus();
+        harness.rebuild();
+        assert!(harness.is_focused(passed_over));
     }
 
     #[test]
