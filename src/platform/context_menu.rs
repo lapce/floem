@@ -13,7 +13,7 @@ use ui_events::pointer::PointerEvent;
 
 use crate::event::{Event, listener};
 use crate::platform::menu_types::Menu;
-use crate::style::CursorStyle;
+use crate::style::{CursorStyle, FocusScope};
 
 use crate::platform::menu_types;
 use crate::unit::UnitExt;
@@ -438,6 +438,7 @@ fn context_menu_view(
                 .focusable()
                 .background(Color::from_rgb8(44, 44, 44))
                 .color(Color::from_rgb8(201, 201, 201))
+                .focus_scope(FocusScope::new().restore_focus(true))
                 .z_index(999)
                 .line_height(2.0)
                 .padding(5.0)
@@ -516,12 +517,15 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
+    use floem_reactive::{RwSignal, SignalGet};
     use peniko::kurbo::Point;
+    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
 
     use crate::event::listener;
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::platform::Menu;
-    use crate::views::{Decorators, Empty};
+    use crate::view::{ParentView, View};
+    use crate::views::{Decorators, Empty, Stack, TextInput};
 
     /// Where the menu opens, away from the view that opens it.
     const MENU: Point = Point::new(300., 300.);
@@ -781,6 +785,105 @@ mod tests {
                 assert!(!harness.context_menu_is_open(), "{context}");
             }
         }
+    }
+
+    /// Two inputs, one below the other, of which the first has a menu, opened by a click on it.
+    struct Fields {
+        harness: HeadlessHarness,
+        texts: [RwSignal<String>; 2],
+        _clipboard: crate::platform::clipboard::InMemoryClipboard,
+    }
+
+    impl Fields {
+        fn with_an_open_menu() -> Self {
+            let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
+            let root = TestRoot::new();
+            let texts = [RwSignal::new(String::new()), RwSignal::new(String::new())];
+            let inputs =
+                texts.map(|text| TextInput::new_rw(text).style(|s| s.width(200.).height(30.)));
+            let ids = [inputs[0].id(), inputs[1].id()];
+            let handle = inputs[0].handle();
+            let [first, second] = inputs;
+            let first = first.context_menu(move || {
+                Menu::new()
+                    .item("Paste", |i| i.action(move || handle.paste()))
+                    .item("To the other", |i| i.action(move || ids[1].request_focus()))
+            });
+            let view = Stack::vertical().children((first, second));
+            let mut harness = HeadlessHarness::new_with_context_menu(root, view, 800., 600.);
+            harness.rebuild();
+            harness.click(5., 15.);
+            harness.type_text("a");
+            crate::Clipboard::set_contents("pasted".into()).unwrap();
+            harness.secondary_click(100., 15.);
+            harness.rebuild();
+            assert!(harness.context_menu_is_open());
+            assert!(!harness.is_focused(ids[0]), "the menu has the keys");
+            Self {
+                harness,
+                texts,
+                _clipboard,
+            }
+        }
+
+        fn choose(&mut self, y: f64) {
+            self.harness.click(120., y);
+            self.harness.rebuild();
+            self.harness.run_menu_actions();
+            self.harness.rebuild();
+        }
+
+        /// Types where the focus is, and gives both texts.
+        fn type_b(&mut self) -> [String; 2] {
+            assert!(!self.harness.context_menu_is_open());
+            self.harness.type_text("b");
+            self.harness.rebuild();
+            self.texts.map(|text| text.get_untracked())
+        }
+    }
+
+    #[test]
+    fn typing_goes_on_after_an_item_of_a_fields_menu() {
+        let mut fields = Fields::with_an_open_menu();
+        fields.choose(30.);
+        assert_eq!(fields.type_b(), ["apastedb", ""]);
+    }
+
+    #[test]
+    fn typing_goes_on_after_escape_closes_a_fields_menu() {
+        let mut fields = Fields::with_an_open_menu();
+        let escape = Key::Named(NamedKey::Escape);
+        fields
+            .harness
+            .key_press(escape, Code::Escape, Modifiers::empty());
+        fields.harness.rebuild();
+        assert_eq!(fields.type_b(), ["ab", ""]);
+    }
+
+    #[test]
+    fn a_press_beside_all_that_closes_a_menu_takes_the_focus_as_without_one() {
+        let mut fields = Fields::with_an_open_menu();
+        fields.harness.click(700., 500.);
+        fields.harness.rebuild();
+        assert_eq!(fields.type_b(), ["a", ""]);
+        fields.harness.click(5., 15.);
+        fields.harness.click(700., 500.);
+        assert_eq!(fields.type_b(), ["a", ""]);
+    }
+
+    #[test]
+    fn a_press_on_another_field_that_closes_a_menu_gives_that_the_focus() {
+        let mut fields = Fields::with_an_open_menu();
+        fields.harness.click(20., 45.);
+        fields.harness.rebuild();
+        assert_eq!(fields.type_b(), ["a", "b"]);
+    }
+
+    #[test]
+    fn an_item_that_asks_for_the_focus_of_another_view_has_it() {
+        let mut fields = Fields::with_an_open_menu();
+        fields.choose(58.);
+        assert_eq!(fields.type_b(), ["a", "b"]);
     }
 
     /// While one tracing dispatcher exists, tracing-core takes a log site's interest from the first
