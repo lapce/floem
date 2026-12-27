@@ -702,7 +702,7 @@ mod tests {
             let mut harness =
                 HeadlessHarness::new_with_size(root, area.style(|s| s.width(WIDTH)), 400.0, 300.0);
             harness.rebuild();
-            harness.click(10.0, 10.0);
+            harness.click(WIDTH - 20.0, 10.0);
             (harness, edit)
         };
         let area = TextArea::new(move || value.get()).on_change({
@@ -840,7 +840,7 @@ mod tests {
         let edit = area.edit.clone();
         let mut harness = HeadlessHarness::new_with_size(root, area, 400.0, 300.0);
         harness.rebuild();
-        harness.click(10.0, 10.0);
+        harness.click(WIDTH - 20.0, 10.0);
         harness.type_text("b");
         assert_eq!(edit.borrow().text(), "ab");
     }
