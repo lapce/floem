@@ -989,11 +989,10 @@ mod tests {
             });
             let main_view = id.get().unwrap().children()[0];
             let arrow = harness.layout_rect_in_parent(main_view.children()[1]);
-            assert_eq!(
-                (arrow.width(), arrow.height()),
-                (expected, expected),
-                "theme: {theme}"
-            );
+            // A place goes through layout's `f32`.
+            for side in [arrow.width(), arrow.height()] {
+                assert!((side - expected).abs() < 0.01, "theme: {theme}: {side}");
+            }
         }
     }
 

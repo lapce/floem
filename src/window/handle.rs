@@ -2921,6 +2921,26 @@ mod tests {
     }
 
     #[test]
+    fn an_input_method_is_told_its_place_again_on_a_screen_of_another_scale() {
+        let root_id = ViewId::new_root();
+        set_current_root(root_id);
+        let view = Empty::new().style(|s| s.size(100.0, 100.0));
+        let mut handle = WindowHandle::new_headless(root_id, view, Size::new(800.0, 600.0), 1.0);
+        let window = Arc::new(crate::window::MockWindow::with_ime());
+        handle.window = window.clone();
+        let asked = crate::Window::current();
+        asked.set_ime_allowed(true);
+        asked.set_ime_cursor_area(Point::new(10.0, 10.0), Size::new(1.0, 16.0));
+        handle.process_update_messages();
+        window.take_told();
+        handle.os_scale(2.0);
+        let told = window.take_told();
+        let updates: Vec<_> = told.iter().filter(|t| t.starts_with("Update")).collect();
+        assert_eq!(updates.len(), 1, "{told:?}");
+        assert!(updates[0].contains(" x: 10.0"), "{told:?}");
+    }
+
+    #[test]
     fn an_input_method_that_is_turned_on_has_the_last_place_it_was_given() {
         let root_id = ViewId::new_root();
         set_current_root(root_id);
@@ -6077,6 +6097,8 @@ mod menu_tests {
             let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
             harness.rebuild();
             if files {
+                // The system may leave the pointer where it was.
+                harness.pointer_move(150.0, 150.0);
                 let paths = vec!["/a.txt".into()];
                 harness.with_window(|window| window.file_drag_start(paths, Point::new(10.0, 10.0)));
             } else {
