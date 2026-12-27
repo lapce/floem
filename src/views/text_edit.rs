@@ -143,6 +143,7 @@ impl TextEdit {
         value: ValueSource<String>,
         changed_event: fn(String) -> Event,
     ) -> Rc<RefCell<Self>> {
+        id.state().borrow_mut().edits_text = true;
         let text = value.follow(move |value| id.update_state(Message::Value(value)));
         let style = LineStyle {
             attrs: AttrsList::new(Attrs::new()),

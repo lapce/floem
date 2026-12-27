@@ -335,6 +335,9 @@ pub(crate) struct ViewState {
     pub(crate) has_style_selectors: Option<StyleSelectors>,
     /// Whether the last resolve of this view's style met a structural rule.
     pub(crate) has_structural_rules: bool,
+    /// Whether the view edits text. It has the input method while it has the focus, and a key typed
+    /// in it makes no click.
+    pub(crate) edits_text: bool,
     // the translation value that this view applies to children elements. Scroll view can use this to scroll.
     pub(crate) child_translation: Vec2,
     /// Set when taffy placed this view against a containing block other than its parent.
@@ -461,6 +464,7 @@ impl ViewState {
             view_style_props: Default::default(),
             has_style_selectors: None,
             has_structural_rules: false,
+            edits_text: false,
             animations: Default::default(),
             classes: SmallVec::new(),
             combined_pre_animation_style: Style::new(),
