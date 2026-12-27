@@ -92,6 +92,7 @@ impl HeadlessApp {
             );
             headless.hold_window_clocks();
         }
+        super::Application::request_what_was_queued();
         headless.pump();
         headless
     }
@@ -148,6 +149,36 @@ impl HeadlessApp {
             .get(&window)?
             .recorded_context_menu
             .as_ref()
+    }
+
+    /// The app's menu as [`Application::set_menu`] last set it, or `None` if it has none. It is
+    /// here also while the menu bar of macOS would show a window's.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn app_menu(&self) -> Option<&crate::menu::items::Menu> {
+        Some(&self.handle.menu_bar.app.as_ref()?.menu)
+    }
+
+    /// Chooses the item `id` of the app's menu or of a window's, as a click on it does, then runs
+    /// the app's work that follows. A disabled item does nothing. Nor does a predefined one, such
+    /// as Quit, whose action is the system's.
+    ///
+    /// # Panics
+    ///
+    /// If neither the app's menu nor that of an open window has the item.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn choose_menu_item(&mut self, id: &crate::menu::items::MenuId) {
+        let windows = self.handle.window_handles.values();
+        let enabled = windows
+            .filter_map(|window| window.window_menu.as_ref())
+            .chain(self.app_menu())
+            .find_map(|menu| is_enabled(&menu.items(), id))
+            .unwrap_or_else(|| panic!("no menu has the item {id:?}"));
+        if enabled {
+            super::add_app_update_event(AppUpdateEvent::MenuAction {
+                action_id: id.clone(),
+            });
+            self.pump();
+        }
     }
 
     /// Whether the app has exited: `Application::quit`, or its last window closed with
@@ -353,6 +384,8 @@ impl HeadlessApp {
                 break;
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.handle.update_menu_bar();
         if self.run_by_harnesses && self.event_loop.exiting.replace(false) {
             self.handle.quitting = false;
             super::Application::clear_quit_asked();
@@ -440,6 +473,25 @@ pub(crate) fn held_now_here() -> Option<Instant> {
 /// The time on this thread: the held clock of its headless app if one runs, else the real one.
 pub(crate) fn now_here() -> Instant {
     held_now_here().unwrap_or_else(Instant::now)
+}
+
+/// Whether the item `id` under `items` can be chosen, or `None` if it is not there.
+#[cfg(not(target_arch = "wasm32"))]
+fn is_enabled(
+    items: &[crate::menu::items::MenuItemKind],
+    id: &crate::menu::items::MenuId,
+) -> Option<bool> {
+    use crate::menu::items::MenuItemKind;
+    items.iter().find_map(|item| match item {
+        MenuItemKind::Submenu(menu) => {
+            is_enabled(&menu.items(), id).map(|enabled| enabled && menu.is_enabled())
+        }
+        item if item.id() != id => None,
+        MenuItemKind::MenuItem(item) => Some(item.is_enabled()),
+        MenuItemKind::Check(item) => Some(item.is_enabled()),
+        MenuItemKind::Icon(item) => Some(item.is_enabled()),
+        MenuItemKind::Predefined(_) => Some(true),
+    })
 }
 
 thread_local! {
@@ -672,11 +724,12 @@ pub(crate) mod tests {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
+    use floem_reactive::{Effect, RwSignal, SignalGet, SignalUpdate};
 
     use super::{HeadlessApp, HeadlessEventLoop, MockWindow, set_current_root};
     use crate::Timer;
-    use crate::app::UserEvent;
+    use crate::app::menu_bar::Bar;
+    use crate::app::{AppUpdateEvent, UserEvent};
     use crate::event::listener;
     use crate::headless::HeadlessHarness;
     use crate::platform::Instant;
@@ -3640,6 +3693,223 @@ pub(crate) mod tests {
         app.settle().unwrap();
         choose_first_window_menu_item(&mut app);
         assert_eq!(ran.get(), 1);
+    }
+
+    /// A menu with the one item `text`.
+    fn menu_with(text: &str, action: impl Fn() + 'static) -> crate::Menu {
+        crate::Menu::new().item(text, move |item| item.action(action))
+    }
+
+    fn first_item(menu: Option<&crate::menu::items::Menu>) -> crate::menu::items::MenuId {
+        menu.expect("a menu").items()[0].id().clone()
+    }
+
+    fn close_first_window(app: &mut HeadlessApp) {
+        let window = app.windows()[0];
+        app.handle.close_window(window, &app.event_loop);
+        app.settle().unwrap();
+    }
+
+    fn app_that_stays() -> Application {
+        Application::new_headless(crate::AppConfig::default().exit_on_close(false))
+    }
+
+    #[test]
+    fn the_apps_menu_runs_its_actions_with_no_window() {
+        let ran = Rc::new(RefCell::new(Vec::new()));
+        let mut app = app_that_stays().run_headless();
+        assert!(app.app_menu().is_none());
+        let log = ran.clone();
+        Application::set_menu(menu_with("Run", move || {
+            log.borrow_mut()
+                .push(crate::window::current::current_root().is_some());
+        }));
+        app.settle().unwrap();
+        assert_eq!(app.handle.menu_bar.shown, Bar::App);
+
+        let id = first_item(app.app_menu());
+        app.choose_menu_item(&id);
+        assert_eq!(*ran.borrow(), [false]);
+
+        Window::open(|_| Empty::new(), None);
+        app.settle().unwrap();
+        app.choose_menu_item(&id);
+        assert_eq!(
+            *ran.borrow(),
+            [false, false],
+            "with a window without a menu"
+        );
+    }
+
+    #[test]
+    fn a_menu_set_before_the_app_runs_is_there() {
+        Application::set_menu(menu_with("Run", || {}));
+        let app = app_that_stays().run_headless();
+        assert_eq!(app.app_menu().unwrap().items().len(), 1);
+        assert_eq!(app.handle.menu_bar.shown, Bar::App);
+    }
+
+    #[test]
+    fn an_apps_menu_opens_a_window_whose_own_menu_takes_the_bar() {
+        Application::set_menu(menu_with("New Window", || {
+            Window::open(
+                |_| Empty::new().window_menu(|| menu_with("Own", || {})),
+                None,
+            );
+        }));
+        let mut app = app_that_stays().run_headless();
+        let id = first_item(app.app_menu());
+        app.choose_menu_item(&id);
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        assert_eq!(app.handle.menu_bar.shown, Bar::Window(window));
+
+        close_first_window(&mut app);
+        assert_eq!(app.handle.menu_bar.shown, Bar::App);
+        app.choose_menu_item(&id);
+        app.settle().unwrap();
+        assert_eq!(app.windows().len(), 1);
+    }
+
+    #[test]
+    fn an_apps_menu_set_behind_a_windows_own_shows_once_the_window_is_gone() {
+        let mut app = app_that_stays()
+            .open_window(
+                |_| Empty::new().window_menu(|| menu_with("Own", || {})),
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        assert_eq!(app.handle.menu_bar.shown, Bar::Window(window));
+        let own = first_item(app.window_menu(window));
+
+        Application::set_menu(menu_with("Run", || {}));
+        app.settle().unwrap();
+        assert_eq!(app.handle.menu_bar.shown, Bar::Window(window));
+        assert_eq!(first_item(app.window_menu(window)), own);
+
+        close_first_window(&mut app);
+        assert_eq!(app.handle.menu_bar.shown, Bar::App);
+    }
+
+    #[test]
+    fn the_last_menu_set_for_the_app_is_the_one_it_has() {
+        let ran = Rc::new(RefCell::new(Vec::new()));
+        let mut app = app_that_stays().run_headless();
+        let mut ids = Vec::new();
+        for text in ["first", "second"] {
+            let log = ran.clone();
+            Application::set_menu(menu_with(text, move || log.borrow_mut().push(text)));
+            app.settle().unwrap();
+            ids.push(first_item(app.app_menu()));
+        }
+        assert_eq!(app.app_menu().unwrap().items().len(), 1);
+        crate::app::add_app_update_event(AppUpdateEvent::MenuAction {
+            action_id: ids[0].clone(),
+        });
+        app.choose_menu_item(&ids[1]);
+        assert_eq!(*ran.borrow(), ["second"]);
+    }
+
+    #[test]
+    fn an_effect_keeps_the_apps_menu_up_to_date() {
+        let mut app = app_that_stays().run_headless();
+        let name = RwSignal::new("before");
+        Effect::new(move |_| {
+            Application::set_menu(menu_with(name.get(), || {}));
+        });
+        app.settle().unwrap();
+        name.set("after");
+        app.settle().unwrap();
+        let items = app.app_menu().unwrap().items();
+        let crate::menu::items::MenuItemKind::MenuItem(item) = &items[0] else {
+            panic!("{items:?}");
+        };
+        assert_eq!(item.text(), "after");
+    }
+
+    #[test]
+    fn the_window_that_has_the_focus_decides_whose_menu_shows() {
+        let mut app = app_that_stays()
+            .open_window(
+                |_| Empty::new().window_menu(|| menu_with("Own", || {})),
+                None,
+            )
+            .open_window(|_| Empty::new(), None)
+            .run_headless();
+        Application::set_menu(menu_with("Run", || {}));
+        app.settle().unwrap();
+        let [with, without] = app.windows()[..] else {
+            panic!("two windows");
+        };
+        for (window, shown) in [(with, Bar::Window(with)), (without, Bar::App)] {
+            app.send_window_event(window, WindowEvent::Focused(true));
+            assert_eq!(app.handle.menu_bar.shown, shown);
+            app.send_window_event(window, WindowEvent::Focused(false));
+            assert_eq!(
+                app.handle.menu_bar.shown, shown,
+                "while a dialog has the focus"
+            );
+        }
+    }
+
+    #[test]
+    fn an_app_that_sets_no_menu_has_the_bare_one_after_its_last_window() {
+        let mut app = app_that_stays()
+            .open_window(
+                |_| Empty::new().window_menu(|| menu_with("Own", || {})),
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        close_first_window(&mut app);
+        assert_eq!(app.handle.menu_bar.shown, Bar::Bare);
+        assert!(app.app_menu().is_none());
+    }
+
+    #[test]
+    fn an_item_of_a_windows_menu_is_chosen_in_a_submenu_and_only_if_enabled() {
+        let ran = Rc::new(RefCell::new(Vec::new()));
+        let log = ran.clone();
+        let mut app = app()
+            .open_window(
+                move |_| {
+                    Empty::new().window_menu(move || {
+                        let (on, off) = (log.clone(), log.clone());
+                        crate::Menu::new().submenu("File", move |menu| {
+                            menu.item("On", move |item| {
+                                item.action(move || {
+                                    on.borrow_mut().push(Window::current().id());
+                                })
+                            })
+                            .item("Off", move |item| {
+                                item.enabled(false)
+                                    .action(move || off.borrow_mut().push(None))
+                            })
+                        })
+                    })
+                },
+                None,
+            )
+            .run_headless();
+        app.settle().unwrap();
+        let window = app.windows()[0];
+        let items = app.window_menu(window).unwrap().items();
+        let crate::menu::items::MenuItemKind::Submenu(file) = &items[0] else {
+            panic!("{items:?}");
+        };
+        for item in file.items() {
+            app.choose_menu_item(item.id());
+        }
+        assert_eq!(*ran.borrow(), [Some(window)]);
+    }
+
+    #[test]
+    #[should_panic(expected = "no menu has the item")]
+    fn an_item_that_no_menu_has_is_not_chosen() {
+        let mut app = app_that_stays().run_headless();
+        app.choose_menu_item(&crate::menu::items::MenuId::new("none"));
     }
 
     /// A menu with one of each kind of item, every field set.

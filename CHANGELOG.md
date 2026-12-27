@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.1] - Unreleased
+
+### Features
+- `Application::set_menu` gives the app a menu of its own, which macOS shows while no window is open or the one in front has none. A test reads it with `HeadlessApp::app_menu`, and chooses an item of any menu with `HeadlessApp::choose_menu_item`.
+
+### Changes
+- On macOS, an app that sets no menu of its own has Hide and Quit in the menu bar once its last window has closed, and no longer that window's menu, whose entries did nothing.
+
+### Bug Fixes
+- What is asked of the app before it is made, such as `Application::set_global_theme`, no longer keeps it from every update after.
+- On macOS, a window behind another one no longer takes the menu bar as it sets its menu.
+
 ## [0.3.0] - 2026-12-28
 
 [What changed](https://github.com/lapce/floem/compare/v0.2.0...v0.3.0)

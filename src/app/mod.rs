@@ -2,6 +2,8 @@
 pub(crate) mod delegate;
 pub(crate) mod handle;
 pub(crate) mod headless;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod menu_bar;
 mod waker;
 
 pub use headless::HeadlessApp;
@@ -314,6 +316,10 @@ pub(crate) enum AppUpdateEvent {
     MenuAction {
         action_id: MenuId,
     },
+    #[cfg(not(target_arch = "wasm32"))]
+    SetMenu {
+        menu: crate::Menu,
+    },
     ThemeChanged {
         theme: Theme,
         /// The roots of the windows that have it queued among what else they are told.
@@ -434,6 +440,8 @@ impl ApplicationHandler for Application {
         }
         self.handle.answer_settles_with(app_requests_queued());
         self.handle.end_turn();
+        #[cfg(target_os = "macos")]
+        self.handle.show_menu_bar();
         #[cfg(target_os = "macos")]
         Waker::wake_again_if_woken();
     }
@@ -581,6 +589,24 @@ impl Application {
         });
     }
 
+    /// Shows `menu` in the menu bar of macOS while no window is open, and while the window in
+    /// front has no menu of its own. A window that has one, from
+    /// [`Window::set_menu`](crate::window::Window::set_menu), shows its own.
+    ///
+    /// Call it before the application runs or at any time after, on the application's thread.
+    /// `menu` takes the place of the one set before. Its actions run in no window, so there is no
+    /// [`Window::current`] in them. They can open one.
+    ///
+    /// `menu` is shown as it is: if it has no Quit, there is none while it stands in the bar. An
+    /// application that sets no menu gets a small one with Hide and Quit once the last window
+    /// that had a menu has closed.
+    ///
+    /// Windows and Linux have no menu bar outside a window, and show nothing.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_menu(menu: crate::Menu) {
+        add_app_update_event(AppUpdateEvent::SetMenu { menu });
+    }
+
     /// Shows every window in `theme`, and those opened later that ask for no other.
     pub fn set_global_theme(theme: Theme) {
         // Each window is told now, in the order of what else it is told. One made later, or still
@@ -614,6 +640,7 @@ impl Application {
         self.running = Some(Running {
             _deliveries: host_deliveries(),
         });
+        Self::request_what_was_queued();
         let event_loop = self.event_loop.take().unwrap();
         let _ = event_loop.run_app(Box::new(self));
     }
@@ -662,6 +689,14 @@ impl Application {
         match headless_sink(std::thread::current().id()) {
             Some(sink) => f(&sink.events_queued),
             None => f(&APP_EVENTS_QUEUED),
+        }
+    }
+
+    /// Requests an update if something was asked of the app before it could be woken.
+    fn request_what_was_queued() {
+        Self::clear_update_posted();
+        if app_requests_queued() {
+            Self::request_update();
         }
     }
 

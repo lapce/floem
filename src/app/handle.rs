@@ -23,6 +23,10 @@ use winit::{
     window::ActivationToken,
 };
 
+#[cfg(target_os = "macos")]
+use super::menu_bar::Bar;
+#[cfg(not(target_arch = "wasm32"))]
+use super::menu_bar::{AppMenu, MenuBar, OpenWindow};
 use super::{APP_UPDATE_EVENTS, AppConfig, AppEventCallback, AppUpdateEvent, UserEvent};
 #[cfg(not(feature = "skia"))]
 use crate::context::PaintState;
@@ -58,6 +62,8 @@ pub(crate) struct ApplicationHandle {
     pub(crate) quitting: bool,
     pub(crate) gpu_resources: Option<GpuResources>,
     pub(crate) config: AppConfig,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) menu_bar: MenuBar,
     parked_settles: Vec<ParkedSettle>,
     /// The time the app's timers are due by: the system clock, or a headless app's held one.
     pub(crate) clock: crate::window::clock::Clock,
@@ -91,6 +97,8 @@ impl ApplicationHandle {
             will_terminate_sent: false,
             quitting: false,
             gpu_resources: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            menu_bar: MenuBar::new(),
             parked_settles: Vec::new(),
             clock: Default::default(),
             new_window_handle: WindowHandle::new,
@@ -255,6 +263,11 @@ impl ApplicationHandle {
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 AppUpdateEvent::MenuAction { action_id } => {
+                    if let Some(app) = &self.menu_bar.app
+                        && let Some(action) = app.actions.get(&action_id)
+                    {
+                        outside_windows(|| Effect::batch(action));
+                    }
                     for handle in self.window_handles.values_mut() {
                         if handle.window_state.context_menu.contains_key(&action_id)
                             || handle.window_menu_actions.contains_key(&action_id)
@@ -272,6 +285,11 @@ impl ApplicationHandle {
                             break;
                         }
                     }
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                AppUpdateEvent::SetMenu { menu } => {
+                    let (menu, actions) = menu.build();
+                    self.menu_bar.set_app_menu(AppMenu { menu, actions });
                 }
                 AppUpdateEvent::ThemeChanged { theme, told } => {
                     self.config.global_theme_override = Some(theme);
@@ -441,6 +459,10 @@ impl ApplicationHandle {
                 }
             }
             WindowEvent::Focused(focused) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if focused {
+                    self.menu_bar.front = Some(window_id);
+                }
                 window_handle.focused(focused);
             }
             WindowEvent::KeyboardInput { .. } => {
@@ -735,6 +757,37 @@ impl ApplicationHandle {
     pub(crate) fn end_turn(&mut self) {
         for handle in self.window_handles.values_mut() {
             handle.end_turn();
+        }
+    }
+
+    /// Decides whose menu the menu bar shows, and says whether it is another one than before.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn update_menu_bar(&mut self) -> bool {
+        // The bar stays as it is while the app ends.
+        if self.quitting {
+            return false;
+        }
+        let open: Vec<_> = self
+            .windows()
+            .into_iter()
+            .map(|id| OpenWindow {
+                id,
+                has_menu: self.window_handles[&id].window_menu.is_some(),
+            })
+            .collect();
+        self.menu_bar.update(&open)
+    }
+
+    /// Puts in the menu bar what it is to show now.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn show_menu_bar(&mut self) {
+        let another = self.update_menu_bar();
+        if let Bar::Window(id) = self.menu_bar.shown {
+            if let Some(handle) = self.window_handles.get_mut(&id) {
+                handle.show_menu_in_bar(another);
+            }
+        } else {
+            self.menu_bar.install_own(another);
         }
     }
 

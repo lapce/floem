@@ -338,6 +338,10 @@ name = "display_link"
 harness = false
 
 [[test]]
+name = "menu_bar"
+harness = false
+
+[[test]]
 name = "maximized"
 harness = false
 
