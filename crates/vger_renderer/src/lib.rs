@@ -11,7 +11,7 @@ use floem_renderer::text::{
 use floem_renderer::{FinishedFrame, Img, Renderer, tiny_skia};
 use floem_vger_rs::defs::{LocalPoint, LocalRect, LocalVector};
 use floem_vger_rs::{FontInstance, GlyphImage, GlyphKey, Image, PaintIndex, PixelFormat, Vger};
-use peniko::kurbo::{Join, PathSeg, Size, Stroke, Vec2};
+use peniko::kurbo::{Join, PathEl, Size, Stroke, Vec2};
 use peniko::{Blob, ImageData, LinearGradientPosition};
 use peniko::{
     BrushRef, Color, GradientKind,
@@ -595,27 +595,40 @@ fn fill_path(vger: &mut Vger, transform: Affine, path: &impl Shape, paint: Paint
         let point = transform * point;
         LocalPoint::new(point.x as f32, point.y as f32)
     };
-    let mut pen = None;
-    for segment in path.path_segments(0.001) {
-        let (from, control, to) = match segment {
-            PathSeg::Line(line) => (line.p0, line.p1, line.p1),
-            PathSeg::Quad(quad) => (quad.p0, quad.p1, quad.p2),
-            PathSeg::Cubic(cubic) => {
+    // vger takes a part that begins where an open one ends for more of it.
+    let close = |vger: &mut Vger, pen: Point, start: Point| {
+        if pen != start {
+            vger.quad_to(local(start), local(start));
+        }
+    };
+    let (mut start, mut pen) = (Point::ORIGIN, Point::ORIGIN);
+    for element in path.path_elements(0.001) {
+        let (control, to) = match element {
+            PathEl::MoveTo(to) => {
+                close(vger, pen, start);
+                vger.move_to(local(to));
+                (start, pen) = (to, to);
+                continue;
+            }
+            PathEl::ClosePath => {
+                close(vger, pen, start);
+                pen = start;
+                continue;
+            }
+            PathEl::LineTo(to) => (to, to),
+            PathEl::QuadTo(control, to) => (control, to),
+            PathEl::CurveTo(p1, p2, to) => {
                 // Approximates the cubic curve (p0, p1, p2, p3) with a quadratic curve
                 // (p0, q1, p3).
-                let q1 = ((cubic.p1.to_vec2() + cubic.p2.to_vec2()) * 3.0
-                    - cubic.p0.to_vec2()
-                    - cubic.p3.to_vec2())
-                    / 4.0;
-                (cubic.p0, q1.to_point(), cubic.p3)
+                let control =
+                    ((p1.to_vec2() + p2.to_vec2()) * 3.0 - pen.to_vec2() - to.to_vec2()) / 4.0;
+                (control.to_point(), to)
             }
         };
-        if pen != Some(from) {
-            vger.move_to(local(from));
-        }
         vger.quad_to(local(control), local(to));
-        pen = Some(to);
+        pen = to;
     }
+    close(vger, pen, start);
     vger.fill(paint);
 }
 
@@ -1445,6 +1458,13 @@ mod tests {
                 ],
             ),
             (
+                "an open part, and one that begins where it ends",
+                vec![
+                    BezPath::from_svg("M0,0 L40,0 L40,40").unwrap(),
+                    BezPath::from_svg("M40,40 L80,40 L40,70").unwrap(),
+                ],
+            ),
+            (
                 "one inside the other, both the same way round",
                 vec![square(0., 0., 40., 40.), square(10., 10., 30., 30.)],
             ),
@@ -1469,6 +1489,12 @@ mod tests {
             ),
         ];
         for (what, parts) in paths {
+            // kurbo gives the winding of closed parts only.
+            let mut closed = BezPath::new();
+            for part in &parts {
+                closed.extend(part);
+                closed.close_path();
+            }
             let path: BezPath = parts.into_iter().flatten().collect();
             vger.begin(SIZE as f32, SIZE as f32, 1.0);
             let red = vger.color_paint(floem_vger_rs::Color::new(1., 0., 0., 1.));
@@ -1478,7 +1504,7 @@ mod tests {
                 for x in 0..SIZE {
                     let filled = |n: i32| {
                         let at = Vec2::new((n % 3 - 1) as f64, (n / 3 - 1) as f64) * 1.5;
-                        path.winding(Point::new(x as f64 - 9.5, y as f64 - 9.5) + at) != 0
+                        closed.winding(Point::new(x as f64 - 9.5, y as f64 - 9.5) + at) != 0
                     };
                     if (0..9).all(|n| filled(n) == filled(4)) {
                         let want = Some(filled(4));
