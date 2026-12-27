@@ -61,8 +61,8 @@ fn told(make: impl Fn(&Told) -> AnyView, first: &[&str], steps: &[Do]) -> Vec<St
     told.short.take();
     for step in steps {
         match step {
-            Do::Click(x, y) => _ = harness.click(*x, *y),
-            Do::Wheel(by) => _ = harness.scroll_down(10.0, 10.0, *by),
+            Do::Click(x, y) => harness.click(*x, *y),
+            Do::Wheel(by) => harness.scroll_down(10.0, 10.0, *by),
             Do::Press(key, code) => {
                 id.request_focus();
                 harness.rebuild();
@@ -256,11 +256,9 @@ fn a_click_on_a_view_inside_another_runs_the_inner_handler_alone() {
         inner.request_focus();
         harness.rebuild();
         match step {
-            Do::Click(x, y) => _ = harness.click(x, y),
-            Do::Press(key, code) => {
-                _ = harness.key_press(Key::Named(key), code, Modifiers::empty())
-            }
-            _ => _ = harness.key_press(Key::Character(" ".into()), Code::Space, Modifiers::empty()),
+            Do::Click(x, y) => harness.click(x, y),
+            Do::Press(key, code) => harness.key_press(Key::Named(key), code, Modifiers::empty()),
+            _ => harness.key_press(Key::Character(" ".into()), Code::Space, Modifiers::empty()),
         }
         harness.settle().unwrap();
         told.short.take()

@@ -1088,7 +1088,8 @@ impl ViewId {
         self.add_update_message(UpdateMessage::RequestStyle(self.element_id(), reason));
     }
 
-    /// Request that this view gain the window focus
+    /// Request that this view gain the window focus. The nearest view around it that can have the
+    /// focus gets it if this one cannot, and with none the focus stays where it is.
     pub fn request_focus(&self) {
         self.add_update_message(UpdateMessage::Focus(self.element_id()));
     }

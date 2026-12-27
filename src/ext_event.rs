@@ -9,6 +9,12 @@ use crossbeam::channel::Receiver;
 #[cfg(not(feature = "crossbeam"))]
 use std::sync::mpsc::Receiver;
 
+/// What makes the [`Receiver`] of the feature that is on.
+#[cfg(all(test, feature = "crossbeam"))]
+pub(crate) use crossbeam::channel::{bounded, unbounded as channel};
+#[cfg(all(test, not(feature = "crossbeam")))]
+pub(crate) use std::sync::mpsc::{channel, sync_channel as bounded};
+
 /// [`floem::reactive::register_ext_trigger`](floem_reactive::register_ext_trigger).
 #[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use `floem::reactive::register_ext_trigger`")]
@@ -112,10 +118,6 @@ mod tests {
 
     #[test]
     fn a_signal_written_from_a_channel_reads_as_a_channel_signal_does() {
-        #[cfg(not(feature = "crossbeam"))]
-        let channel = std::sync::mpsc::channel;
-        #[cfg(feature = "crossbeam")]
-        let channel = crossbeam::channel::unbounded;
         let ((to_old, old), (to_new, new)) = (channel(), channel());
         for value in 1..=3 {
             to_old.send(value).unwrap();

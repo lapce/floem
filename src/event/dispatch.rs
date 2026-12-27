@@ -1744,7 +1744,9 @@ impl RouteCx<'_, '_> {
                 Self::is_effectively_focusable(box_tree, id)
             }
         });
-        self.set_focus_path(new_focus, keyboard_navigation, by_keyboard);
+        if !new_focus.is_empty() {
+            self.set_focus_path(new_focus, keyboard_navigation, by_keyboard);
+        }
     }
 
     /// Gives the focus to what a press on `hit` is for: the nearest view from there up that can
@@ -4856,6 +4858,50 @@ mod focus_change_tests {
             harness.is_focused(id) && !is_red(&harness),
             "by a press again"
         );
+    }
+
+    #[test]
+    fn a_button_whose_key_is_down_as_the_window_loses_the_keyboard_is_let_go() {
+        for code in [Code::Enter, Code::Space] {
+            let key = match code {
+                Code::Enter => Key::Named(NamedKey::Enter),
+                _ => Key::Character(" ".into()),
+            };
+            let root = TestRoot::new();
+            let clicks = Rc::new(Cell::new(0));
+            let count = clicks.clone();
+            let button = crate::views::Button::new()
+                .children("go")
+                .style(|s| s.width(60.0).active(|s| s.width(70.0)))
+                .on_event_stop(listener::Click, move |_, _| count.set(count.get() + 1));
+            let id = button.view_id();
+            let mut harness = HeadlessHarness::new_with_size(root, button, 100., 100.);
+            id.request_focus();
+            harness.rebuild();
+            let down = |harness: &mut HeadlessHarness| {
+                harness.key_down(key.clone(), code, Modifiers::empty());
+                harness.rebuild();
+            };
+            down(&mut harness);
+            assert!(harness.is_active(id), "{code:?} is down");
+            clicks.set(0);
+            harness.with_window(|window| window.focused(false));
+            harness.rebuild();
+            assert!(
+                !harness.is_active(id),
+                "{code:?}: the window lost the keyboard"
+            );
+            assert_eq!(harness.size(id).unwrap().width, 60.0, "{code:?}: its style");
+            harness.with_window(|window| window.focused(true));
+            harness.rebuild();
+            assert_eq!(clicks.get(), 0);
+            down(&mut harness);
+            assert!(harness.is_active(id), "{code:?} is down again");
+            harness.key_up(key.clone(), code, Modifiers::empty());
+            harness.rebuild();
+            assert!(!harness.is_active(id), "{code:?} is up");
+            assert_eq!(clicks.get(), 1, "{code:?}");
+        }
     }
 
     /// `outer` holds `first` and `inner`, which holds `second`.

@@ -252,7 +252,7 @@ pub(crate) mod tests {
     #[test]
     fn an_effect_a_memo_and_an_updater_run_in_the_window_they_were_made_in() {
         let shared = RwSignal::new(0);
-        let (send, receive) = std::sync::mpsc::channel();
+        let (send, receive) = crate::ext_event::channel();
         let received = RwSignal::new(None);
         #[allow(deprecated)]
         update_signal_from_channel(received.write_only(), receive);
@@ -330,7 +330,7 @@ pub(crate) mod tests {
         Effect::new(move |_| {
             computed.get();
         });
-        let (send, receive) = std::sync::mpsc::channel();
+        let (send, receive) = crate::ext_event::channel();
         let received = RwSignal::new(None);
         #[allow(deprecated)]
         update_signal_from_channel(received.write_only(), receive);
@@ -399,7 +399,7 @@ pub(crate) mod tests {
             })
         });
         let mut two = Two::open(|_, _, _| {});
-        let (send, receive) = std::sync::mpsc::channel();
+        let (send, receive) = crate::ext_event::channel();
         let [a, b] = [two.a, two.b].map(|id| two.app.window_mut(id).unwrap().id);
         #[allow(deprecated)]
         with_root(a, || {

@@ -951,7 +951,7 @@ mod tests {
             let seen = seen.clone();
             Effect::new(move |_| seen.borrow_mut().push(value.get()));
         }
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = crate::ext_event::channel();
         #[allow(deprecated)]
         crate::ext_event::update_signal_from_channel(value.write_only(), rx);
         for v in [1, 2, 3] {
