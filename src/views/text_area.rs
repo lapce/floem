@@ -304,7 +304,7 @@ impl View for TextArea {
         self.edit.borrow().semantics(node);
     }
 
-    fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn Any>) {
+    fn update(&mut self, cx: &mut UpdateCx, state: Box<dyn Any>) {
         if let Some(by) = state.downcast_ref::<ShowCaret>() {
             let caret = self.edit.borrow().caret_rect(Point::ZERO);
             self.shown.scroll_to(Some(caret));
@@ -317,7 +317,7 @@ impl View for TextArea {
         } else {
             let mut edit = self.edit.borrow_mut();
             let showed_caret = edit.is_focused() && shows_caret(&edit, self.showed.get());
-            if let Ok(true) = edit.update(state) {
+            if let Ok(true) = edit.update(cx, state) {
                 self.lay_out_by_app(showed_caret);
             }
         }
@@ -453,10 +453,10 @@ mod tests {
 
     use floem_reactive::{Memo, RwSignal, SignalGet, SignalUpdate};
     use peniko::kurbo::{Point, Rect, Shape};
-    use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Modifiers, NamedKey};
+    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
 
     use super::{HideBars, Style, TextArea, TextEdit, VerticalInset};
-    use crate::event::{Event, ImeEvent, KeyEvent};
+    use crate::event::{Event, ImeEvent};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::paint::PaintEntry;
     use crate::view::{IntoView, View, ViewId};
@@ -598,20 +598,10 @@ mod tests {
 
         /// A key that is handled before the views are updated for the one before it.
         fn queue(&mut self, key: Key, held: Modifiers) {
-            self.harness.with_window(|window| {
-                for state in [KeyState::Down, KeyState::Up] {
-                    let event = KeyboardEvent {
-                        key: key.clone(),
-                        state,
-                        modifiers: held,
-                        ..Default::default()
-                    };
-                    window.key_event(KeyEvent {
-                        event,
-                        ..Default::default()
-                    });
-                }
-            });
+            self.harness.queue_events(true);
+            self.harness.key_down(key.clone(), Code::Unidentified, held);
+            self.harness.key_up(key, Code::Unidentified, held);
+            self.harness.queue_events(false);
         }
 
         fn preedit(&mut self, text: &str) {
@@ -1657,6 +1647,8 @@ mod tests {
                         format!("{key:?} with {held:?}")
                     }
                     7 | 8 => {
+                        // The keys that waited may have changed the height.
+                        a.harness.rebuild();
                         let view = a.view();
                         let mut point = || {
                             // Not on the scroll bar.
