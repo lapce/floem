@@ -1316,26 +1316,25 @@ mod tests {
     #[test]
     fn a_dialog_that_closes_gives_an_input_the_focus_and_selects_nothing() {
         use crate::style::FocusScope;
-        use crate::views::{Empty, dyn_container};
+        use crate::views::Empty;
         use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
         let root = TestRoot::new();
         let is_open = RwSignal::new(false);
         let input =
             TextInput::new("one").style(|s| s.width(200.0).height(30.0).keyboard_navigable());
         let (edit, id) = (input.edit.clone(), input.view_id());
-        let dialog = dyn_container(
+        let dialog = Stack::new().children_from(
             move || is_open.get(),
             move |is_open| {
-                if !is_open {
-                    return Empty::new().into_any();
-                }
                 let buttons = [(); 2]
                     .map(|()| Empty::new().style(|s| s.size(50.0, 20.0).keyboard_navigable()));
+                if !is_open {
+                    return vec![];
+                }
                 buttons[0].view_id().request_focus();
-                Stack::new()
-                    .children(buttons)
-                    .style(|s| s.focus_scope(FocusScope::new().restore_focus(true).contain(true)))
-                    .into_any()
+                let scope = FocusScope::new().restore_focus(true).contain(true);
+                let dialog = Stack::new().children(buttons);
+                vec![dialog.style(move |s| s.focus_scope(scope))]
             },
         );
         let view = Stack::vertical()
@@ -1343,7 +1342,7 @@ mod tests {
             .into_view();
         let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
         harness.rebuild();
-        let mut press = |harness: &mut HeadlessHarness, key| {
+        let press = |harness: &mut HeadlessHarness, key| {
             harness.key_press(Key::Named(key), Code::Unidentified, Modifiers::empty());
             harness.rebuild();
         };
