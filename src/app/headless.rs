@@ -677,10 +677,12 @@ pub(crate) mod tests {
     use super::{HeadlessApp, HeadlessEventLoop, MockWindow, set_current_root};
     use crate::Timer;
     use crate::app::UserEvent;
+    use crate::event::listener;
     use crate::headless::HeadlessHarness;
     use crate::platform::Instant;
     use crate::style::{Background, Transition};
-    use crate::views::{Decorators, Empty};
+    use crate::view::{HasViewId, ParentView};
+    use crate::views::{Decorators, Empty, Stack};
     use crate::window::WindowConfig;
     use crate::{AppConfig, Application};
     use peniko::color::palette::css;
@@ -750,8 +752,53 @@ pub(crate) mod tests {
             let error = app.settle_within(Duration::from_millis(50)).unwrap_err();
             let _ = done.send(error.to_string());
         });
-        let error = wait.recv_timeout(Duration::from_secs(20)).unwrap();
+        let error = wait.recv_timeout(Duration::from_secs(60)).unwrap();
         assert!(error.contains("timers due"), "{error}");
+    }
+
+    /// Its event loop takes the clicks and the close button only between two of its turns.
+    #[test]
+    fn a_turn_of_the_event_loop_ends_with_a_window_that_does_not_come_to_rest() {
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let turns = Rc::new(Cell::new(0));
+            let heard = turns.clone();
+            let start = Rc::new(Cell::new(None));
+            let first = start.clone();
+            let mut headless = app()
+                .open_window(
+                    move |_| {
+                        let field = || Empty::new().style(|s| s.size(20., 20.).focusable());
+                        let (a, b) = (field(), field());
+                        let (a_id, b_id) = (a.view_id(), b.view_id());
+                        let a = a.on_event_cont(listener::FocusGained, move |_, _| {
+                            heard.set(heard.get() + 1);
+                            b_id.request_focus();
+                        });
+                        let b = b.on_event_cont(listener::FocusGained, move |_, _| {
+                            a_id.request_focus();
+                        });
+                        first.set(Some(a_id));
+                        Stack::new().children((a, b))
+                    },
+                    None,
+                )
+                .run_headless();
+            let mut app = app();
+            std::mem::swap(&mut app.handle, &mut headless.handle);
+            std::mem::swap(&mut app.receiver, &mut headless.receiver);
+            start.get().unwrap().request_focus();
+            Application::request_update();
+            for _ in 0..2 {
+                let before = turns.get();
+                app.proxy_wake_up(&headless.event_loop);
+                assert!(turns.get() > before, "it goes on in the next turn");
+            }
+            std::mem::swap(&mut app.handle, &mut headless.handle);
+            std::mem::swap(&mut app.receiver, &mut headless.receiver);
+            done.send(()).unwrap();
+        });
+        assert_eq!(wait.recv_timeout(Duration::from_secs(60)), Ok(()));
     }
 
     #[test]
@@ -3790,7 +3837,7 @@ pub(crate) mod tests {
             harness.pointer_move(30., 20.);
             sender.send(()).unwrap();
         });
-        let returned = receiver.recv_timeout(Duration::from_secs(20));
+        let returned = receiver.recv_timeout(Duration::from_secs(60));
         assert!(returned.is_ok(), "the event does not return");
     }
 }

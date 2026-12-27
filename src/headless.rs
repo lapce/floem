@@ -173,7 +173,7 @@ pub(crate) fn harness_alive_here() -> bool {
     HARNESS_APP.with_borrow(Option::is_some)
 }
 
-fn with_app<R>(f: impl FnOnce(&mut HeadlessApp) -> R) -> R {
+pub(crate) fn with_app<R>(f: impl FnOnce(&mut HeadlessApp) -> R) -> R {
     HARNESS_APP.with_borrow_mut(|slot| {
         f(slot
             .as_mut()

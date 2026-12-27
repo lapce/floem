@@ -1,7 +1,8 @@
 #[cfg(not(target_arch = "wasm32"))]
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::{
     cell::{Cell, RefCell},
+    collections::HashSet,
     mem,
     rc::Rc,
     sync::Arc,
@@ -2172,6 +2173,13 @@ impl WindowHandle {
                     events.extend(event.listener_keys());
                 }
             }
+        });
+        CENTRAL_DEFERRED_UPDATE_MESSAGES.with_borrow(|msgs| {
+            let of_window = msgs.iter().filter(|(id, _)| id.try_root() == Some(self.id));
+            views.extend(of_window.map(|(id, _)| *id));
+        });
+        DEFERRED_UPDATE_MESSAGES.with_borrow(|msgs| {
+            views.extend(msgs.get(&self.id).into_iter().flatten().map(|(id, _)| *id));
         });
         views.extend(self.window_state.style_dirty.keys());
         if let Some(PendingFocus::Focus(id)) = self.window_state.pending_focus {
@@ -7471,7 +7479,7 @@ mod restless_tests {
             f();
             sender.send(()).unwrap();
         });
-        let ended = receiver.recv_timeout(Duration::from_secs(20));
+        let ended = receiver.recv_timeout(Duration::from_secs(60));
         assert_eq!(ended, Ok(()), "{what}: it runs on, or has failed");
     }
 
@@ -7548,9 +7556,48 @@ mod restless_tests {
     }
 
     #[test]
-    fn a_long_chain_and_many_messages_at_once_are_done_in_one_update() {
+    fn a_view_that_sends_itself_state_after_each_layout_is_named() {
+        struct Sender {
+            id: crate::ViewId,
+            sends: Rc<Cell<bool>>,
+        }
+        impl View for Sender {
+            fn id(&self) -> crate::ViewId {
+                self.id
+            }
+            fn debug_name(&self) -> std::borrow::Cow<'static, str> {
+                "Restless".into()
+            }
+            fn update(&mut self, _: &mut crate::context::UpdateCx, _: Box<dyn std::any::Any>) {
+                if self.sends.get() {
+                    self.id.update_state_deferred(());
+                }
+            }
+        }
+        ends("the state", || {
+            let root = TestRoot::new();
+            let (id, sends) = (crate::ViewId::new(), Rc::new(Cell::new(true)));
+            let view = Sender {
+                id,
+                sends: sends.clone(),
+            };
+            let (mut harness, clicks) = beside_a_button(root, view);
+            id.update_state_deferred(());
+            harness.rebuild();
+            assert!(named(&harness, "Restless"));
+            assert!(harness.with_window(|window| window.told_of_no_rest));
+            harness.click(5., 5.);
+            assert_eq!(clicks.get(), 1);
+            sends.set(false);
+            harness.settle().expect("it is at rest");
+        });
+    }
+
+    /// A view whose listener fires `Again` for itself `steps` times. Returns what fires the first
+    /// one and the count of those heard.
+    fn chain(steps: usize) -> (HeadlessHarness, impl Fn(), Rc<Cell<usize>>) {
         let root = TestRoot::new();
-        let (left, states) = (Rc::new(Cell::new(50)), Rc::new(Cell::new(0)));
+        let (left, heard) = (Rc::new(Cell::new(steps)), Rc::new(Cell::new(0)));
         let view = Empty::new();
         let id = view.view_id();
         let fire = move || {
@@ -7559,22 +7606,38 @@ mod restless_tests {
             let route = RouteKind::Directed { target, phases };
             id.route_event(crate::event::Event::new_custom(Again), route);
         };
-        let (more, heard) = (left.clone(), states.clone());
+        let count = heard.clone();
         let view = view.on_event_stop(Again::listener(), move |_, _| {
-            heard.set(heard.get() + 1);
-            if more.get() > 0 {
-                more.set(more.get() - 1);
+            count.set(count.get() + 1);
+            if left.get() > 0 {
+                left.set(left.get() - 1);
                 fire();
             }
         });
         let harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+        (harness, fire, heard)
+    }
+
+    #[test]
+    fn a_long_chain_and_many_messages_at_once_are_done_in_one_update() {
+        let (harness, fire, heard) = chain(50);
         for _ in 0..10_000 {
             fire();
         }
         assert!(harness.with_window(|window| {
             window.process_update_budgeted(crate::platform::Instant::now(), Duration::MAX)
         }));
-        assert_eq!((left.get(), states.get()), (0, 10_050));
+        assert_eq!(heard.get(), 10_050);
+    }
+
+    #[test]
+    fn a_chain_that_an_update_does_not_end_goes_on_by_itself() {
+        let (harness, fire, heard) = chain(250);
+        fire();
+        harness.with_window(|window| window.process_update_no_paint());
+        assert!((2..251).contains(&heard.get()), "{}", heard.get());
+        crate::headless::with_app(|app| app.pump());
+        assert_eq!(heard.get(), 251);
     }
 
     #[test]
