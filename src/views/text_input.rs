@@ -1106,7 +1106,7 @@ mod tests {
         press();
         assert_eq!(*keys.borrow(), [], "it ends what is composed");
         press();
-        assert_eq!(*keys.borrow(), [escape.clone()]);
+        assert_eq!(*keys.borrow(), [Key::Named(NamedKey::Escape)]);
         assert!(harness.is_focused(id));
     }
 
