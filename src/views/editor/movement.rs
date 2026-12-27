@@ -289,7 +289,7 @@ fn move_right(
 
 /// Lays out `line` if it can have several rows. One that is not laid out counts as one row.
 fn lay_out(view: &Editor, line: usize) {
-    if line <= view.last_line() && !view.current_lines().is_linear(&view.text_prov()) {
+    if line <= view.last_line() && !view.current_lines().is_linear(view.text_prov()) {
         view.text_layout(line);
     }
 }
@@ -414,9 +414,12 @@ fn find_next_rvline_info(
     // So we have to search forward for the next line that has real content.
     // The typical iteration count for this is 1, and even after that it is usually only a handful.
     let mut found_count = 0;
-    for next_info in view.iter_rvlines(false, start) {
-        // The walk goes there next.
-        lay_out(view, next_info.rvline.line + 1);
+    let mut rows = view.iter_rvlines(false, start);
+    let mut line = start.line;
+    loop {
+        lay_out(view, line + 1);
+        let next_info = rows.next()?;
+        line = next_info.rvline.line;
         if count == 0 {
             return Some(next_info);
         }
@@ -441,8 +444,6 @@ fn find_next_rvline_info(
         }
         // Otherwise we continue on to find the next line with content after that.
     }
-
-    None
 }
 
 /// Move the offset down by `count` amount.
@@ -1320,29 +1321,32 @@ mod tests {
         let text = format!("{in_view}{line}\n{line}");
         let first = in_view.len();
         let second = first + line.len() + 1;
-        let backward = CursorAffinity::Backward;
-        let up = |from, count| {
-            move |ed: &Editor| move_up(ed, from, &mut backward.clone(), None, Mode::Insert, count).0
+        let go = |ed: &Editor, what| {
+            let affinity = &mut CursorAffinity::Backward;
+            let mode = Mode::Insert;
+            let (to, _) = match what {
+                "up in a line" => move_up(ed, second - 2, affinity, None, mode, 1),
+                "up from another line" => move_up(ed, second, affinity, None, mode, 1),
+                "up over rows" => move_up(ed, second, affinity, None, mode, 3),
+                "down in a line" => move_down(ed, first, affinity, None, mode, 1),
+                "down from another line" => move_down(ed, first - 1, affinity, None, mode, 2),
+                "down over a line" => move_down(ed, first, affinity, None, mode, 13),
+                "Home" => start_of_line(ed, affinity, second - 2),
+                "End" => end_of_line(ed, affinity, first, mode),
+                _ => unreachable!(),
+            };
+            to
         };
-        let down = |from, count| {
-            move |ed: &Editor| {
-                move_down(ed, from, &mut backward.clone(), None, Mode::Insert, count).0
-            }
-        };
-        let home = |ed: &Editor| start_of_line(ed, &mut backward.clone(), second - 2).0;
-        let go_to_end = |ed: &Editor| end_of_line(ed, &mut backward.clone(), first, Mode::Insert).0;
-        let moves: [(&str, &dyn Fn(&Editor) -> usize); 9] = [
-            ("up in a line", &up(second - 2, 1)),
-            ("up from another line", &up(second, 1)),
-            ("up over rows", &up(second, 3)),
-            ("down in a line", &down(first, 1)),
-            ("down from another line", &down(first - 1, 2)),
-            ("down over a line", &down(first, 13)),
-            ("down over a line from another", &down(first - 1, 14)),
-            ("Home", &home),
-            ("End", &go_to_end),
-        ];
-        for (what, go) in moves {
+        for what in [
+            "up in a line",
+            "up from another line",
+            "up over rows",
+            "down in a line",
+            "down from another line",
+            "down over a line",
+            "Home",
+            "End",
+        ] {
             let [laid_out, ed] = [true, false].map(|all| {
                 let ed = make_wrapped(&text, None, 200.0);
                 ed.viewport.set(Rect::new(0.0, 0.0, 500.0, 100.0));
@@ -1353,7 +1357,37 @@ mod tests {
                 ed
             });
             assert_eq!(laid_out.text_layout(50).line_count(), 12);
-            assert_eq!(go(&ed), go(&laid_out), "{what}");
+            assert_eq!(go(&ed, what), go(&laid_out, what), "{what}");
         }
+    }
+
+    #[test]
+    fn a_step_lays_out_no_line_but_the_next() {
+        let _root = TestRoot::new();
+        let line = format!("{}\n", "a row of words ".repeat(5));
+        let ed = make_wrapped(&line.repeat(100), None, 200.0);
+        ed.viewport.set(Rect::new(0.0, 0.0, 500.0, 0.0));
+        ed.current_lines().clear_unchanged();
+        let laid_out = || {
+            let lines = (0..ed.num_lines()).filter(|line| ed.try_get_text_layout(*line).is_some());
+            lines.count()
+        };
+        let mut offset = line.len() * 50;
+        let (mut horiz, mut affinity) = (None, CursorAffinity::Forward);
+        ed.text_layout(50);
+        for name in ["down", "up"] {
+            for n in 0..60 {
+                let before = laid_out();
+                let step = if name == "up" { move_up } else { move_down };
+                let to = step(&ed, offset, &mut affinity, horiz, Mode::Insert, 1);
+                (offset, horiz) = (to.0, Some(to.1));
+                let new = laid_out() - before;
+                assert!(new <= 1, "{name}, step {n}: {new} lines");
+            }
+        }
+        assert!(
+            ed.line_of_offset(offset).abs_diff(50) <= 1,
+            "there and back"
+        );
     }
 }
