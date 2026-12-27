@@ -630,15 +630,9 @@ impl WindowHandle {
             if self.has_pending_updates() {
                 self.update_before_input();
             }
-        } else if matches!(event, Event::Key(_) | Event::Ime(_)) {
-            // A view such as `Tab` hides the views in it by a style that waits for the next pass.
-            for _ in 0..MAX_UPDATE_ROUNDS {
-                if !self.waits_for_style(event) {
-                    break;
-                }
-                self.style();
-                self.settle_input();
-            }
+        } else if matches!(event, Event::Key(_) | Event::Ime(_)) && self.waits_for_style(event) {
+            self.settle_styles(MAX_UPDATE_ROUNDS);
+            self.settle_input();
         }
         !self.closing
     }
@@ -1615,8 +1609,7 @@ impl WindowHandle {
                 if needs_style {
                     self.style();
                 }
-                self.resolve_pending_focus();
-                self.leave_unavailable_focus();
+                iterations += self.settle_focus(MAX_UPDATE_ROUNDS - iterations);
 
                 if self.needs_layout() {
                     self.layout();
@@ -1661,6 +1654,34 @@ impl WindowHandle {
         GlobalEventCx::new(&mut self.window_state, root_element_id, event).route_window_event();
 
         true
+    }
+
+    /// Handles messages and runs styles until none waits, in `rounds` style passes at most, and
+    /// returns how many it ran. One is not enough for a view such as `Tab`, which shows and hides
+    /// the views in it by a message from its own style pass.
+    fn settle_styles(&mut self, rounds: usize) -> usize {
+        for round in 0..rounds {
+            self.process_update_messages();
+            if !self.needs_style() {
+                return round;
+            }
+            self.style();
+        }
+        rounds
+    }
+
+    /// Gives the focus where it was asked for and takes it off a view that cannot have it, after
+    /// the styles that this goes by. Returns how many style passes it ran, `rounds` at most.
+    fn settle_focus(&mut self, rounds: usize) -> usize {
+        let is_settled = self.window_state.pending_focus.is_none() && !self.focus_is_unavailable();
+        let ran = if is_settled {
+            0
+        } else {
+            self.settle_styles(rounds)
+        };
+        self.resolve_pending_focus();
+        self.leave_unavailable_focus();
+        ran
     }
 
     /// Applies the last focus request or clear made since the last style pass, against the
@@ -1736,8 +1757,7 @@ impl WindowHandle {
                 if needs_style {
                     self.style();
                 }
-                self.resolve_pending_focus();
-                self.leave_unavailable_focus();
+                self.settle_focus(MAX_UPDATE_ROUNDS);
 
                 if self.needs_layout() {
                     self.layout();
@@ -3492,17 +3512,26 @@ mod tests {
 
 #[cfg(test)]
 mod focus_tests {
+    use super::MAX_UPDATE_ROUNDS;
     use crate::view::ParentView;
-    use std::{cell::Cell, rc::Rc};
+    use std::{
+        any::Any,
+        cell::{Cell, RefCell},
+        rc::Rc,
+        time::Duration,
+    };
 
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
 
     use crate::{
-        HasViewId, IntoView,
+        HasViewId, IntoView, Timer,
+        context::UpdateCx,
         event::listener,
         headless::{HeadlessHarness, TestRoot},
-        view::ViewId,
-        views::{Decorators, Empty, Stack},
+        platform::Instant,
+        style::{StyleCx, recalc::StyleReason},
+        view::{AnyView, View, ViewId},
+        views::{Decorators, Empty, Stack, Tab},
     };
 
     /// A focusable 10 by 10 view.
@@ -3568,6 +3597,247 @@ mod focus_tests {
             !harness.is_focused(existing),
             "the existing view lost focus"
         );
+    }
+
+    /// How a view that has just been shown comes to be asked the focus for.
+    #[derive(Clone, Copy, Debug)]
+    enum Asks {
+        BeforeItIsShown,
+        AfterItIsShown,
+        ByATimer,
+    }
+
+    /// Asks for the focus of the view that `scene` makes as it is shown, and expects it there after
+    /// a frame and after an update alone.
+    #[track_caller]
+    fn has_the_focus_once_shown(scene: impl Fn() -> (AnyView, ViewId, Rc<dyn Fn()>)) {
+        for asks in [Asks::BeforeItIsShown, Asks::AfterItIsShown, Asks::ByATimer] {
+            for paints in [false, true] {
+                let root = TestRoot::new();
+                let (view, target, show) = scene();
+                let existing = focusable();
+                let existing_id = existing.view_id();
+                let view = Stack::vertical().children((existing.into_any(), view));
+                let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+                existing_id.request_focus();
+                harness.rebuild();
+                match asks {
+                    Asks::BeforeItIsShown => {
+                        target.request_focus();
+                        show();
+                    }
+                    Asks::AfterItIsShown => {
+                        show();
+                        target.request_focus();
+                    }
+                    Asks::ByATimer => {
+                        Timer::after(Duration::from_millis(10), move || {
+                            show();
+                            target.request_focus();
+                        });
+                        harness.advance_clock(Duration::from_millis(20));
+                    }
+                }
+                if paints {
+                    harness.rebuild();
+                } else {
+                    harness.process_update_no_paint();
+                }
+                assert!(harness.is_focused(target), "{asks:?}, paints: {paints}");
+            }
+        }
+    }
+
+    /// Two pages, or pages in the second one `deep` times, with `target` in the last.
+    fn pages(page: RwSignal<usize>, deep: usize, target: Rc<RefCell<Option<Empty>>>) -> Tab<usize> {
+        Tab::new(
+            move || Some(page.get()),
+            || [0, 1],
+            |page| *page,
+            move |at| match (at, deep) {
+                (0, _) => focusable().into_any(),
+                (_, 0) => target.take().expect("made once").into_any(),
+                _ => pages(page, deep - 1, target.clone()).into_any(),
+            },
+        )
+    }
+
+    #[test]
+    fn a_page_has_the_focus_that_is_asked_for_as_it_is_shown() {
+        for deep in 0..3 {
+            has_the_focus_once_shown(|| {
+                let page = RwSignal::new(0);
+                let target = focusable();
+                let id = target.view_id();
+                let target = Rc::new(RefCell::new(Some(target)));
+                let view = pages(page, deep, target).into_any();
+                (view, id, Rc::new(move || page.set(1)))
+            });
+        }
+    }
+
+    #[test]
+    fn a_child_made_from_a_state_has_the_focus_that_is_asked_for() {
+        has_the_focus_once_shown(|| {
+            let page = RwSignal::new(0);
+            let second = focusable();
+            let id = second.view_id();
+            let second = RefCell::new(Some(second));
+            let place = Stack::new().children_from(
+                move || page.get(),
+                move |page| match page {
+                    0 => (focusable(),),
+                    _ => (second.take().expect("made once"),),
+                },
+            );
+            (place.into_any(), id, Rc::new(move || page.set(1)))
+        });
+    }
+
+    #[test]
+    fn a_view_that_its_own_style_shows_has_the_focus_that_is_asked_for() {
+        has_the_focus_once_shown(|| {
+            let shown = RwSignal::new(false);
+            let view = focusable().style(move |s| s.apply_if(!shown.get(), |s| s.hide()));
+            let id = view.view_id();
+            (view.into_any(), id, Rc::new(move || shown.set(true)))
+        });
+    }
+
+    /// Shows its child a step after it is shown itself: its style pass tells it to.
+    struct ShowsInTurn {
+        id: ViewId,
+    }
+
+    impl View for ShowsInTurn {
+        fn id(&self) -> ViewId {
+            self.id
+        }
+
+        fn update(&mut self, _cx: &mut UpdateCx, _state: Box<dyn Any>) {
+            for child in self.id.children() {
+                child.set_visible();
+            }
+        }
+
+        fn style_pass(&mut self, _cx: &mut StyleCx<'_>) {
+            let state = self.id.state();
+            let state = state.borrow();
+            let inherited = &state.style_interaction_cx;
+            if !inherited.hidden && !state.parent_set_style_interaction.hidden {
+                self.id.update_state(());
+            }
+        }
+    }
+
+    #[test]
+    fn a_view_shown_by_views_that_show_each_other_in_turn_has_the_focus_that_is_asked_for() {
+        has_the_focus_once_shown(|| {
+            let target = focusable();
+            let id = target.view_id();
+            let mut view = target.into_any();
+            for _ in 0..3 {
+                let around = ShowsInTurn { id: ViewId::new() };
+                view.id().set_hidden();
+                around.id.set_children([view]);
+                view = around.into_any();
+            }
+            let shown = RwSignal::new(false);
+            let view = Stack::new()
+                .children((view,))
+                .style(move |s| s.apply_if(!shown.get(), |s| s.hide()));
+            (view.into_any(), id, Rc::new(move || shown.set(true)))
+        });
+    }
+
+    /// A palette over a page that goes as the first page, whose view had the focus, comes back.
+    #[test]
+    fn the_focus_goes_back_into_a_page_that_is_shown_as_its_holder_goes() {
+        let root = TestRoot::new();
+        let page = RwSignal::new(0);
+        let is_open = RwSignal::new(true);
+        let first = focusable();
+        let first_id = first.view_id();
+        let first = RefCell::new(Some(first));
+        let pages = Tab::new(
+            move || Some(page.get()),
+            || [0, 1],
+            |page| *page,
+            move |page| match page {
+                0 => first.take().expect("made once"),
+                _ => focusable(),
+            },
+        );
+        let input = focusable();
+        let input_id = input.view_id();
+        let palette = Stack::new().children((input,)).style(move |s| {
+            s.focus_scope(crate::style::FocusScope::new().restore_focus(true))
+                .apply_if(!is_open.get(), |s| s.hide())
+        });
+        let view = Stack::vertical().children((pages.into_any(), palette.into_any()));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+        first_id.request_focus();
+        harness.rebuild();
+        page.set(1);
+        input_id.request_focus();
+        harness.rebuild();
+        assert!(harness.is_focused(input_id));
+        page.set(0);
+        is_open.set(false);
+        harness.rebuild();
+        assert!(harness.is_focused(first_id));
+    }
+
+    /// Asks for a style and for the focus in each of its style passes.
+    struct NeverRests {
+        id: ViewId,
+        passes: Rc<Cell<usize>>,
+    }
+
+    impl View for NeverRests {
+        fn id(&self) -> ViewId {
+            self.id
+        }
+
+        fn style_pass(&mut self, _cx: &mut StyleCx<'_>) {
+            self.passes.set(self.passes.get() + 1);
+            self.id.request_style(StyleReason::style_pass());
+            self.id.request_focus();
+        }
+    }
+
+    #[test]
+    fn a_view_that_never_rests_and_asks_for_the_focus_takes_no_more_rounds() {
+        let root = TestRoot::new();
+        let passes = Rc::new(Cell::new(0));
+        let id = ViewId::new();
+        let view = NeverRests {
+            id,
+            passes: passes.clone(),
+        };
+        let harness = HeadlessHarness::new_with_size(root, view, 100., 100.);
+        harness.with_window(|window| {
+            passes.set(0);
+            window.process_update_budgeted(Instant::now(), Duration::MAX);
+        });
+        let passes = passes.get();
+        assert!(passes <= MAX_UPDATE_ROUNDS + 1, "{passes} style passes");
+    }
+
+    #[test]
+    fn a_focus_asked_for_into_a_page_that_stays_hidden_is_dropped() {
+        let root = TestRoot::new();
+        let page = RwSignal::new(0);
+        let target = focusable();
+        let id = target.view_id();
+        let pages = pages(page, 0, Rc::new(RefCell::new(Some(target))));
+        let mut harness = HeadlessHarness::new_with_size(root, pages, 100., 100.);
+        id.request_focus();
+        harness.settle().expect("the rounds end");
+        assert!(!harness.is_focused(id));
+        page.set(1);
+        harness.settle().expect("the rounds end");
+        assert!(!harness.is_focused(id), "asked for before it was shown");
     }
 
     #[test]

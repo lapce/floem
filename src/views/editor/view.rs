@@ -1253,6 +1253,7 @@ pub fn cursor_caret(
     block: bool,
     affinity: CursorAffinity,
 ) -> LineRegion {
+    ed.text_layout(ed.line_of_offset(offset));
     let info = ed.rvline_info_of_offset(offset, affinity);
     let (_, col) = ed.offset_to_line_col(offset);
     let after_last_char = col == ed.line_end_col(info.rvline.line, true);
@@ -2035,6 +2036,55 @@ mod tests {
                 assert_eq!(
                     painted, expected,
                     "{start}..{end} {affinity:?}, {row} in a row"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_selection_paints_the_whitespace_a_line_ends_in() {
+        const SELECTED: Color = Color::from_rgb8(1, 2, 3);
+        for (text, start, end) in [
+            ("ab     \ncd", 0, 9),
+            ("ab     \ncd", 3, 6),
+            ("a\t\t\ncd", 2, 5),
+        ] {
+            for wraps in [true, false] {
+                let root = TestRoot::new();
+                let view = TextEditor::new(text)
+                    .editor_style(move |s| {
+                        let s = s.selection_color(SELECTED);
+                        match wraps {
+                            true => s.wrap_method(WrapMethod::EditorWidth),
+                            false => s.wrap_method(WrapMethod::None),
+                        }
+                    })
+                    .style(|s| s.size_full());
+                let ed = view.editor().clone();
+                let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 300.0);
+                let selection = Selection::region(start, end, CursorAffinity::Backward);
+                ed.cursor
+                    .update(|cursor| cursor.set_mode(CursorMode::Insert(selection)));
+                harness.settle().unwrap();
+                let record = harness.paint_record();
+                let first = record.entries().iter().find_map(|entry| match entry {
+                    PaintEntry::Fill { path, brush, .. } if *brush == SELECTED.into() => {
+                        Some(path.bounding_box().width())
+                    }
+                    _ => None,
+                });
+                let x = |at| ed.line_point_of_offset(at, CursorAffinity::Backward).x;
+                let line_end = text.find('\n').unwrap();
+                let line_break = if end > line_end {
+                    super::CHAR_WIDTH
+                } else {
+                    0.0
+                };
+                let expected = x(end.min(line_end)) - x(start) + line_break;
+                let off = (first.unwrap() - expected).abs();
+                assert!(
+                    off < 0.01,
+                    "{text:?} {start}..{end}: {first:?}, not {expected}"
                 );
             }
         }

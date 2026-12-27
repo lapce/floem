@@ -1390,6 +1390,37 @@ mod tests {
     }
 
     #[test]
+    fn a_command_to_the_end_of_a_line_takes_the_whitespace_it_ends_in() {
+        let _root = TestRoot::new();
+        for (line, last) in [("ab  ", 3), ("ab\t", 2), ("   ", 2), ("ab", 1)] {
+            for ending in ["", "\n", "\r\n"] {
+                let what = format!("{line:?}{ending:?}");
+                let text = format!("{line}{ending}");
+                let (doc, ed, _) = two(&text, true);
+                put(&ed, normal(1));
+                run(&ed, Command::Move(MoveCommand::LineEnd));
+                assert_eq!(mode(&ed), normal(last), "{what}, $");
+
+                put(&ed, normal(1));
+                run(
+                    &ed,
+                    Command::MotionMode(MotionModeCommand::MotionModeDelete),
+                );
+                run(&ed, Command::Move(MoveCommand::LineEnd));
+                let left = format!("{}{ending}", &line[..1]);
+                assert_eq!(doc.text().to_string(), left, "{what}, d$");
+
+                let (doc, ed, _) = two(&text, false);
+                put(&ed, insert(1, 1));
+                let end = Command::Move(MoveCommand::LineEnd);
+                doc.run_command(&ed, &end, None, Modifiers::SHIFT);
+                let selected = ed.cursor.with_untracked(|cursor| cursor.get_selection());
+                assert_eq!(selected, Some((1, line.len())), "{what}, Shift+End");
+            }
+        }
+    }
+
+    #[test]
     fn a_double_or_triple_click_in_normal_mode_ends_on_a_whole_character() {
         use ui_events::pointer::PointerState;
         let _root = TestRoot::new();
