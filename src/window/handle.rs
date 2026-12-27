@@ -62,9 +62,8 @@ use crate::{
     app::UserEvent,
     context::{FrameUpdate, PaintState, StyleCx, UpdateCx},
     event::{
-        Event, FileDragEvent, GlobalEventCx, ImeEvent, KeyEventExt, LayoutChanged,
-        PointerWheelEvent, RouteCx, ScrollDelta, ScrollPhase, ScrollSource, VisualChanged,
-        WindowEvent, clear_hit_test_cache,
+        Event, FileDragEvent, GlobalEventCx, ImeEvent, LayoutChanged, PointerWheelEvent, RouteCx,
+        ScrollDelta, ScrollPhase, ScrollSource, VisualChanged, WindowEvent, clear_hit_test_cache,
     },
     inspector::{
         self, Capture, CaptureState, CapturedView,
@@ -654,7 +653,9 @@ impl WindowHandle {
             if self.has_pending_updates() {
                 self.update_before_input();
             }
-        } else if matches!(event, Event::Key(_) | Event::Ime(_)) && self.waits_for_style(event) {
+        } else if matches!(event, Event::Key(_) | Event::Ime(_))
+            && self.key_target_waits_for_style()
+        {
             self.settle_styles(MAX_UPDATE_ROUNDS);
             self.settle_input();
         }
@@ -685,23 +686,21 @@ impl WindowHandle {
                     | NamedKey::ArrowLeft
                     | NamedKey::ArrowRight,
                 ) if key.modifiers == Modifiers::ALT => true,
-                // Goes to each view that listens, wherever the focus is.
-                _ => is_new && key.is_shortcut_like(),
+                _ => false,
             },
             _ => false,
         }
     }
 
-    /// Whether a view that the key `event` goes to may be about to hide or be disabled: the one with
-    /// the focus or one around it, and for a shortcut any that listens.
-    fn waits_for_style(&self, event: &Event) -> bool {
+    /// Whether a view that a key goes to may be about to hide or be disabled: its target or one
+    /// around it.
+    fn key_target_waits_for_style(&self) -> bool {
         let waiting = &self.window_state.style_dirty;
         if waiting.is_empty() {
             return false;
         }
-        let path = self.window_state.focus_state.current_path();
-        matches!(event, Event::Key(key) if key.is_shortcut_like())
-            || path.iter().any(|id| waiting.contains_key(&id.owning_id()))
+        let target = self.window_state.key_target().map(|id| id.owning_id());
+        std::iter::successors(target, |view| view.parent()).any(|view| waiting.contains_key(&view))
     }
 
     /// Handles what the last event left for the update that the next event is to meet.
@@ -6509,8 +6508,10 @@ mod burst_tests {
         let is_there = RwSignal::new(false);
         let sizes = Rc::new(RefCell::new(Vec::new()));
         let seen = sizes.clone();
+        let opener = tile();
+        let opener_id = opener.view_id();
         let view = Stack::vertical()
-            .children((tile().on_event_cont(listener::KeyDown, move |_, _| {
+            .children((opener.on_event_cont(listener::KeyDown, move |_, _| {
                 if !is_there.get_untracked() {
                     is_there.set(true)
                 }
@@ -6522,6 +6523,7 @@ mod burst_tests {
                     .then(|| {
                         let view = tile();
                         let id = view.view_id();
+                        id.request_focus();
                         view.on_event_stop(listener::KeyDown, move |_, _| {
                             seen.borrow_mut().push(id.local_rect().size())
                         })
@@ -6530,6 +6532,8 @@ mod burst_tests {
                     .collect::<Vec<_>>()
             });
         let mut harness = burst(view, root);
+        opener_id.request_focus();
+        harness.rebuild();
         harness.queue_events(true);
         for (key, code) in [(NamedKey::F1, Code::F1), (NamedKey::F2, Code::F2)] {
             harness.key_down(Key::Named(key), code, Modifiers::empty());
@@ -6642,6 +6646,39 @@ mod burst_tests {
 
     fn named(harness: &mut HeadlessHarness, key: NamedKey, code: Code, modifiers: Modifiers) {
         harness.key_press(Key::Named(key), code, modifiers);
+    }
+
+    #[test]
+    fn an_app_view_that_a_key_disables_hears_no_second_one() {
+        for is_focused in [false, true] {
+            for (key, code) in [(NamedKey::F1, Code::F1), (NamedKey::Enter, Code::Enter)] {
+                let root = TestRoot::new();
+                let log = Log::default();
+                let heard = log.clone();
+                let is_done = RwSignal::new(false);
+                let view = Stack::new()
+                    .style(move |s| {
+                        s.size(SIDE, SIDE)
+                            .keyboard_navigable()
+                            .set_disabled(is_done.get())
+                    })
+                    .on_event_stop(listener::KeyDown, move |_, _| {
+                        heard.borrow_mut().push("app".into());
+                        is_done.set(true);
+                    });
+                let id = view.view_id();
+                let mut harness = burst(view, root);
+                if is_focused {
+                    id.request_focus();
+                }
+                harness.rebuild();
+                harness.queue_events(true);
+                for _ in 0..2 {
+                    named(&mut harness, key, code, Modifiers::empty());
+                }
+                assert_eq!(read(&log), ["app"], "{key:?}, focused: {is_focused}");
+            }
+        }
     }
 
     #[test]
@@ -6939,18 +6976,23 @@ mod burst_tests {
         for (key, code) in [(NamedKey::Escape, Code::Escape), (NamedKey::F1, Code::F1)] {
             let root = TestRoot::new();
             let log = Log::default();
-            let layer = |name: &'static str| {
+            let layer = |name: &'static str, inner: Vec<Stack>| {
                 let log = log.clone();
                 let is_done = RwSignal::new(false);
-                tile()
+                Stack::new()
+                    .children(inner)
+                    .style(|s| s.size(SIDE, SIDE).keyboard_navigable())
                     .style(move |s| s.set_disabled(is_done.get()))
                     .on_event_stop(listener::KeyDown, move |_, _| {
                         log.borrow_mut().push(name.into());
                         is_done.set(true)
                     })
             };
-            let view = Stack::vertical().children((layer("first"), layer("second")));
-            let mut harness = burst(view, root);
+            let first = layer("first", vec![]);
+            let id = first.view_id();
+            let mut harness = burst(layer("second", vec![first]), root);
+            id.request_focus();
+            harness.rebuild();
             harness.queue_events(true);
             for _ in 0..2 {
                 named(&mut harness, key, code, Modifiers::empty());

@@ -74,16 +74,4 @@ pub fn editor_view() -> impl IntoView {
                 .items_center()
                 .justify_center()
         })
-        .on_event_stop(
-            listener::KeyUp,
-            |_,
-             KeyEvent {
-                 event: KeyboardEvent { key, .. },
-                 ..
-             }| {
-                if *key == Key::Named(NamedKey::F11) {
-                    Window::current().open_inspector();
-                }
-            },
-        )
 }
