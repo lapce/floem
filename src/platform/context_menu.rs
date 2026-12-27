@@ -434,6 +434,7 @@ fn context_menu_view(
             s.absolute()
                 .min_width(200.0)
                 .flex_col()
+                .text_clip()
                 .border_radius(10.0)
                 .focusable()
                 .background(Color::from_rgb8(44, 44, 44))
@@ -524,7 +525,7 @@ mod tests {
     use crate::event::listener;
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::platform::Menu;
-    use crate::view::{ParentView, View};
+    use crate::view::{ParentView, View, ViewId};
     use crate::views::{Decorators, Empty, Stack, TextInput};
 
     /// Where the menu opens, away from the view that opens it.
@@ -709,6 +710,44 @@ mod tests {
         harness.pointer_down(OUTSIDE.x, OUTSIDE.y);
         harness.rebuild();
         assert!(!harness.context_menu_is_open());
+    }
+
+    #[test]
+    fn an_item_longer_than_the_menu_its_submenu_is_in_stays_in_one_line() {
+        fn labels(id: ViewId, found: &mut Vec<ViewId>) {
+            if id.debug_name().contains("Label") {
+                found.push(id);
+            }
+            for child in id.children() {
+                labels(child, found);
+            }
+        }
+        let root = TestRoot::new();
+        let opener = Empty::new().style(|s| s.size(800., 600.)).on_event_stop(
+            listener::PointerDown,
+            move |_, _| {
+                let menu = Menu::new().submenu("More", |m| {
+                    m.item("Go to the definition of the name under the pointer", |i| i)
+                });
+                crate::Window::current().show_context_menu(menu, Some(MENU));
+            },
+        );
+        let mut harness = HeadlessHarness::new_with_context_menu(root, opener, 800., 600.);
+        harness.rebuild();
+        open(&mut harness);
+        harness.pointer_move(FIRST_ITEM.x, FIRST_ITEM.y);
+        harness.rebuild();
+        let mut found = Vec::new();
+        labels(harness.root_id(), &mut found);
+        let [more, long] = found[..] else {
+            panic!("two items: {found:?}");
+        };
+        // An item's label is in its row, the row in two stacks, and these in the menu.
+        let menu_height = |label: ViewId| {
+            let menu = std::iter::successors(Some(label), ViewId::parent).nth(4);
+            menu.expect("the menu").visual_rect().height()
+        };
+        assert_eq!(menu_height(long), menu_height(more));
     }
 
     #[test]

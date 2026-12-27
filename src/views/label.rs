@@ -1333,7 +1333,7 @@ mod tests {
         let words = vec!["word"; 200].join(" ");
         let width_in = |arrange: &dyn Fn(Label) -> crate::AnyView| {
             let root = TestRoot::new();
-            let label = Label::new(words.clone());
+            let label = Label::new(words.clone()).style(|s| s.text_clip());
             let probe = probe(&label);
             let view = arrange(label);
             let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
@@ -1401,6 +1401,36 @@ mod tests {
                 pointer_type: PointerType::Mouse,
             },
         }))
+    }
+
+    #[test]
+    fn a_label_with_less_width_than_its_text_breaks_it() {
+        type Styled = fn(crate::style::Style) -> crate::style::Style;
+        let cases: [(&str, Styled, Styled); 4] = [
+            ("a width", |s| s, |s| s.width(60.0)),
+            ("a max width", |s| s, |s| s.max_width(60.0)),
+            ("a narrow column", |s| s.flex_col().width(60.0), |s| s),
+            ("shrunk in a row", |s| s.width(60.0), |s| s),
+        ];
+        for (what, parent, own) in cases {
+            let root = TestRoot::new();
+            let label = Label::new("one two three four").style(own);
+            let probe = probe(&label);
+            let one_line = Label::new("one");
+            let line = one_line.view_id();
+            let view = Stack::vertical()
+                .children((Stack::new().children((label,)).style(parent), one_line))
+                .style(|s| s.items_start());
+            let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+            harness.rebuild();
+            let rect = harness.layout_rect_in_parent(probe.id);
+            let line = harness.layout_rect_in_parent(line).height();
+            assert!(rect.width() <= 61.0, "{what}: {rect:?}");
+            assert!(
+                rect.height() >= 2.0 * line,
+                "{what}: {rect:?}, a line is {line}"
+            );
+        }
     }
 
     #[test]
