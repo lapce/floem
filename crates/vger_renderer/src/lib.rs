@@ -173,49 +173,7 @@ impl VgerRenderer {
     }
 
     fn scale_components(&self) -> (f64, f64, f64) {
-        let coeffs = self.device_transform().as_coeffs();
-        let scale_x = coeffs[0].hypot(coeffs[1]);
-        let scale_y = coeffs[2].hypot(coeffs[3]);
-        let uniform = (scale_x + scale_y) * 0.5;
-        (scale_x, scale_y, uniform)
-    }
-
-    fn brush_to_paint<'b>(&mut self, brush: impl Into<BrushRef<'b>>) -> Option<PaintIndex> {
-        let paint = match brush.into() {
-            BrushRef::Solid(color) => self.vger.color_paint(vger_color(color)),
-            BrushRef::Gradient(g) => match g.kind {
-                GradientKind::Linear(LinearGradientPosition { start, end }) => {
-                    let mut stops = g.stops.iter();
-                    let first_stop = stops.next()?;
-                    let second_stop = stops.next()?;
-                    let inner_color = vger_color(first_stop.color.to_alpha_color());
-                    let outer_color = vger_color(second_stop.color.to_alpha_color());
-                    let start = floem_vger_rs::defs::LocalPoint::new(
-                        start.x as f32 * first_stop.offset,
-                        start.y as f32 * first_stop.offset,
-                    );
-                    let end = floem_vger_rs::defs::LocalPoint::new(
-                        end.x as f32 * second_stop.offset,
-                        end.y as f32 * second_stop.offset,
-                    );
-                    self.vger
-                        .linear_gradient(start, end, inner_color, outer_color, 0.0)
-                }
-                GradientKind::Radial { .. } => return None,
-                GradientKind::Sweep { .. } => return None,
-            },
-            BrushRef::Image(_) => return None,
-        };
-        Some(paint)
-    }
-
-    fn vger_point(&self, point: Point) -> floem_vger_rs::defs::LocalPoint {
-        let coeffs = self.device_transform().as_coeffs();
-
-        let transformed_x = coeffs[0] * point.x + coeffs[2] * point.y + coeffs[4];
-        let transformed_y = coeffs[1] * point.x + coeffs[3] * point.y + coeffs[5];
-
-        floem_vger_rs::defs::LocalPoint::new(transformed_x as f32, transformed_y as f32)
+        scale_components(self.transform)
     }
 
     fn render_image(&mut self) -> Option<peniko::ImageBrush> {
@@ -256,116 +214,17 @@ impl Renderer for VgerRenderer {
         brush: impl Into<BrushRef<'b>>,
         stroke: &'s Stroke,
     ) {
-        let (_, _, scale) = self.scale_components();
-        let paint = match self.brush_to_paint(brush) {
-            Some(paint) => paint,
-            None => return,
-        };
-        let width = (stroke.width * scale).round() as f32;
-        let radius = if let Some(rect) = shape.as_rect() {
-            // The outer edge goes half the width further out than the box, with a radius that is
-            // as much larger.
-            let radius = match stroke.join {
-                Join::Miter => -width / 2.0,
-                Join::Bevel | Join::Round => 0.0,
-            };
-            Some((rect, radius))
-        } else {
-            uniform_radius(shape).map(|(rect, radius)| (rect, (radius * scale) as f32))
-        };
-        if let Some((rect, radius)) = radius {
-            let transform = self.device_transform();
-            if draw_box(&mut self.vger, transform, rect, |vger, rect| {
-                vger.stroke_rect(rect.min(), rect.max(), radius, width, paint);
-            }) {
-                return;
-            }
-        } else if let Some(line) = shape.as_line() {
-            self.vger.stroke_segment(
-                self.vger_point(line.p0),
-                self.vger_point(line.p1),
-                width,
-                paint,
-            );
-            return;
-        } else if let Some(circle) = shape.as_circle() {
-            self.vger.stroke_arc(
-                self.vger_point(circle.center),
-                (circle.radius * scale) as f32,
-                width,
-                0.0,
-                std::f32::consts::PI,
-                paint,
-            );
-            return;
-        }
-
-        for segment in shape.path_segments(0.001) {
-            match segment {
-                peniko::kurbo::PathSeg::Line(ln) => self.vger.stroke_segment(
-                    self.vger_point(ln.p0),
-                    self.vger_point(ln.p1),
-                    width,
-                    paint,
-                ),
-                peniko::kurbo::PathSeg::Quad(bez) => {
-                    self.vger.stroke_bezier(
-                        self.vger_point(bez.p0),
-                        self.vger_point(bez.p1),
-                        self.vger_point(bez.p2),
-                        width,
-                        paint,
-                    );
-                }
-
-                peniko::kurbo::PathSeg::Cubic(cubic) => {
-                    // Approximates the cubic curve (p0, p1, p2, p3) with a quadratic curve (p0, q1, p3)
-                    let q1 = ((cubic.p1.to_vec2() + cubic.p2.to_vec2()) * 3.0
-                        - cubic.p0.to_vec2()
-                        - cubic.p3.to_vec2())
-                        / 4.0;
-
-                    self.vger.stroke_bezier(
-                        self.vger_point(cubic.p0),
-                        self.vger_point(q1.to_point()),
-                        self.vger_point(cubic.p3),
-                        width,
-                        paint,
-                    );
-                }
-            }
-        }
+        stroke_shape(&mut self.vger, self.transform, shape, brush.into(), stroke);
     }
 
     fn fill<'b>(&mut self, path: &impl Shape, brush: impl Into<BrushRef<'b>>, blur_radius: f64) {
-        let (_, _, scale) = self.scale_components();
-        let paint = match self.brush_to_paint(brush) {
-            Some(paint) => paint,
-            None => return,
-        };
-        let rect = path.as_rect().map(|rect| (rect, 0.0));
-        if let Some((rect, radius)) = rect.or_else(|| uniform_radius(path)) {
-            let transform = self.device_transform();
-            if draw_box(&mut self.vger, transform, rect, |vger, rect| {
-                vger.fill_rect(
-                    rect,
-                    (radius * scale) as f32,
-                    paint,
-                    (blur_radius * scale) as f32,
-                );
-            }) {
-                return;
-            }
-        } else if let Some(circle) = path.as_circle() {
-            self.vger.fill_circle(
-                self.vger_point(circle.center),
-                (circle.radius * scale) as f32,
-                paint,
-            );
-            return;
-        }
-
-        fill_path(&mut self.vger, self.transform, path, paint);
+        fill_shape(
+            &mut self.vger,
+            self.transform,
+            path,
+            brush.into(),
+            blur_radius,
+        );
     }
 
     fn draw_glyphs<'a>(
@@ -385,7 +244,7 @@ impl Renderer for VgerRenderer {
             peniko::Brush::Solid(color) => Color::from(*color),
             _ => return,
         };
-        let Some(paint) = self.brush_to_paint(props.brush) else {
+        let Some(paint) = brush_to_paint(&mut self.vger, props.brush, self.transform) else {
             return;
         };
         let instance = self.vger.font_instance(props.normalized_coords);
@@ -463,7 +322,7 @@ impl Renderer for VgerRenderer {
         let width = (rect.width() * scale_x.abs()).round().max(1.0) as u32;
         let height = (rect.height() * scale_y.abs()).round().max(1.0) as u32;
 
-        let paint = brush.and_then(|b| self.brush_to_paint(b));
+        let paint = brush.and_then(|b| brush_to_paint(&mut self.vger, b.into(), self.transform));
 
         self.vger.render_svg(
             x,
@@ -589,6 +448,193 @@ fn local_rect(rect: Rect) -> LocalRect {
     LocalRect::new(min, (max - min).to_size())
 }
 
+fn scale_components(transform: Affine) -> (f64, f64, f64) {
+    let coeffs = transform.as_coeffs();
+    let scale_x = coeffs[0].hypot(coeffs[1]);
+    let scale_y = coeffs[2].hypot(coeffs[3]);
+    let uniform = (scale_x + scale_y) * 0.5;
+    (scale_x, scale_y, uniform)
+}
+
+fn vger_point(transform: Affine, point: Point) -> LocalPoint {
+    let point = transform * point;
+    LocalPoint::new(point.x as f32, point.y as f32)
+}
+
+/// The paint of `brush`, for a shape that vger is given in other coordinates: those that `to` takes
+/// the brush's own to. `None` for a brush that vger has no paint for.
+fn brush_to_paint(vger: &mut Vger, brush: BrushRef<'_>, to: Affine) -> Option<PaintIndex> {
+    let gradient = match brush {
+        BrushRef::Solid(color) => return Some(vger.color_paint(vger_color(color))),
+        BrushRef::Gradient(gradient) => gradient,
+        BrushRef::Image(_) => return None,
+    };
+    let GradientKind::Linear(LinearGradientPosition { start, end }) = gradient.kind else {
+        return None;
+    };
+    let [first, second, ..] = &gradient.stops[..] else {
+        return None;
+    };
+    let at = |offset: f32| start.lerp(end, offset.into());
+    let (start, end) = gradient_line(at(first.offset), at(second.offset), to);
+    Some(vger.linear_gradient(
+        vger_point(Affine::IDENTITY, start),
+        vger_point(Affine::IDENTITY, end),
+        vger_color(first.color.to_alpha_color()),
+        vger_color(second.color.to_alpha_color()),
+        0.0,
+    ))
+}
+
+/// The line of a gradient from `start` to `end` once `to` has moved its colors. One color lies along
+/// lines at a right angle to it. A scale that is not the same both ways turns those another way
+/// than the line, so its end is not where `to` takes `end`.
+fn gradient_line(start: Point, end: Point, to: Affine) -> (Point, Point) {
+    let line = end - start;
+    let [a, b, c, d, ..] = to.inverse().as_coeffs();
+    let steepest = Vec2::new(a * line.x + b * line.y, c * line.x + d * line.y);
+    let start = to * start;
+    let line = steepest * (line.hypot2() / steepest.hypot2());
+    (
+        start,
+        if line.is_finite() {
+            start + line
+        } else {
+            start
+        },
+    )
+}
+
+fn stroke_shape(
+    vger: &mut Vger,
+    transform: Affine,
+    shape: &impl Shape,
+    brush: BrushRef<'_>,
+    stroke: &Stroke,
+) {
+    let (_, _, scale) = scale_components(transform);
+    let width = (stroke.width * scale).round() as f32;
+    let radius = if let Some(rect) = shape.as_rect() {
+        // The outer edge goes half the width further out than the box, with a radius that is
+        // as much larger.
+        let radius = match stroke.join {
+            Join::Miter => -width / 2.0,
+            Join::Bevel | Join::Round => 0.0,
+        };
+        Some((rect, radius))
+    } else {
+        uniform_radius(shape).map(|(rect, radius)| (rect, (radius * scale) as f32))
+    };
+    let is_drawn = radius.is_some_and(|(rect, radius)| {
+        draw_box(vger, transform, rect, |vger, rect, to| {
+            if let Some(paint) = brush_to_paint(vger, brush, to) {
+                vger.stroke_rect(rect.min(), rect.max(), radius, width, paint);
+            }
+        })
+    });
+    if is_drawn {
+        return;
+    }
+    let Some(paint) = brush_to_paint(vger, brush, transform) else {
+        return;
+    };
+    if let Some(line) = shape.as_line() {
+        vger.stroke_segment(
+            vger_point(transform, line.p0),
+            vger_point(transform, line.p1),
+            width,
+            paint,
+        );
+        return;
+    } else if let Some(circle) = shape.as_circle() {
+        vger.stroke_arc(
+            vger_point(transform, circle.center),
+            (circle.radius * scale) as f32,
+            width,
+            0.0,
+            std::f32::consts::PI,
+            paint,
+        );
+        return;
+    }
+
+    for segment in shape.path_segments(0.001) {
+        match segment {
+            peniko::kurbo::PathSeg::Line(ln) => vger.stroke_segment(
+                vger_point(transform, ln.p0),
+                vger_point(transform, ln.p1),
+                width,
+                paint,
+            ),
+            peniko::kurbo::PathSeg::Quad(bez) => {
+                vger.stroke_bezier(
+                    vger_point(transform, bez.p0),
+                    vger_point(transform, bez.p1),
+                    vger_point(transform, bez.p2),
+                    width,
+                    paint,
+                );
+            }
+
+            peniko::kurbo::PathSeg::Cubic(cubic) => {
+                // Approximates the cubic curve (p0, p1, p2, p3) with a quadratic curve (p0, q1, p3)
+                let q1 = ((cubic.p1.to_vec2() + cubic.p2.to_vec2()) * 3.0
+                    - cubic.p0.to_vec2()
+                    - cubic.p3.to_vec2())
+                    / 4.0;
+
+                vger.stroke_bezier(
+                    vger_point(transform, cubic.p0),
+                    vger_point(transform, q1.to_point()),
+                    vger_point(transform, cubic.p3),
+                    width,
+                    paint,
+                );
+            }
+        }
+    }
+}
+
+fn fill_shape(
+    vger: &mut Vger,
+    transform: Affine,
+    path: &impl Shape,
+    brush: BrushRef<'_>,
+    blur_radius: f64,
+) {
+    let (_, _, scale) = scale_components(transform);
+    let rect = path.as_rect().map(|rect| (rect, 0.0));
+    let rect = rect.or_else(|| uniform_radius(path));
+    let is_drawn = rect.is_some_and(|(rect, radius)| {
+        draw_box(vger, transform, rect, |vger, rect, to| {
+            if let Some(paint) = brush_to_paint(vger, brush, to) {
+                vger.fill_rect(
+                    rect,
+                    (radius * scale) as f32,
+                    paint,
+                    (blur_radius * scale) as f32,
+                );
+            }
+        })
+    });
+    if is_drawn {
+        return;
+    }
+    let Some(paint) = brush_to_paint(vger, brush, transform) else {
+        return;
+    };
+    if let Some(circle) = path.as_circle() {
+        vger.fill_circle(
+            vger_point(transform, circle.center),
+            (circle.radius * scale) as f32,
+            paint,
+        );
+        return;
+    }
+
+    fill_path(vger, transform, path, paint);
+}
+
 /// Fills all parts of `path`, which `transform` takes to device pixels.
 fn fill_path(vger: &mut Vger, transform: Affine, path: &impl Shape, paint: PaintIndex) {
     let local = |point: Point| {
@@ -660,19 +706,21 @@ fn turned_box(transform: Affine, rect: Rect) -> Option<(Vec2, f64, Rect)> {
     Some((Vec2::new(e, f), b.atan2(a), rect))
 }
 
-/// Has `draw` draw `rect` as `transform` puts it. False if vger cannot draw that as a
-/// box.
+/// Has `draw` draw `rect` as `transform` puts it, and gives it what takes a point of `rect` to the
+/// coordinates it draws in. False if vger cannot draw that as a box.
 fn draw_box(
     vger: &mut Vger,
     transform: Affine,
     rect: Rect,
-    draw: impl FnOnce(&mut Vger, LocalRect),
+    draw: impl FnOnce(&mut Vger, LocalRect, Affine),
 ) -> bool {
     let Some((offset, angle, rect)) = turned_box(transform, rect) else {
         return false;
     };
     let turned = angle != 0.0;
+    let mut to = transform;
     let offset = if turned {
+        to = Affine::rotate(-angle) * Affine::translate(-offset) * transform;
         vger.save();
         vger.translate(LocalVector::new(offset.x as f32, offset.y as f32));
         vger.rotate(angle as f32);
@@ -680,7 +728,7 @@ fn draw_box(
     } else {
         offset
     };
-    draw(vger, local_rect(rect + offset));
+    draw(vger, local_rect(rect + offset), to);
     if turned {
         vger.restore();
     }
@@ -1403,7 +1451,7 @@ mod tests {
             ("scaled and turned", wide),
         ];
         let skewed = middle * Affine::scale_non_uniform(1.2, 0.8) * Affine::rotate(0.5);
-        assert!(!draw_box(&mut vger, skewed, shape, |_, _| panic!(
+        assert!(!draw_box(&mut vger, skewed, shape, |_, _, _| panic!(
             "not a box"
         )));
         for (what, transform) in transforms {
@@ -1411,10 +1459,10 @@ mod tests {
                 vger.begin(SIZE as f32, SIZE as f32, 1.0);
                 let red = vger.color_paint(floem_vger_rs::Color::new(1., 0., 0., 1.));
                 let drew = match width {
-                    None => draw_box(&mut vger, transform, shape, |vger, rect| {
+                    None => draw_box(&mut vger, transform, shape, |vger, rect, _| {
                         vger.fill_rect(rect, 0., red, 0.);
                     }),
-                    Some(width) => draw_box(&mut vger, transform, shape, |vger, rect| {
+                    Some(width) => draw_box(&mut vger, transform, shape, |vger, rect, _| {
                         vger.stroke_rect(rect.min(), rect.max(), 0., width, red);
                     }),
                 };
@@ -1436,6 +1484,109 @@ mod tests {
                             );
                         }
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn a_gradient_goes_with_the_shape_it_fills() {
+        use peniko::Gradient;
+        use tiny_skia::{FillRule, GradientStop, LinearGradient, PathBuilder, SpreadMode};
+        let (device, queue, mut vger) = gpu_vger();
+        let away = Affine::translate((55., 30.));
+        let transforms = [
+            ("at the corner", Affine::IDENTITY),
+            ("further right", away),
+            ("at scale 2", Affine::scale(2.)),
+            ("further right at scale 2", away * Affine::scale(2.)),
+            (
+                "wider than high",
+                away * Affine::scale_non_uniform(1.5, 0.5),
+            ),
+            ("turned", away * Affine::rotate(0.5)),
+            ("a mirror", away * Affine::FLIP_X),
+            (
+                "skewed",
+                away * Affine::scale_non_uniform(1.5, 0.7) * Affine::rotate(0.5),
+            ),
+        ];
+        let (red, blue) = (css::RED, css::BLUE);
+        let gradients = [
+            ((0., 0.), (40., 0.), [0.0, 1.0]),
+            ((10., 5.), (30., 25.), [0.0, 1.0]),
+            ((10., 0.), (40., 10.), [0.25, 0.75]),
+        ];
+        let boxed = Rect::new(0., 0., 40., 30.);
+        let mut round = BezPath::new();
+        round.extend(Circle::new((20., 15.), 15.).path_elements(0.01));
+        for (what, transform) in transforms {
+            for (start, end, offsets) in gradients {
+                let brush = Gradient::new_linear(start, end)
+                    .with_stops([(offsets[0], red), (offsets[1], blue)]);
+                let point = |(x, y): (f64, f64)| tiny_skia::Point::from_xy(x as f32, y as f32);
+                let paint = tiny_skia::Paint {
+                    shader: LinearGradient::new(
+                        point(start),
+                        point(end),
+                        vec![
+                            GradientStop::new(
+                                offsets[0],
+                                tiny_skia::Color::from_rgba8(255, 0, 0, 255),
+                            ),
+                            GradientStop::new(
+                                offsets[1],
+                                tiny_skia::Color::from_rgba8(0, 0, 255, 255),
+                            ),
+                        ],
+                        SpreadMode::Pad,
+                        tiny_skia::Transform::identity(),
+                    )
+                    .unwrap(),
+                    ..Default::default()
+                };
+                let [a, b, c, d, e, f] = transform.as_coeffs().map(|c| c as f32);
+                let to = tiny_skia::Transform::from_row(a, b, c, d, e, f);
+                for shape in ["a box", "a path", "a stroked box", "a stroked line"] {
+                    let mut wanted = tiny_skia::Pixmap::new(SIZE, SIZE).unwrap();
+                    let all = PathBuilder::from_rect(
+                        tiny_skia::Rect::from_xywh(-90., -90., 300., 300.).unwrap(),
+                    );
+                    wanted.fill_path(&all, &paint, FillRule::Winding, to, None);
+                    vger.begin(SIZE as f32, SIZE as f32, 1.0);
+                    let brush = BrushRef::from(&brush);
+                    let stroke = Stroke::new(8.0);
+                    match shape {
+                        "a box" => fill_shape(&mut vger, transform, &boxed, brush, 0.),
+                        "a path" => fill_shape(&mut vger, transform, &round, brush, 0.),
+                        "a stroked box" => {
+                            stroke_shape(&mut vger, transform, &boxed, brush, &stroke)
+                        }
+                        _ => {
+                            let line = peniko::kurbo::Line::new((5., 5.), (35., 25.));
+                            stroke_shape(&mut vger, transform, &line, brush, &stroke)
+                        }
+                    }
+                    let image =
+                        render_to_image(&device, &queue, &mut vger, SIZE, SIZE).expect("an image");
+                    let mut compared = 0;
+                    for (x, y) in (0..SIZE).flat_map(|y| (0..SIZE).map(move |x| (x, y))) {
+                        let got = pixel(&image, x, y);
+                        if got[3] != 255 {
+                            continue;
+                        }
+                        compared += 1;
+                        let want = wanted.pixel(x, y).unwrap();
+                        let want = [want.red(), want.green(), want.blue(), want.alpha()];
+                        assert!(
+                            got.iter()
+                                .zip(want)
+                                .all(|(got, want)| got.abs_diff(want) <= 4),
+                            "{shape} {what}, {start:?} to {end:?}: ({x}, {y}) is {got:?}, not {want:?}"
+                        );
+                    }
+                    assert!(compared > 50, "{shape} {what}: {compared} pixels");
                 }
             }
         }
