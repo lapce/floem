@@ -5856,7 +5856,11 @@ mod burst_tests {
     use crate::event::{Event, RouteKind, listener};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::view::{AnyView, ParentView};
-    use crate::views::{Decorators, Empty, Scroll, Stack};
+    use crate::views::editor::Editor;
+    use crate::views::editor::command::Command;
+    use crate::views::editor::core::command::MoveCommand;
+    use crate::views::editor::text::WrapMethod;
+    use crate::views::{Decorators, Empty, Scroll, Stack, TextEditor};
     use crate::{HasViewId, IntoView, custom_event};
 
     #[derive(Clone, Debug)]
@@ -6585,6 +6589,120 @@ mod burst_tests {
     }
 
     #[test]
+    fn a_key_for_an_editor_that_the_one_before_it_added_goes_by_its_width() {
+        let ends = [false, true].map(|queued| {
+            let root = TestRoot::new();
+            let is_there = RwSignal::new(false);
+            let made = Rc::new(RefCell::new(None));
+            let editors = made.clone();
+            let opener = tile().on_event_cont(listener::KeyDown, move |_, _| is_there.set(true));
+            let opener_id = opener.view_id();
+            let place = Stack::vertical().children(move || {
+                let editor = is_there.get().then(|| {
+                    let text = "some words that take more than a hundred pixels\nnext";
+                    let view = TextEditor::new(text)
+                        .editor_style(|s| s.wrap_method(WrapMethod::EditorWidth))
+                        .style(|s| s.size(1000.0, 200.0));
+                    let editor = view.editor().clone();
+                    editor
+                        .editor_view_id
+                        .get_untracked()
+                        .unwrap()
+                        .request_focus();
+                    *editors.borrow_mut() = Some(editor);
+                    view
+                });
+                editor.into_iter().collect::<Vec<_>>()
+            });
+            let mut harness = burst(Stack::vertical().children((opener, place)), root);
+            opener_id.request_focus();
+            harness.rebuild();
+            harness.queue_events(queued);
+            letter(&mut harness, "a");
+            named(
+                &mut harness,
+                NamedKey::ArrowDown,
+                Code::ArrowDown,
+                Modifiers::empty(),
+            );
+            letter(&mut harness, "b");
+            harness.queue_events(false);
+            harness.rebuild();
+            let editor = made.borrow().clone().unwrap();
+            editor.doc().text().to_string()
+        });
+        assert!(ends[0].ends_with("\nbnext"), "{ends:?}");
+        assert_eq!(ends[1], ends[0]);
+    }
+
+    /// The keys are the app's, which sends them on by what it shows, as Lapce does.
+    #[test]
+    fn a_key_that_the_app_sends_on_to_a_new_page_goes_by_its_width() {
+        let ends = [false, true].map(|queued| {
+            let root = TestRoot::new();
+            let page = RwSignal::new(0);
+            let shown = Rc::new(RefCell::new(None::<Editor>));
+            let editors = shown.clone();
+            let pages = crate::views::Tab::new(
+                move || Some(page.get()),
+                || [0, 1],
+                |page| *page,
+                move |page| {
+                    if page == 0 {
+                        return tile().into_any();
+                    }
+                    let text = "some words that take more than a hundred pixels\nnext";
+                    let view = TextEditor::new(text)
+                        .editor_style(|s| s.wrap_method(WrapMethod::EditorWidth))
+                        .style(|s| s.size(1000.0, 200.0));
+                    *editors.borrow_mut() = Some(view.editor().clone());
+                    view.into_any()
+                },
+            );
+            let editors = shown.clone();
+            let view = Stack::vertical().children((pages,)).on_event_stop(
+                listener::KeyDown,
+                move |_, key| {
+                    let editor = editors
+                        .borrow()
+                        .clone()
+                        .filter(|_| page.get_untracked() == 1);
+                    let Some(editor) = editor else {
+                        page.set(1);
+                        return;
+                    };
+                    match &key.key {
+                        Key::Character(letter) => editor.receive_char(letter),
+                        _ => {
+                            let down = Command::Move(MoveCommand::Down);
+                            editor
+                                .doc()
+                                .run_command(&editor, &down, None, key.modifiers);
+                        }
+                    }
+                },
+            );
+            let mut harness = burst(view, root);
+            harness.click(10.0, 10.0);
+            harness.queue_events(queued);
+            letter(&mut harness, "a");
+            named(
+                &mut harness,
+                NamedKey::ArrowDown,
+                Code::ArrowDown,
+                Modifiers::empty(),
+            );
+            letter(&mut harness, "b");
+            harness.queue_events(false);
+            harness.rebuild();
+            let editor = shown.borrow().clone().unwrap();
+            editor.doc().text().to_string()
+        });
+        assert!(ends[0].ends_with("\nbnext"), "{ends:?}");
+        assert_eq!(ends[1], ends[0]);
+    }
+
+    #[test]
     fn a_page_that_a_key_puts_away_hears_no_more() {
         let root = TestRoot::new();
         let log = Log::default();
@@ -6668,6 +6786,143 @@ mod burst_tests {
             read(&log)
         });
         assert_eq!(ends[0], ["0", "1", "2", "3"]);
+        assert_eq!(ends[0], ends[1]);
+    }
+
+    /// Four rows, made anew when `built` changes.
+    fn rows_made_anew(built: RwSignal<usize>, row: impl Fn(usize) -> Empty + 'static) -> Stack {
+        Stack::vertical().children(move || {
+            built.track();
+            (0..4).map(&row).collect::<Vec<_>>()
+        })
+    }
+
+    #[test]
+    fn the_wheel_finds_the_rows_that_the_key_before_it_made() {
+        let ends = [false, true].map(|queued| {
+            use super::{ScrollDelta, ScrollPhase, ScrollSource};
+            let root = TestRoot::new();
+            let built = RwSignal::new(0);
+            let log = Log::default();
+            let logs = log.clone();
+            let rows = rows_made_anew(built, move |row| {
+                let log = logs.clone();
+                tile().on_event_cont(listener::PointerWheel, move |_, _| {
+                    log.borrow_mut().push(row.to_string())
+                })
+            })
+            .style(|s| s.focusable())
+            .on_event_cont(listener::KeyDown, move |_, _| built.update(|n| *n += 1));
+            let id = rows.view_id();
+            let mut harness = burst(rows, root);
+            id.request_focus();
+            harness.pointer_move(10.0, SIDE + 10.0);
+            harness.rebuild();
+            harness.queue_events(queued);
+            letter(&mut harness, "a");
+            // The harness would move the mouse first.
+            harness.with_window(|window| {
+                window.simulated_wheel(
+                    ScrollDelta::LineDelta(0.0, -1.0),
+                    ScrollPhase::Moved,
+                    ScrollSource::Wheel,
+                )
+            });
+            read(&log)
+        });
+        assert_eq!(ends[0], ["1"]);
+        assert_eq!(ends[0], ends[1]);
+    }
+
+    #[test]
+    fn files_find_the_rows_that_their_move_before_made() {
+        let ends = [false, true].map(|queued| {
+            use peniko::kurbo::Point;
+            let root = TestRoot::new();
+            let over = RwSignal::new(usize::MAX);
+            let log = Log::default();
+            let logs = log.clone();
+            let rows = rows_made_anew(over, move |row| {
+                let log = logs.clone();
+                tile().on_event_cont(listener::FileDragMove, move |_, _| {
+                    log.borrow_mut().push(row.to_string());
+                    over.set(row);
+                })
+            });
+            let harness = burst(rows, root);
+            harness.with_window(|window| {
+                let paths = vec![std::path::PathBuf::from("/a.txt")];
+                window.file_drag_start(paths, Point::new(10.0, 10.0));
+                for row in 1..4 {
+                    window.file_drag_move(Point::new(10.0, SIDE * f64::from(row) + 10.0));
+                    if !queued {
+                        window.process_update();
+                    }
+                }
+            });
+            read(&log)
+        });
+        assert_eq!(ends[0], ["0", "1", "2", "3"]);
+        assert_eq!(ends[0], ends[1]);
+    }
+
+    #[test]
+    fn a_release_after_a_move_that_moved_the_views_goes_by_where_they_are() {
+        let ends = [false, true].map(|queued| {
+            let root = TestRoot::new();
+            let log = Log::default();
+            let height = RwSignal::new(SIDE);
+            let first = listening("first", &log).style(move |s| s.height(height.get()));
+            let second = listening("second", &log)
+                .on_event_cont(listener::PointerMove, move |_, _| height.set(2.0 * SIDE));
+            let mut harness = burst(Stack::vertical().children((first, second)), root);
+            harness.queue_events(queued);
+            // Its move comes first.
+            harness.pointer_up(10.0, SIDE + 10.0);
+            read(&log)
+        });
+        assert_eq!(ends[0], ["second: move", "first: release"]);
+        assert_eq!(ends[0], ends[1]);
+    }
+
+    #[test]
+    fn a_view_in_one_that_a_key_hides_hears_no_more() {
+        let ends = [false, true].map(|queued| {
+            let root = TestRoot::new();
+            let log = Log::default();
+            let hidden = RwSignal::new(false);
+            let commits = |name: &'static str| {
+                let log = log.clone();
+                move || log.borrow_mut().push(format!("{name}: commit"))
+            };
+            let (inner_commits, outer_commits) = (commits("inner"), commits("outer"));
+            let inner = listening("inner", &log)
+                .on_event_cont(listener::KeyDown, move |_, _| hidden.set(true))
+                .on_event_stop(listener::ImeCommit, move |_, _| inner_commits());
+            let id = inner.view_id();
+            let around = Stack::vertical()
+                .children((inner,))
+                .style(move |s| s.apply_if(hidden.get(), |s| s.hide()));
+            let keys = log.clone();
+            let outer = Stack::vertical()
+                .children((around,))
+                .style(|s| s.focusable().size(SIDE, SIDE))
+                .on_event_stop(listener::KeyDown, move |_, key| {
+                    if let Key::Character(letter) = &key.key {
+                        keys.borrow_mut().push(format!("outer: {letter}"))
+                    }
+                })
+                .on_event_stop(listener::ImeCommit, move |_, _| outer_commits());
+            let mut harness = burst(outer, root);
+            id.request_focus();
+            harness.rebuild();
+            harness.queue_events(queued);
+            letter(&mut harness, "a");
+            harness.type_text("b");
+            letter(&mut harness, "c");
+            read(&log)
+        });
+        assert_eq!(ends[0], ["inner: a", "outer: commit", "outer: c"]);
         assert_eq!(ends[0], ends[1]);
     }
 
