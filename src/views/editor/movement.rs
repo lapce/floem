@@ -1622,12 +1622,17 @@ mod tests {
     fn a_click_in_phantom_text_goes_to_its_nearer_end() {
         let _root = TestRoot::new();
         let line = "x".repeat(60);
-        for (hint, width) in [
-            ("value".repeat(12), 100.0),
-            ("value".repeat(12), f64::MAX),
-            (" a hint of words".repeat(4), 100.0),
+        for (hint, width, atomic) in [
+            ("value".repeat(12), 100.0, false),
+            ("value".repeat(12), 100.0, true),
+            ("value".repeat(12), f64::MAX, false),
+            (" a hint of words".repeat(4), 100.0, false),
         ] {
             let ed = make_wrapped(&line, Some((30, &hint)), width);
+            if atomic {
+                let style = SimpleStyling::builder().atomic_soft_tabs(true).build();
+                ed.style.set(Rc::new(style));
+            }
             ed.screen_lines.with_untracked(|_| ());
             let layout = ed.text_layout(0);
             let height = f64::from(ed.line_height(0));
@@ -1650,7 +1655,7 @@ mod tests {
                     sides.push(affinity == CursorAffinity::Forward);
                 }
             }
-            let what = format!("{hint:?} at {width}: {sides:?}");
+            let what = format!("{hint:?} at {width}, atomic {atomic}: {sides:?}");
             assert!(!sides[0] && sides[sides.len() - 1], "{what}");
             assert!(sides.is_sorted(), "{what}");
         }
