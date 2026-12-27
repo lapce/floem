@@ -982,6 +982,11 @@ impl HeadlessHarness {
         self.with_window(|window| window.window_state.is_focused(id))
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_ime_allowed(&self) -> bool {
+        self.with_window(|window| window.ime_allowed)
+    }
+
     /// Check if a view has pointer capture.
     pub fn has_capture(&self, id: impl Into<ElementId>) -> bool {
         self.with_window(|window| window.window_state.has_capture(id))
