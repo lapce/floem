@@ -29,8 +29,10 @@ impl DragResizeWindowArea {
     /// - **iOS / Android / Web / Orbital:** Not supported.
     pub fn new(direction: ResizeDirection) -> Self {
         DragResizeWindowArea { id: ViewId::new() }
-            .on_event_stop(listener::PointerDown, move |_, _| {
-                Window::current().drag_resize(direction)
+            .on_event_stop(listener::PointerDown, move |_, press| {
+                if crate::event::is_first_button(press) {
+                    Window::current().drag_resize(direction)
+                }
             })
             .style(move |s| {
                 let cursor = match direction {

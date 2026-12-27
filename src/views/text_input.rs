@@ -347,13 +347,13 @@ impl View for TextInput {
         format!("TextInput: {:?}", self.edit.borrow().text()).into()
     }
 
-    fn update(&mut self, _cx: &mut UpdateCx, state: Box<dyn Any>) {
+    fn update(&mut self, cx: &mut UpdateCx, state: Box<dyn Any>) {
         if state.is::<CaretMoved>() {
             self.show_caret();
             self.id.request_paint();
             return;
         }
-        let updated = self.edit.borrow_mut().update(state);
+        let updated = self.edit.borrow_mut().update(cx, state);
         match updated {
             Ok(true) => {
                 self.refresh();

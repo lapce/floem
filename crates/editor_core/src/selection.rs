@@ -161,6 +161,25 @@ impl SelRegion {
         SelRegion::new(start, end, self.affinity, None)
     }
 
+    /// This region after `delta`, as [`Selection::apply_delta`] has it.
+    pub(crate) fn apply_delta(self, delta: &RopeDelta, after: bool, drift: InsertDrift) -> Self {
+        let mut transformer = Transformer::new(delta);
+        let is_region_forward = self.start < self.end;
+
+        let (start_after, end_after) = match (drift, self.is_caret()) {
+            (InsertDrift::Inside, false) => (!is_region_forward, is_region_forward),
+            (InsertDrift::Outside, false) => (is_region_forward, !is_region_forward),
+            _ => (after, after),
+        };
+
+        SelRegion::new(
+            transformer.transform(self.start, start_after),
+            transformer.transform(self.end, end_after),
+            self.affinity,
+            None,
+        )
+    }
+
     fn should_merge(self, other: SelRegion) -> bool {
         other.min() < self.max()
             || ((self.is_caret() || other.is_caret()) && other.min() == self.max())
@@ -589,23 +608,8 @@ impl Selection {
     /// - `drift` see [`InsertDrift`]
     pub fn apply_delta(&self, delta: &RopeDelta, after: bool, drift: InsertDrift) -> Selection {
         let mut result = Selection::new();
-        let mut transformer = Transformer::new(delta);
         for region in self.regions() {
-            let is_region_forward = region.start < region.end;
-
-            let (start_after, end_after) = match (drift, region.is_caret()) {
-                (InsertDrift::Inside, false) => (!is_region_forward, is_region_forward),
-                (InsertDrift::Outside, false) => (is_region_forward, !is_region_forward),
-                _ => (after, after),
-            };
-
-            let new_region = SelRegion::new(
-                transformer.transform(region.start, start_after),
-                transformer.transform(region.end, end_after),
-                region.affinity,
-                None,
-            );
-            result.add_region(new_region);
+            result.add_region(region.apply_delta(delta, after, drift));
         }
         result
     }

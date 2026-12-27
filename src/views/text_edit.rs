@@ -19,7 +19,7 @@ use ui_events::pointer::{
 };
 
 use crate::app::headless::now_here;
-use crate::context::{EventCx, PaintCx, StyleCx};
+use crate::context::{EventCx, PaintCx, StyleCx, UpdateCx};
 use crate::event::{
     AccessibilityAction, Event, EventPropagation, FocusEvent, ImeEvent, InteractionEvent, KeyEvent,
     Phases, RouteKind,
@@ -86,8 +86,6 @@ pub(crate) struct Place {
 enum Message {
     Value(String),
     Placeholder(String),
-    /// The messages of the turn in which a change was told are through.
-    TurnEnds,
     Blink(Timer),
 }
 
@@ -115,8 +113,9 @@ pub(crate) struct TextEdit {
     changed_event: fn(String) -> Event,
     /// Set while an event is handled that changes the text.
     changed: bool,
-    /// The changes told in this turn: a value that comes before their end answers them.
-    told: usize,
+    /// The window's turn in which a change was last told: a value that comes in it answers that
+    /// change.
+    told: Option<u64>,
     placeholder: Option<(String, TextLines)>,
     width: Option<f32>,
 
@@ -157,7 +156,7 @@ impl TextEdit {
             one_line,
             changed_event,
             changed: false,
-            told: 0,
+            told: None,
             placeholder: None,
             width: None,
             font: FontProps::default(),
@@ -299,10 +298,16 @@ impl TextEdit {
 
     /// Takes a message to the view. Returns whether the text is to be laid out again, or the
     /// message if it is another's.
-    pub fn update(&mut self, state: Box<dyn Any>) -> Result<bool, Box<dyn Any>> {
+    pub fn update(
+        &mut self,
+        cx: &mut UpdateCx<'_>,
+        state: Box<dyn Any>,
+    ) -> Result<bool, Box<dyn Any>> {
         match *state.downcast::<Message>()? {
             Message::Value(value) => {
-                let differs = self.field.set_value(&value, self.told > 0);
+                let differs = self
+                    .field
+                    .set_value(&value, self.told == Some(cx.window_state.turn));
                 if differs {
                     self.id.request_semantics();
                 }
@@ -312,7 +317,6 @@ impl TextEdit {
                 self.set_placeholder(text);
                 return Ok(true);
             }
-            Message::TurnEnds => self.told -= 1,
             Message::Blink(timer) if self.blink == Some(timer) => self.blink = None,
             Message::Blink(_) => {}
         }
@@ -497,9 +501,7 @@ impl TextEdit {
                 },
                 Some(cx.event.clone()),
             );
-            self.told += 1;
-            // Comes after all that the change sets off in this turn.
-            self.id.update_state_deferred(Message::TurnEnds);
+            self.told = Some(cx.window_state.turn);
             self.id.request_semantics();
             done = done.or(Some(EventPropagation::Stop));
         }

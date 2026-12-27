@@ -852,7 +852,7 @@ fn swap_on_press() -> (impl IntoView, Rc<Cell<Option<bool>>>) {
 
 #[test]
 #[serial]
-fn an_automation_click_delivers_its_release_before_the_update_pass() {
+fn the_release_of_an_automation_click_meets_what_its_press_took_away() {
     let root = TestRoot::new();
     let (view, old_alive_at_release) = swap_on_press();
     let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 200.0);
@@ -871,8 +871,8 @@ fn an_automation_click_delivers_its_release_before_the_update_pass() {
     .expect("input");
     assert_eq!(
         old_alive_at_release.get(),
-        Some(true),
-        "the swapped-out child is still in the tree at the release"
+        Some(false),
+        "the swapped-out child left the tree before the release"
     );
 }
 

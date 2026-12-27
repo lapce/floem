@@ -13,7 +13,6 @@ strum = { workspace = true }
 
 floem_rope = { workspace = true }
 
-itertools = "0.14.0"
 bitflags = "2.4.2"
 memchr = "2.7.1"
 floem_style = { workspace = true, optional = true }
