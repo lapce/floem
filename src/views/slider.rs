@@ -1066,9 +1066,11 @@ mod tests {
     use super::Slider;
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::style::Style;
+    use crate::style::theme::tests::window;
     use crate::unit::UnitExt;
-    use crate::view::{ParentView, View};
+    use crate::view::{IntoView, ParentView, View};
     use crate::views::{Decorators, Stack};
+    use winit::window::Theme;
 
     #[test]
     fn a_right_click_leaves_the_value() {
@@ -1147,18 +1149,16 @@ mod tests {
         ];
         for theme in [true, false] {
             for (what, around, styled, expected) in cases {
-                let root = TestRoot::new();
-                let slider = Slider::new(50.pct());
-                let id = slider.id();
-                let view = Stack::new()
-                    .children(slider.style(styled))
-                    .style(move |s| around(s.size(300, 200)));
-                let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 300.0);
-                if !theme {
-                    harness.with_window(|window| window.window_state.drop_default_look());
-                }
-                harness.rebuild();
-                let rect = harness.layout_rect_in_parent(id);
+                let id = Cell::new(None);
+                let harness = window(theme, Theme::Light, || {
+                    let slider = Slider::new(50.pct());
+                    id.set(Some(slider.id()));
+                    Stack::new()
+                        .children(slider.style(styled))
+                        .style(move |s| around(s.size(300, 200)))
+                        .into_any()
+                });
+                let rect = harness.layout_rect_in_parent(id.get().unwrap());
                 assert_eq!(
                     (rect.width(), rect.height()),
                     expected,

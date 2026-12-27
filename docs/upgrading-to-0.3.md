@@ -792,7 +792,7 @@ fn main() {
 - Bold text in a font that has no bold is drawn thicker. It was drawn at the font's own weight, and still is with the features `skia` and `vello`. It takes the same room as before.
 - On macOS text is as thick as the system draws its own, by its size and color: on a Retina display black text of usual sizes is a little thinner than in 0.2, and light text thicker. 0.2 had one amount for all text. `WindowConfig::font_embolden` counts in logical pixels now, not in those of the screen, so on a Retina display `font_embolden(0.1)` is what 0.2 did by itself. `font_embolden(0.0)` is none.
 - The text of a label that is higher than its line is in the middle of that height. It was at the top.
-- An svg without a size has the size in its file, and one that a column stretches is as wide as the column, at its own proportions. It showed nothing. A `Checkbox` with the default theme off grows in the same way: give it a size.
+- An svg without a size has the size in its file, and one that a column stretches is as wide as the column, at its own proportions. It showed nothing.
 - A `Dropdown` is as wide as its place in the layout makes it. The default theme gave it a width of 75.
 - A view that is scaled or rotated from the start turns about its middle. It did so about its top left corner until its style changed. `scale_about` and `rotate_about` set another point.
 - `translate_x` and `translate_y` in percent are of the view's own size. `50.pct()` moved it by half a pixel.
@@ -814,7 +814,6 @@ fn main() {
 - When the focused view is hidden or removed, the focus goes to the nearest view around it that can have it. It used to stay on a hidden view, and to go with a removed one.
 - The Tab key passes over the views inside a disabled view.
 - A `popout_menu` opens when the button is let go. It used to open on the press.
-- A pressed label whose text can be selected also hears the pointer move and the button let go outside of it. It used to hear neither.
 - A finger on the window sends `PointerDown`, `PointerMove`, `PointerUp` and `Click` to the views under it. In 0.2 a finger pressed and clicked nothing.
 - Only the first button of the mouse moves a `Slider`. Any button used to.
 - A notch of the wheel goes another distance: 120 pixels on Linux and 100 on Windows, where the user's setting counts, and a line on macOS 40. It was 60 pixels everywhere. A listener that zooms or steps by the wheel wants another factor.
