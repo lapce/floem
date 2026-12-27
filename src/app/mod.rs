@@ -123,6 +123,9 @@ fn headless_sink(thread: ThreadId) -> Option<Arc<AppSink>> {
 
 thread_local! {
     pub(crate) static APP_UPDATE_EVENTS: RefCell<Vec<AppUpdateEvent>> = Default::default();
+    /// Whether macOS is ending the app. It closes the windows one by one, and nothing else runs.
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) static ENDED_BY_SYSTEM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[derive(Debug)]
@@ -221,9 +224,10 @@ pub fn launch<V: IntoView + 'static>(app_view: impl FnOnce() -> V + 'static) {
 pub enum AppEvent {
     /// The app is about to end, while its windows and state still exist. Sent before floem ends
     /// its event loop, once per run: on [`Application::quit`], or when the last window closes with
-    /// [`AppConfig::exit_on_close`] set, before that window's `Closed` event. On Android it is
-    /// also sent each time winit destroys the app's surfaces. An exit floem does not start, such
-    /// as the platform ending the process, sends nothing.
+    /// [`AppConfig::exit_on_close`] set, before that window's `Closed` event. On macOS also when
+    /// the system asks the app to quit, as from the Dock or at a logout, if it has a window open.
+    /// On Android it is also sent each time winit destroys the app's surfaces. Another exit that
+    /// floem does not start, such as the platform ending the process, sends nothing.
     WillTerminate,
     Reopen {
         has_visible_windows: bool,

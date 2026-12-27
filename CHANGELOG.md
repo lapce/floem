@@ -184,6 +184,7 @@
 - The tiny-skia renderer draws text as see-through as its color. It drew it solid [#1441](https://github.com/lapce/floem/pull/1441).
 - vger draws a linear gradient from where the shape is, at its scale. It counted from the corner of the window in pixels of the screen [#1446](https://github.com/lapce/floem/pull/1446).
 - vger fills each part of a path, and by the nonzero rule. It took a path of several parts for one, and left out what a path went around twice. See [Layout and styles](docs/upgrading-to-0.3.md#layout-and-styles) [#1437](https://github.com/lapce/floem/pull/1437).
+- `AppEvent::WillTerminate` comes on macOS when the system asks the app to quit, as from the Dock or at a logout. An app that keeps its state then lost that of every window but the last [#1450](https://github.com/lapce/floem/pull/1450).
 - A window with `transparent(true)` shows what is behind it, with vger and vello, where the system can. It was black on macOS [#1437](https://github.com/lapce/floem/pull/1437).
 - A screenshot has the right colors where something is half transparent and nothing is behind it, with vger and vello [#1437](https://github.com/lapce/floem/pull/1437).
 

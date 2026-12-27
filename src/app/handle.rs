@@ -606,6 +606,10 @@ impl ApplicationHandle {
     }
 
     pub(crate) fn close_window(&mut self, window_id: WindowId, event_loop: &dyn ActiveEventLoop) {
+        #[cfg(any(target_os = "macos", test))]
+        if super::ENDED_BY_SYSTEM.get() {
+            self.will_terminate();
+        }
         let last = self.window_handles.len() == 1 && self.window_handles.contains_key(&window_id);
         if last && self.config.exit_on_close {
             self.will_terminate();
