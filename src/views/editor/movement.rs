@@ -1615,4 +1615,66 @@ mod tests {
             assert_eq!(passed.count(), 0, "from {from}");
         }
     }
+
+    /// A letter of phantom text has no offset of its own: a click on it goes to the end of the
+    /// text that is nearer.
+    #[test]
+    fn a_click_in_phantom_text_goes_to_its_nearer_end() {
+        let _root = TestRoot::new();
+        let line = "x".repeat(60);
+        for (hint, width) in [
+            ("value".repeat(12), 100.0),
+            ("value".repeat(12), f64::MAX),
+            (" a hint of words".repeat(4), 100.0),
+        ] {
+            let ed = make_wrapped(&line, Some((30, &hint)), width);
+            ed.screen_lines.with_untracked(|_| ());
+            let layout = ed.text_layout(0);
+            let height = f64::from(ed.line_height(0));
+            let mut sides = Vec::new();
+            let rows: Vec<_> = (0..)
+                .map_while(|row| layout.text.visual_line_text_range(row))
+                .collect();
+            for col in 30..30 + hint.len() {
+                let row = rows.iter().position(|row| row.contains(&col)).unwrap();
+                let from = layout.text.cursor_point(col, Affinity::Downstream).x;
+                let to = layout.text.cursor_point(col + 1, Affinity::Upstream).x;
+                // A space at the end of a row hangs past it.
+                if to < from + 1.0 || to > width {
+                    continue;
+                }
+                for x in [from + 0.2, to - 0.2] {
+                    let point = Point::new(x, (row as f64 + 0.5) * height);
+                    let (offset, _, affinity) = ed.offset_of_point(Mode::Insert, point);
+                    assert_eq!(offset, 30, "{hint:?} at {width}, {col}");
+                    sides.push(affinity == CursorAffinity::Forward);
+                }
+            }
+            let what = format!("{hint:?} at {width}: {sides:?}");
+            assert!(!sides[0] && sides[sides.len() - 1], "{what}");
+            assert!(sides.is_sorted(), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_caret_in_a_blank_line_with_phantom_breaks_alone_is_in_that_line() {
+        let _root = TestRoot::new();
+        for hint in ["\n", "\n\n", "\r\n"] {
+            for width in [90.0, f64::MAX] {
+                for (text, start) in [("\nnext\nmore", 0), ("", 0), ("ab\n\nnext", 3)] {
+                    let ed = make_phantom(text, start, Some((0, hint)), width);
+                    ed.screen_lines.with_untracked(|_| ());
+                    let line = ed.line_of_offset(start);
+                    let height = f64::from(ed.line_height(0));
+                    for affinity in [CursorAffinity::Backward, CursorAffinity::Forward] {
+                        let what = format!("{hint:?} at {width} in {text:?}, {affinity:?}");
+                        let row = ed.rvline_of_offset(start, affinity);
+                        assert_eq!(row, RVLine::new(line, 0), "{what}");
+                        let (top, _) = ed.points_of_offset(start, affinity);
+                        assert_eq!(top.y, line as f64 * height, "{what}");
+                    }
+                }
+            }
+        }
+    }
 }
