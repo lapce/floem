@@ -1052,12 +1052,23 @@ mod tests {
 
     /// An editor of `line` and a line below it, wrapped at `width`.
     fn make_wrapped(line: &str, phantom: Option<(usize, &str)>, width: f64) -> Editor {
-        let ed = make_ed(&format!("{line}\nnext"));
+        make_phantom(&format!("{line}\nnext"), 0, phantom, width)
+    }
+
+    /// An editor of `text`, wrapped at `width`, with phantom text in the line that starts at
+    /// `start`.
+    fn make_phantom(
+        text: &str,
+        start: usize,
+        phantom: Option<(usize, &str)>,
+        width: f64,
+    ) -> Editor {
+        let ed = make_ed(text);
         if let Some((offset, text)) = phantom {
             ed.doc().preedit().preedit.set(Some(Preedit {
                 text: text.to_string(),
                 cursor: None,
-                offset,
+                offset: start + offset,
             }));
         }
         if width < f64::MAX {
@@ -1318,6 +1329,87 @@ mod tests {
                 }
             }
         });
+    }
+
+    #[test]
+    fn end_goes_behind_the_whitespace_a_line_ends_in() {
+        let _root = TestRoot::new();
+        let lines = [
+            "",
+            " ",
+            "   ",
+            "\t",
+            "ab",
+            "ab ",
+            "ab  ",
+            "ab    ",
+            "ab\t",
+            "ab \t ",
+            "\u{5d0}\u{5d1}  ",
+        ];
+        let phantoms = [
+            None,
+            Some((0, "hint")),
+            Some((usize::MAX, "hint")),
+            Some((usize::MAX, "hint  ")),
+            Some((2, "hint")),
+            Some((2, "a\nb")),
+        ];
+        for line in lines {
+            for (phantom, ending) in phantoms
+                .iter()
+                .flat_map(|p| ["", "\n", "\r\n"].map(|e| (p, e)))
+            {
+                let phantom = phantom.map(|(at, text)| (line.len().min(at), text));
+                for wrap in [10_000.0, f64::MAX] {
+                    for laid_out in [true, false] {
+                        let ed = make_phantom(&format!("one\n{line}{ending}"), 4, phantom, wrap);
+                        if !laid_out {
+                            ed.current_lines().clear_unchanged();
+                        }
+                        let what = format!("{line:?}{ending:?}, {phantom:?}, {wrap}, {laid_out}");
+                        let end = |mode, from| {
+                            let mut affinity = CursorAffinity::Forward;
+                            end_of_line(&ed, &mut affinity, from, mode).0 - 4
+                        };
+                        assert_eq!(
+                            end(Mode::Insert, 4 + line.len()),
+                            line.len(),
+                            "{what}, there"
+                        );
+                        if phantom.is_some_and(|(_, text)| text.contains('\n')) {
+                            continue;
+                        }
+                        assert_eq!(end(Mode::Insert, 4), line.len(), "{what}");
+                        let last = line.char_indices().last().map_or(0, |(at, _)| at);
+                        assert_eq!(end(Mode::Normal, 4), last, "{what}, normal");
+
+                        let mut affinity = CursorAffinity::Backward;
+                        let horiz = Some(ColPosition::End);
+                        let (to, _) = move_down(&ed, 3, &mut affinity, horiz, Mode::Insert, 1);
+                        assert_eq!(to - 4, line.len(), "{what}, down");
+                        let behind = Point::new(900.0, 1.5 * f64::from(ed.line_height(0)));
+                        let (to, inside, _) = ed.offset_of_point(Mode::Insert, behind);
+                        assert_eq!((to - 4, inside), (line.len(), false), "{what}, a click");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn end_goes_behind_the_whitespace_after_the_last_row_alone() {
+        let _root = TestRoot::new();
+        let letter = measure("x", None).1;
+        for line in ["xxx yyy   zzz   ", "xxx yyy   zzz\t", "xxx yyy   zzz "] {
+            let ed = make_wrapped(line, None, 4.5 * letter);
+            let ends = [0, 1, 2].map(|row| ed.rvline_info(RVLine::new(0, row)).interval.end);
+            assert_eq!(ends, [4, 7, line.len()], "{line:?}");
+            let mut affinity = CursorAffinity::Forward;
+            let (to, _) = end_of_line(&ed, &mut affinity, 11, Mode::Insert);
+            assert_eq!(to, line.len(), "{line:?}");
+            assert_eq!(ed.rvline_of_offset(to, affinity), RVLine::new(0, 2));
+        }
     }
 
     #[test]

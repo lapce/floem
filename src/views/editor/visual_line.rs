@@ -3086,13 +3086,19 @@ mod tests {
             .collect();
         while rows.pop_if(|row| blank(&full_text[row.clone()])).is_some() {}
         if rows.is_empty() {
-            return vec![(0, 0)];
+            rows.push(0..0);
         }
         let text = text_prov.rope_text();
         let line_start = text.offset_of_line(line);
         let line_end = line_start + text.line_end_col(line, true);
+        let last = rows.len() - 1;
+        let line_ending = text.line_content(line).len() - text.line_end_col(line, true);
         rows.into_iter()
-            .map(|row| {
+            .enumerate()
+            .map(|(i, row)| {
+                if i == last {
+                    return (row.start, full_text.len() - line_ending);
+                }
                 if blank(&full_text[row.clone()]) {
                     let shown = full_text[row.clone()].trim_end_matches(['\n', '\r']);
                     return (row.start, row.start + shown.len());
