@@ -2298,7 +2298,6 @@ mod test {
         }
     }
 
-    /// The opening one is in the first line, which is not indented.
     #[test]
     fn typing_a_wide_letter_over_selections_that_touch_leaves_a_caret_at_each() {
         let left = typed_over("abcd e", &[(0, 2), (2, 4)], "\u{e9}");
