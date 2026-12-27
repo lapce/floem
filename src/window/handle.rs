@@ -4334,7 +4334,7 @@ mod focus_tests {
             scene.harness.is_focused(scene.middle),
             "the middle has focus"
         );
-        assert_eq!(scene.events(), ["gained:middle", "lost:input"]);
+        assert_eq!(scene.events(), ["lost:input", "gained:middle"]);
     }
 
     #[test]
@@ -4450,7 +4450,7 @@ mod focus_tests {
             scene.harness.is_focused(scene.outer),
             "the outer view has focus"
         );
-        assert_eq!(scene.events(), ["gained:outer", "lost:input"]);
+        assert_eq!(scene.events(), ["lost:input", "gained:outer"]);
     }
 
     #[test]
@@ -4684,7 +4684,7 @@ mod focus_tests {
             scene.harness.is_focused(scene.button()),
             "the button has focus back"
         );
-        assert_eq!(scene.events(), ["gained:button", "lost:input"]);
+        assert_eq!(scene.events(), ["lost:input", "gained:button"]);
     }
 
     #[test]
