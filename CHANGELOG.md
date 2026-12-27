@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.3.0] - 2026-12-27
+## [0.3.0] - 2026-12-28
 
 [What changed](https://github.com/lapce/floem/compare/v0.2.0...v0.3.0)
 
@@ -181,6 +181,7 @@
 - A window does not flash white when it opens [#702](https://github.com/lapce/floem/pull/702).
 - A border alike on all sides fills the corners of a square box. They were rounded off. With vger a border on some sides of a round box follows its corners [#1437](https://github.com/lapce/floem/pull/1437).
 - vger draws a box that is rotated as it is, and cuts it off by the box around a rotated clip. It drew it upright, as it still does text, images and svgs [#1437](https://github.com/lapce/floem/pull/1437).
+- The tiny-skia renderer draws text as see-through as its color. It drew it solid [#1441](https://github.com/lapce/floem/pull/1441).
 - vger draws a linear gradient from where the shape is, at its scale. It counted from the corner of the window in pixels of the screen [#1446](https://github.com/lapce/floem/pull/1446).
 - vger fills each part of a path, and by the nonzero rule. It took a path of several parts for one, and left out what a path went around twice. See [Layout and styles](docs/upgrading-to-0.3.md#layout-and-styles) [#1437](https://github.com/lapce/floem/pull/1437).
 - A window with `transparent(true)` shows what is behind it, with vger and vello, where the system can. It was black on macOS [#1437](https://github.com/lapce/floem/pull/1437).
