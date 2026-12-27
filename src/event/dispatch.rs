@@ -4512,9 +4512,12 @@ mod focus_visible_tests {
 
 #[cfg(test)]
 mod focus_change_tests {
-    use std::{cell::RefCell, rc::Rc};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
 
-    use floem_reactive::{RwSignal, SignalGet};
+    use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
     use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
 
     use crate::headless::{HeadlessHarness, TestRoot};
@@ -4638,6 +4641,100 @@ mod focus_change_tests {
         }
     }
 
+    /// A view that is there while `is_there`, above a text input and a plain view.
+    fn over_two_others(
+        view: impl Fn() -> AnyView + 'static,
+        is_there: RwSignal<bool>,
+    ) -> (HeadlessHarness, [ViewId; 2]) {
+        let root = TestRoot::new();
+        let input = TextInput::new("").style(|s| s.size(100., 30.));
+        let plain = Empty::new().style(|s| s.size(100., 30.).keyboard_navigable());
+        let ids = [input.view_id(), plain.view_id()];
+        let slot = Stack::new()
+            .children(move || is_there.get().then(&view).into_iter().collect::<Vec<_>>());
+        let view = Stack::new()
+            .children((slot.into_any(), input.into_any(), plain.into_any()))
+            .style(|s| s.flex_col().gap(10.));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 200., 200.);
+        harness.rebuild();
+        (harness, ids)
+    }
+
+    #[test]
+    fn a_field_that_is_removed_with_the_focus_takes_the_input_method_along() {
+        let fields = [
+            Field::Input,
+            Field::Area,
+            #[cfg(feature = "editor")]
+            Field::Editor,
+        ];
+        for field in fields {
+            // What gets the focus in the same turn, and whether the input method is on then.
+            for (next, is_on) in [(None, false), (Some(0), true), (Some(1), false)] {
+                let what = format!("{field:?}, then {next:?}");
+                let is_there = RwSignal::new(true);
+                let field_id = Rc::new(Cell::new(None));
+                let built = field_id.clone();
+                let view = move || {
+                    let (view, id, _) = field.build();
+                    built.set(Some(id));
+                    view
+                };
+                let (mut harness, others) = over_two_others(view, is_there);
+                // The editor's own effects outlive its signals by a moment.
+                #[cfg(feature = "editor")]
+                if matches!(field, Field::Editor) {
+                    harness.ignore_diagnostics();
+                }
+                press(&mut harness, field_id.get().unwrap());
+                assert!(harness.is_ime_allowed(), "{what}");
+
+                is_there.set(false);
+                if let Some(next) = next {
+                    others[next].request_focus();
+                }
+                harness.rebuild();
+
+                let focused = next.map(|next| others[next]);
+                let is_focused = |id: ViewId| harness.is_focused(id) == (focused == Some(id));
+                assert!(others.into_iter().all(is_focused), "{what}");
+                assert_eq!(harness.is_ime_allowed(), is_on, "{what}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_removed_field_without_the_focus_leaves_the_input_method_to_the_one_with_it() {
+        let is_there = RwSignal::new(true);
+        let (mut harness, [input, _]) = over_two_others(|| Field::Input.build().0, is_there);
+        press(&mut harness, input);
+        is_there.set(false);
+        harness.rebuild();
+        assert!(harness.is_focused(input) && harness.is_ime_allowed());
+    }
+
+    /// As one that draws its own text, and switches the input method itself.
+    #[test]
+    fn a_plain_view_that_is_removed_leaves_the_apps_input_method_as_it_is() {
+        let is_there = RwSignal::new(true);
+        let own = Rc::new(Cell::new(None));
+        let built = own.clone();
+        let view = move || {
+            let view = Empty::new().style(|s| s.size(100., 30.).keyboard_navigable());
+            built.set(Some(view.view_id()));
+            view.into_any()
+        };
+        let (mut harness, _) = over_two_others(view, is_there);
+        let own = own.get().unwrap();
+        press(&mut harness, own);
+        own.window().set_ime_allowed(true);
+        harness.rebuild();
+        assert!(harness.is_focused(own) && harness.is_ime_allowed());
+        is_there.set(false);
+        harness.rebuild();
+        assert!(harness.is_ime_allowed());
+    }
+
     type Log = Rc<RefCell<Vec<String>>>;
 
     /// Logs what `view` hears of the focus, from views in it too.
@@ -4697,6 +4794,11 @@ mod focus_change_tests {
         assert!(harness.is_focused(id) && !is_red(&harness), "by a press");
         tab(&mut harness);
         assert!(harness.is_focused(id) && is_red(&harness), "by Tab");
+        press(&mut harness, id);
+        assert!(
+            harness.is_focused(id) && !is_red(&harness),
+            "by a press again"
+        );
     }
 
     /// `outer` holds `first` and `inner`, which holds `second`.

@@ -517,6 +517,9 @@ impl WindowState {
             self.remove_view(child);
         }
         let view_state = id.state();
+        if view_state.borrow().switches_input_method && self.is_focused(id) {
+            crate::Window::of_root(self.root_view_id).set_ime_allowed(false);
+        }
 
         let cleanup_listeners = view_state.borrow().cleanup_listeners.borrow().clone();
         for action in cleanup_listeners {
