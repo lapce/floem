@@ -608,6 +608,7 @@ impl WindowHandle {
             self.size(Size::new(size.width, size.height));
         }
         // Now that the renderer is initialized, draw the first frame
+        self.process_update_no_paint();
         if self.window_state.request_paint {
             self.paint_frame();
         }
@@ -786,6 +787,8 @@ impl WindowHandle {
         if !matches!(self.paint_state, PaintState::Initialized { .. }) {
             return None;
         }
+        self.process_update_no_paint();
+        self.finish_updates();
         let previous = self.window_state.capture.replace(CaptureState::default());
         let image = self.paint().captured();
         self.window_state.capture = previous;
@@ -1450,6 +1453,7 @@ impl WindowHandle {
         if self.frame_clock.next() == Some(Next::Redraw) {
             self.tick(now);
         } else {
+            self.process_update_no_paint();
             self.paint_frame();
             self.ask_for_frame(now);
         }
@@ -1462,9 +1466,12 @@ impl WindowHandle {
         }
     }
 
-    /// Paints the window and returns whether the frame is on its way to the screen. One that was
+    /// [`Self::paint`]s the window.
+    ///
+    /// Returns whether the frame is on its way to the screen. One that was
     /// lost is still asked for.
     fn paint_frame(&mut self) -> bool {
+        self.finish_updates();
         self.window_state.request_paint = false;
         let frame = self.paint();
         #[cfg(feature = "accessibility")]
@@ -1508,10 +1515,9 @@ impl WindowHandle {
     /// Paints a headless window's frame if one was requested, as [`Self::render_frame`] paints a
     /// real window's. A paint requested while painting waits for the next call.
     pub(crate) fn paint_headless_frame(&mut self) {
-        if self.headless
-            && self.paints_headless_frames
-            && mem::take(&mut self.window_state.request_paint)
-        {
+        if self.headless && self.paints_headless_frames && self.window_state.request_paint {
+            self.finish_updates();
+            self.window_state.request_paint = false;
             self.painted_request = true;
             self.record_frame();
         }
@@ -1538,7 +1544,15 @@ impl WindowHandle {
         self.painted_request = false;
     }
 
+    /// Paints the views as the last pass over them left them. Call
+    /// [`Self::process_update_no_paint`] first, for a frame that shows what is there now.
     pub fn paint(&mut self) -> FinishedFrame {
+        // What replaces a child or takes away a row ends its scope at once, and its view stays in
+        // place until this. Painted before, it reads signals that are gone.
+        if self.has_update_messages() {
+            self.process_update_messages();
+            Application::request_update();
+        }
         self.window_state.work.paints += 1;
         // Create GlobalPaintCx (global/shared state)
         let mut cx = crate::paint::GlobalPaintCx {
@@ -1581,6 +1595,8 @@ impl WindowHandle {
     }
 
     pub(crate) fn capture(&mut self) -> Capture {
+        self.process_update_no_paint();
+        self.finish_updates();
         // Capture the view before we run `style` and `layout` to catch missing `request_style`` or
         // `request_layout` flags.
         let root = CapturedView::capture(self.id, &mut self.window_state);
@@ -1814,6 +1830,17 @@ impl WindowHandle {
     pub(crate) fn process_update_no_paint(&mut self) {
         if !self.process_update_budgeted(Instant::now(), Duration::MAX) {
             Application::request_update();
+        }
+    }
+
+    /// Runs a pass for what the end of the last one brought, so that the frame has it in its
+    /// place. A listener can bring something at each end, so what is left after a few passes waits.
+    fn finish_updates(&mut self) {
+        for _ in 0..3 {
+            if !self.has_update_messages() {
+                return;
+            }
+            self.process_update_no_paint();
         }
     }
 
@@ -2753,12 +2780,18 @@ mod tests {
 
     /// A window that is not headless and paints with a renderer that loses each frame.
     fn window_that_loses_its_frames() -> (WindowHandle, Arc<super::super::mock::MockWindow>) {
+        window_that_loses_its_frames_of(|| Empty::new().into_any())
+    }
+
+    fn window_that_loses_its_frames_of(
+        view: impl FnOnce() -> crate::view::AnyView,
+    ) -> (WindowHandle, Arc<super::super::mock::MockWindow>) {
         let (root, size) = (ViewId::new_root(), Size::new(80.0, 60.0));
         set_current_root(root);
         let mock = Arc::new(super::super::mock::MockWindow::with_size(80, 60));
         let mut window = WindowHandle::new_headless_on(
             root,
-            || Empty::new().into_any(),
+            view,
             mock.clone(),
             size,
             1.0,
@@ -2815,6 +2848,159 @@ mod tests {
         assert_eq!(window.next_tick(), None, "it waits for the display");
         display.called.set(Some(first + Duration::from_millis(16)));
         assert!(window.tick_if_due(Instant::now()));
+    }
+
+    /// A window that has shown "old", whose view was replaced by one of "new" since the last pass
+    /// over its views, and what each paint shows.
+    fn window_with_a_view_replaced() -> (WindowHandle, Rc<RefCell<Vec<&'static str>>>) {
+        let painted = Rc::new(RefCell::new(Vec::new()));
+        let shows = RwSignal::new("old");
+        let scopes = Rc::new(RefCell::new(Vec::new()));
+        let (log, made) = (painted.clone(), scopes.clone());
+        let (mut window, _) = window_that_loses_its_frames_of(move || {
+            crate::views::Stack::new()
+                .children_from(
+                    move || shows.get(),
+                    move |name| {
+                        let scope = floem_reactive::Scope::new();
+                        made.borrow_mut().push(scope);
+                        let (log, name) = (log.clone(), scope.create_rw_signal(name));
+                        crate::views::Canvas::new(move |_, _| {
+                            log.borrow_mut().push(name.get_untracked());
+                        })
+                        .style(|s| s.size(20.0, 20.0))
+                    },
+                )
+                .into_any()
+        });
+        window.paint();
+        assert_eq!(painted.take(), ["old"]);
+        window.window_state.request_paint = false;
+        set_current_root(window.id.root());
+        shows.set("new");
+        scopes.borrow()[0].dispose();
+        (window, painted)
+    }
+
+    #[test]
+    fn a_paint_shows_what_is_there_now_and_no_view_that_is_gone() {
+        type Paint = fn(&mut WindowHandle);
+        let cases: [(&str, Paint); 5] = [
+            ("the first frame", |window| {
+                window.window_state.request_paint = true;
+                window.init_renderer();
+            }),
+            ("the first frame, which nothing asked for", |window| {
+                window.init_renderer();
+            }),
+            ("a frame of the system's own", |window| {
+                window.redraw_requested(Instant::now());
+            }),
+            ("a screenshot", |window| {
+                window.screenshot();
+            }),
+            ("the inspector's", |window| {
+                window.capture();
+            }),
+        ];
+        for (case, paint) in cases {
+            let (mut window, painted) = window_with_a_view_replaced();
+            let paint = std::panic::AssertUnwindSafe(|| paint(&mut window));
+            assert!(std::panic::catch_unwind(paint).is_ok(), "{case}");
+            let painted = painted.take();
+            assert!(!painted.is_empty(), "{case}");
+            assert!(
+                painted.iter().all(|name| *name == "new"),
+                "{case}: {painted:?}"
+            );
+        }
+    }
+
+    /// What is in its place has no layout yet.
+    #[test]
+    fn a_paint_with_no_pass_before_it_leaves_out_a_view_that_is_gone() {
+        let (mut window, painted) = window_with_a_view_replaced();
+        window.paint();
+        assert!(painted.take().is_empty());
+        window.process_update();
+        window.paint();
+        assert_eq!(painted.take(), ["new"]);
+    }
+
+    /// The number that each paint shows, and its width.
+    type Painted = Rc<RefCell<Vec<(i32, f64)>>>;
+
+    /// A window whose view is replaced by the next number at the end of each pass, up to `last`,
+    /// and what each paint shows with its width.
+    fn window_that_replaces_at_the_end_of_a_pass(last: i32) -> (WindowHandle, Painted) {
+        let painted = Rc::new(RefCell::new(Vec::new()));
+        let shows = RwSignal::new(0);
+        let log = painted.clone();
+        let (mut window, _) = window_that_loses_its_frames_of(move || {
+            crate::views::Stack::new()
+                .children_from(
+                    move || shows.get(),
+                    move |n| {
+                        let (log, shown) = (log.clone(), RwSignal::new(n));
+                        crate::views::Canvas::new(move |_, size| {
+                            log.borrow_mut().push((shown.get_untracked(), size.width));
+                        })
+                        .style(move |s| s.size(20.0 + f64::from(n), 20.0))
+                    },
+                )
+                .on_event_cont(listener::UpdatePhaseComplete, move |_, _| {
+                    let n = shows.get_untracked();
+                    if (1..last).contains(&n) {
+                        shows.set(n + 1);
+                    }
+                })
+                .into_any()
+        });
+        shows.set(1);
+        window.window_state.request_paint = true;
+        (window, painted)
+    }
+
+    /// A listener hears of the end of a pass right before the frame is painted.
+    #[test]
+    fn a_view_that_the_end_of_a_pass_puts_in_is_in_that_frame() {
+        type Paint = fn(&mut WindowHandle);
+        let cases: [(&str, Paint); 6] = [
+            ("the first frame", |window| window.init_renderer()),
+            ("a frame of the clock", |window| window.tick(Instant::now())),
+            ("a frame of the system's own", |window| {
+                window.redraw_requested(Instant::now());
+            }),
+            ("a screenshot", |window| {
+                window.screenshot();
+            }),
+            ("the inspector's", |window| {
+                window.capture();
+            }),
+            ("a frame without a screen", |window| {
+                window.headless = true;
+                window.paints_headless_frames = true;
+                window.tick(Instant::now());
+            }),
+        ];
+        for (case, paint) in cases {
+            let (mut window, painted) = window_that_replaces_at_the_end_of_a_pass(2);
+            paint(&mut window);
+            // The inspector paints twice.
+            let mut painted = painted.take();
+            painted.dedup();
+            assert_eq!(painted, [(2, 22.0)], "{case}");
+        }
+    }
+
+    #[test]
+    fn a_view_that_is_replaced_at_the_end_of_every_pass_ends_no_frame() {
+        let (mut window, painted) = window_that_replaces_at_the_end_of_a_pass(20);
+        for _ in 0..20 {
+            window.window_state.request_paint = true;
+            window.tick(Instant::now());
+        }
+        assert_eq!(painted.borrow().last(), Some(&(20, 40.0)));
     }
 
     #[test]
