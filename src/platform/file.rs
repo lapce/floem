@@ -201,6 +201,8 @@ impl FileDialog {
         let send = Scope::new().create_sender(move |paths: Option<Vec<PathBuf>>| {
             chosen(paths.map(FileInfo::new));
         });
+        #[cfg(target_os = "macos")]
+        let ask = |dialog: &Self| super::edit_keys::with_edit_keys(|| ask(dialog));
         std::thread::spawn(move || send(ask(&self)));
     }
 

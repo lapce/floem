@@ -4,6 +4,8 @@
 //! features like clipboard access, native menus, and file dialogs.
 
 pub(crate) mod clipboard;
+#[cfg(target_os = "macos")]
+mod edit_keys;
 // The built-in context menu draws menus where muda cannot show native ones. Elsewhere a no-op
 // type with the same methods stands in, so windows call it with no cfg.
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_arch = "wasm32"))]
