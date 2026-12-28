@@ -576,7 +576,8 @@ impl Application {
     /// `on_cleanup` actions run. No window is asked, so no `WindowCloseRequested` listener runs.
     ///
     /// What waits to be done then is dropped: a timer, a window to open, a request to a window.
-    /// So is what is asked for while the windows close. It can be called from any thread.
+    /// So is what is asked for while the windows close. It can be called from any thread. Before
+    /// the application is made it does nothing.
     pub fn quit() {
         Application::send_proxy_event(UserEvent::QuitApp);
     }
@@ -692,7 +693,8 @@ impl Application {
         }
     }
 
-    /// Requests an update if something was asked of the app before it could be woken.
+    /// Requests an update for what was asked before there was an app to wake. The request made then
+    /// went nowhere, and would hold back every later one.
     fn request_what_was_queued() {
         Self::clear_update_posted();
         if app_requests_queued() {

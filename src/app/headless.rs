@@ -3912,6 +3912,52 @@ pub(crate) mod tests {
         app.choose_menu_item(&crate::menu::items::MenuId::new("none"));
     }
 
+    #[test]
+    fn a_theme_set_before_the_app_is_made_is_that_of_its_windows() {
+        for theme in [Theme::Dark, Theme::Light] {
+            Application::set_global_theme(theme);
+            let mut app = app_that_stays()
+                .open_window(|_| Empty::new(), None)
+                .run_headless();
+            let theme_of = |window| Window::from(window).theme();
+            assert_eq!(theme_of(app.windows()[0]), Some(theme));
+            Window::open(|_| Empty::new(), None);
+            app.settle().unwrap();
+            assert_eq!(theme_of(app.windows()[1]), Some(theme));
+        }
+    }
+
+    #[test]
+    fn a_window_asked_for_before_the_app_is_made_opens_as_it_runs() {
+        Window::open(|_| Empty::new(), None);
+        let app = app_that_stays().run_headless();
+        assert_eq!(app.windows().len(), 1);
+    }
+
+    #[test]
+    fn a_timer_asked_for_before_the_app_is_made_runs() {
+        let ran = Rc::new(Cell::new(false));
+        let run = ran.clone();
+        Timer::after(Duration::from_millis(20), move || run.set(true));
+        let mut app = app_that_stays().run_headless();
+        app.advance_clock(Duration::from_millis(30));
+        assert!(ran.get());
+    }
+
+    #[test]
+    fn a_window_menu_set_before_the_app_is_made_is_there() {
+        Window::open(
+            |window| {
+                window.set_menu(crate::Menu::new().item("Run", |item| item));
+                Empty::new()
+            },
+            None,
+        );
+        let app = app_that_stays().run_headless();
+        let menu = app.window_menu(app.windows()[0]).expect("the menu");
+        assert_eq!(menu.items().len(), 1);
+    }
+
     /// A menu with one of each kind of item, every field set.
     fn every_kind_of_item() -> crate::Menu {
         use crate::menu::{
