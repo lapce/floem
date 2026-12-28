@@ -273,6 +273,7 @@ impl ApplicationHandle {
                         }
                     }
                 }
+                AppUpdateEvent::Quit => Application::quit(),
                 AppUpdateEvent::ThemeChanged { theme, told } => {
                     self.config.global_theme_override = Some(theme);
                     for window_handle in self.window_handles.values_mut() {
