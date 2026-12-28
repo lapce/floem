@@ -187,6 +187,7 @@ impl Action {
         auto_closing_matching_pairs: bool,
         auto_surround: bool,
     ) -> Vec<(Rope, RopeDelta, InvalLines)> {
+        buffer.begin_edit_at(cursor);
         let mut deltas = Vec::new();
         if let CursorMode::Insert(selection) = &cursor.mode {
             if s.chars().count() != 1 {
@@ -1009,6 +1010,7 @@ impl Action {
         }: EditConf,
     ) -> Vec<(Rope, RopeDelta, InvalLines)> {
         use crate::command::EditCommand::*;
+        buffer.begin_edit_at(cursor);
         let linewise = matches!(
             cursor.mode,
             CursorMode::Visual {
@@ -2317,6 +2319,113 @@ mod test {
             let done = buffer.do_redo().unwrap().3;
             assert_eq!(done, Some(cursor.mode.clone()), "{typed}");
         }
+    }
+
+    /// Types and deletes at `cursor`, as a document does.
+    fn type_at(cursor: &mut Cursor, buffer: &mut Buffer, typed: &str) {
+        for letter in typed.chars() {
+            let before = cursor.mode.clone();
+            let command = match letter {
+                '<' => EditCommand::DeleteBackward,
+                '>' => EditCommand::DeleteForward,
+                _ => {
+                    let typed = letter.to_string();
+                    Action::insert(cursor, buffer, &typed, &prev_unmatched, true, true);
+                    buffer.set_cursor_before(before);
+                    buffer.set_cursor_after(cursor.mode.clone());
+                    continue;
+                }
+            };
+            edit_with(cursor, buffer, &command);
+            buffer.set_cursor_before(before);
+            buffer.set_cursor_after(cursor.mode.clone());
+        }
+    }
+
+    fn edit_with(cursor: &mut Cursor, buffer: &mut Buffer, command: &EditCommand) {
+        let mut register = Register::default();
+        Action::do_edit(
+            cursor,
+            buffer,
+            command,
+            &mut NoClipboard,
+            &mut register,
+            CONF,
+        );
+    }
+
+    fn carets(at: &[usize]) -> Cursor {
+        let mut selection = Selection::new();
+        for at in at {
+            selection.add_region(SelRegion::caret(*at, CursorAffinity::Backward));
+        }
+        Cursor::new(CursorMode::Insert(selection), None, None)
+    }
+
+    #[test]
+    fn an_undo_takes_back_what_was_typed_at_one_place() {
+        for (first, second, left) in [
+            // The second place, and what an undo leaves.
+            ("ab", (7, "cd"), "abone two"),
+            ("ab", (0, "cd"), "abone two"),
+            (">>", (4, ">>"), "e two"),
+            ("ab<", (5, "<"), "aone two"),
+        ] {
+            let mut buffer = Buffer::new("one two");
+            let mut cursor = carets(&[0]);
+            type_at(&mut cursor, &mut buffer, first);
+            cursor = carets(&[second.0]);
+            type_at(&mut cursor, &mut buffer, second.1);
+            buffer.do_undo();
+            assert_eq!(buffer.to_string(), left, "{first} and {second:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_typed_on_at_one_place_is_undone_at_once() {
+        for (at, typed) in [
+            (vec![3], "abc"),
+            (vec![0, 3, 7], "abc"),
+            (vec![7], "<<<"),
+            (vec![3, 7], "<<"),
+            (vec![0, 4], ">>"),
+            // Typed over the bracket that came with the first one.
+            (vec![7], " f(a)b"),
+        ] {
+            let mut buffer = Buffer::new("one two");
+            let mut cursor = carets(&at);
+            type_at(&mut cursor, &mut buffer, typed);
+            assert_ne!(buffer.to_string(), "one two");
+            buffer.do_undo();
+            assert_eq!(buffer.to_string(), "one two", "{typed} at {at:?}");
+        }
+    }
+
+    #[test]
+    fn an_edit_from_elsewhere_that_moves_the_caret_does_not_end_the_undo_step() {
+        let mut buffer = Buffer::new("one two");
+        let mut cursor = carets(&[7]);
+        type_at(&mut cursor, &mut buffer, "ab");
+        // As an app does that answers what is typed.
+        let place = Selection::caret(0, CursorAffinity::Backward);
+        let (_, delta, _) = buffer.amend([(place, "> ")]);
+        cursor.apply_delta(&delta);
+        type_at(&mut cursor, &mut buffer, "c");
+        assert_eq!(buffer.to_string(), "> one twoabc");
+        buffer.do_undo();
+        assert_eq!(buffer.to_string(), "one two");
+    }
+
+    #[test]
+    fn a_selection_made_after_typing_is_an_undo_step_of_its_own() {
+        let mut buffer = Buffer::new("one two");
+        let mut cursor = carets(&[7]);
+        type_at(&mut cursor, &mut buffer, "ab");
+        let selected = Selection::region(0, 9, CursorAffinity::Backward);
+        cursor.mode = CursorMode::Insert(selected);
+        type_at(&mut cursor, &mut buffer, "c");
+        buffer.do_undo();
+        assert_eq!(buffer.to_string(), "one twoab");
     }
 
     #[test]
