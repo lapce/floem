@@ -20,7 +20,7 @@ use understory_virtual_list::{
 use crate::{
     event::listener::{EventListenerTrait, UpdatePhaseBoxTreeCommit},
     prop_extractor,
-    style::{FlexDirectionProp, Style, recalc::StyleReason},
+    style::{FlexDirectionProp, FontSizeCx, Length, Style, recalc::StyleReason},
     view::{FinalizeFn, IntoView, LayoutNodeCx, View, ViewId},
 };
 
@@ -51,39 +51,98 @@ impl<T> Clone for VirtualItemSize<T> {
     }
 }
 
-/// Where each item is along the stack, from the start of the first.
-enum Places {
+/// Where each item is along the stack, from the start of the first. An item's extent in the
+/// model is its size and the gap after it, so offsets count the gaps; the last item's gap is
+/// taken off the content length, and an item ends where its size ends.
+struct Places {
+    gap: f64,
+    kind: PlacesKind,
+}
+
+enum PlacesKind {
     Fixed(FixedExtentModel<f64>),
     PerItem(PrefixSumExtentModel<f64>),
 }
 
 impl Places {
-    fn len(&self) -> usize {
-        match self {
-            Places::Fixed(model) => model.len(),
-            Places::PerItem(model) => model.len(),
+    fn new() -> Self {
+        Places {
+            gap: 0.0,
+            kind: PlacesKind::Fixed(FixedExtentModel::new(0, 0.0)),
         }
     }
 
-    /// Makes every one of `len` items `size` long.
-    fn fix(&mut self, len: usize, size: f64) {
-        match self {
-            Places::Fixed(model) => {
-                model.set_len(len);
-                model.set_extent(size);
-            }
-            Places::PerItem(_) => *self = Places::Fixed(FixedExtentModel::new(len, size)),
+    fn gap(&self) -> f64 {
+        self.gap
+    }
+
+    fn len(&self) -> usize {
+        match &self.kind {
+            PlacesKind::Fixed(model) => model.len(),
+            PlacesKind::PerItem(model) => model.len(),
         }
+    }
+
+    /// Makes every one of `len` items `size` long, with `gap` between them.
+    fn fix(&mut self, len: usize, size: f64, gap: f64) {
+        self.gap = gap;
+        match &mut self.kind {
+            PlacesKind::Fixed(model) => {
+                model.set_len(len);
+                model.set_extent(size + gap);
+            }
+            PlacesKind::PerItem(_) => {
+                self.kind = PlacesKind::Fixed(FixedExtentModel::new(len, size + gap))
+            }
+        }
+    }
+
+    /// Makes the items as long as `sizes` says, with `gap` between them.
+    fn per_item(&mut self, sizes: PrefixSumExtentModel<f64>, gap: f64) {
+        self.gap = gap;
+        self.kind = PlacesKind::PerItem(sizes);
+    }
+
+    /// Where item `index` starts, and how long it is.
+    fn place(&mut self, index: usize) -> (f64, f64) {
+        let (start, extent) = match &mut self.kind {
+            PlacesKind::Fixed(model) => (model.offset_of(index), model.extent_of(index)),
+            PlacesKind::PerItem(model) => (model.offset_of(index), model.extent_of(index)),
+        };
+        (start, extent - self.gap)
     }
 
     /// The items that show in `viewport`, which starts at `scroll`. When none does it is the one
     /// nearest: a stack without items has no size across, and taffy counts nothing without an
     /// area in what a scroll view scrolls over.
     fn showing(&mut self, scroll: f64, viewport: f64) -> IndexStrip<f64> {
-        let mut strip = match self {
-            Places::Fixed(model) => compute_materialized_strip(model, scroll, viewport, 0.0, 0.0),
-            Places::PerItem(model) => compute_materialized_strip(model, scroll, viewport, 0.0, 0.0),
+        let mut strip = match &mut self.kind {
+            PlacesKind::Fixed(model) => {
+                compute_materialized_strip(model, scroll, viewport, 0.0, 0.0)
+            }
+            PlacesKind::PerItem(model) => {
+                compute_materialized_strip(model, scroll, viewport, 0.0, 0.0)
+            }
         };
+        if self.len() > 0 {
+            strip.content_extent -= self.gap;
+        }
+        // An extent runs to the next item, over the gap after it: an item that only its gap
+        // reaches into the viewport does not show.
+        while self.gap > 0.0 && strip.start < strip.end {
+            let (start, size) = self.place(strip.start);
+            if start + size > scroll {
+                break;
+            }
+            strip.start += 1;
+        }
+        while self.gap > 0.0 && strip.end > strip.start {
+            let (start, _) = self.place(strip.end - 1);
+            if start < scroll + viewport {
+                break;
+            }
+            strip.end -= 1;
+        }
         if strip.start == strip.end
             && let Some(nearest) = self.len().checked_sub(1).map(|last| last.min(strip.start))
             && let Some((start, end)) = self.of(nearest)
@@ -91,6 +150,18 @@ impl Places {
             (strip.start, strip.end) = (nearest, nearest + 1);
             strip.before_extent = start;
             strip.after_extent = strip.content_extent - end;
+        } else {
+            strip.before_extent = if strip.start < self.len() {
+                self.place(strip.start).0
+            } else {
+                strip.content_extent
+            };
+            strip.after_extent = if strip.end > 0 {
+                let (start, size) = self.place(strip.end - 1);
+                strip.content_extent - (start + size)
+            } else {
+                strip.content_extent
+            };
         }
         strip
     }
@@ -100,10 +171,7 @@ impl Places {
         if index >= self.len() {
             return None;
         }
-        let (start, size) = match self {
-            Places::Fixed(model) => (model.offset_of(index), model.extent_of(index)),
-            Places::PerItem(model) => (model.offset_of(index), model.extent_of(index)),
-        };
+        let (start, size) = self.place(index);
         Some((start, start + size))
     }
 }
@@ -145,7 +213,7 @@ struct ContentSize {
 /// change, as for a larger font, as long as the first of those is then. Items of other sizes need
 /// [`item_size_fn`](Self::item_size_fn). Give sizes that change over time, as with a transition,
 /// by [`item_size_fixed`](Self::item_size_fixed) or `item_size_fn` too. A `gap` between the items
-/// is not counted: put the space into the item, as a padding.
+/// counts as it does in a plain [`Stack`](super::Stack).
 ///
 /// # A list to select from
 ///
@@ -177,6 +245,18 @@ where
     space_nodes: Option<(NodeId, NodeId)>,
     scroll_offset: RwSignal<f64>,
     viewport_size: RwSignal<f64>,
+    /// The gap between the items along the stack, as the style gives it, with em and lh
+    /// already resolved. A percentage stays one: what it is of depends on the items.
+    gap: RwSignal<Length>,
+    /// That gap in points, as the last update worked it out.
+    gap_size: f64,
+    /// The stack's own length along itself, when the layout gives it one, less its padding
+    /// and border: what a percentage gap is of then.
+    definite: RwSignal<Option<f64>>,
+    /// That length as the measure function last saw it, before padding and border.
+    known_main: Rc<Cell<Option<f64>>>,
+    /// Padding and border along the stack.
+    inset_main: f64,
 }
 
 impl<T: Clone> VirtualStack<T> {
@@ -248,6 +328,10 @@ impl<T> VirtualStack<T> {
         let direction = RwSignal::new(FlexDirection::Column);
         let scroll_offset = RwSignal::new(0.0_f64);
         let viewport_size = RwSignal::new(0.0_f64);
+        let gap = RwSignal::new(Length::Pt(0.0));
+        let definite = RwSignal::new(None);
+        let known_main = Rc::new(Cell::new(None));
+        let known_for_measure = known_main.clone();
 
         let content_size = Rc::new(RefCell::new(ContentSize {
             size: 0.0,
@@ -266,6 +350,14 @@ impl<T> VirtualStack<T> {
                     measure: Box::new(
                         move |known_dimensions, _available_space, _node_id, _style, _cx| {
                             let data = content_size_for_measure.borrow();
+                            known_for_measure.set(match data.direction {
+                                FlexDirection::Column | FlexDirection::ColumnReverse => {
+                                    known_dimensions.height.map(f64::from)
+                                }
+                                FlexDirection::Row | FlexDirection::RowReverse => {
+                                    known_dimensions.width.map(f64::from)
+                                }
+                            });
                             let main = data.size as f32;
                             match data.direction {
                                 FlexDirection::Column | FlexDirection::ColumnReverse => {
@@ -287,9 +379,16 @@ impl<T> VirtualStack<T> {
             )
             .unwrap();
 
-        let places = Rc::new(RefCell::new(Places::Fixed(FixedExtentModel::new(0, 0.0))));
+        let places = Rc::new(RefCell::new(Places::new()));
         let each_fn = Rc::new(each_fn);
 
+        // What the gap comes to, for items `sum` long in all. A percentage is of the stack's
+        // own length when the layout gives it one, and otherwise of the items, as in a plain
+        // stack, whose length taffy works out before it resolves the gap.
+        let gap_for = move |sum: f64| match gap.get() {
+            Length::Pct(pct) => pct / 100.0 * definite.get().unwrap_or(sum),
+            length => length.resolve(0.0, &FontSizeCx::new(0.0, 0.0)),
+        };
         // Goes over every item, and keeps how many they were said to be.
         let sized_for = Rc::new(Cell::new(0));
         let size_items = {
@@ -297,10 +396,13 @@ impl<T> VirtualStack<T> {
             move |items: &I, size_fn: &dyn Fn(&T) -> f64| {
                 let total_len = items.total_len();
                 let items: Vec<T> = items.slice(0..total_len).collect();
+                let sizes: Vec<f64> = items.iter().map(size_fn).collect();
+                let gap = gap_for(sizes.iter().sum());
                 let mut model = PrefixSumExtentModel::new();
-                model.rebuild(items, &|item: &T| size_fn(item));
-                places.replace(Places::PerItem(model));
+                model.rebuild(sizes, &|size: &f64| size + gap);
+                places.borrow_mut().per_item(model, gap);
                 sized_for.set(total_len);
+                gap
             }
         };
         let sized = RwSignal::new(());
@@ -317,29 +419,37 @@ impl<T> VirtualStack<T> {
         });
 
         let picked_from = places.clone();
-        Effect::new(move |prev: Option<([f64; 3], HashRun<FxIndexSet<K>>)>| {
+        Effect::new(move |prev: Option<([f64; 4], HashRun<FxIndexSet<K>>)>| {
             let items_vector = each_fn();
             let total_len = items_vector.total_len();
             let scroll = scroll_offset.get();
             let viewport = viewport_size.get();
 
             let size = item_size.get();
-            match &size {
+            let gap = match &size {
                 VirtualItemSize::Fixed(size_fn) => {
                     let size = size_fn();
-                    picked_from.borrow_mut().fix(total_len, size)
+                    let gap = gap_for(size * total_len as f64);
+                    picked_from.borrow_mut().fix(total_len, size, gap);
+                    gap
                 }
-                VirtualItemSize::Assume(assumed) => picked_from
-                    .borrow_mut()
-                    .fix(total_len, assumed.unwrap_or(10.0)),
+                VirtualItemSize::Assume(assumed) => {
+                    let size = assumed.unwrap_or(10.0);
+                    let gap = gap_for(size * total_len as f64);
+                    picked_from.borrow_mut().fix(total_len, size, gap);
+                    gap
+                }
                 VirtualItemSize::Fn(size_fn) => {
                     sized.track();
                     // Items can come and go without a signal that tells of it.
                     if sized_for.get() != total_len {
-                        Effect::untrack(|| size_items(&items_vector, &**size_fn));
+                        Effect::untrack(|| size_items(&items_vector, &**size_fn))
+                    } else {
+                        // The other effect has sized them with this gap.
+                        picked_from.borrow().gap()
                     }
                 }
-            }
+            };
             let strip = picked_from.borrow_mut().showing(scroll, viewport);
             let content_sz = strip.content_extent;
             let (before_size, after_size) = (strip.before_extent, strip.after_extent);
@@ -368,16 +478,17 @@ impl<T> VirtualStack<T> {
                         view: Some(item),
                     });
                 }
-                ([0.0; 3], diff)
+                ([0.0; 4], diff)
             };
 
-            let sizes = [before_size, after_size, content_sz];
+            let sizes = [before_size, after_size, content_sz, gap];
             if !diff.is_empty() || prev_sizes != sizes {
                 id.update_state(VirtualStackState {
                     diff,
                     before_size,
                     after_size,
                     content_size: content_sz,
+                    gap,
                 });
             }
             (sizes, HashRun(hashed_items))
@@ -401,6 +512,11 @@ impl<T> VirtualStack<T> {
             space_nodes: None,
             scroll_offset,
             viewport_size,
+            gap,
+            gap_size: 0.0,
+            definite,
+            known_main,
+            inset_main: 0.0,
         }
     }
 }
@@ -562,16 +678,23 @@ impl<T> VirtualStack<T> {
         }
         let (before_node, after_node) = self.space_nodes.unwrap();
         let direction = self.content_size.borrow().direction;
+        // The empty space is not an item, so it takes no gap of its own: each space is a
+        // gap shorter, for the gap taffy puts between it and the items. A margin against
+        // the items would not do: taffy leaves it out of the stack's own size, which then
+        // comes out a gap too long. Where there is no space, `update` leaves the node out.
+        let gap = self.gap_size;
+        let before_size = (self.before_size - gap).max(0.0) as f32;
+        let after_size = (self.after_size - gap).max(0.0) as f32;
         let _ = self.id.taffy().borrow_mut().set_style(
             before_node,
             taffy::style::Style {
                 size: match direction {
                     FlexDirection::Column | FlexDirection::ColumnReverse => taffy::prelude::Size {
                         width: Dimension::auto(),
-                        height: Dimension::length(self.before_size as f32),
+                        height: Dimension::length(before_size),
                     },
                     FlexDirection::Row | FlexDirection::RowReverse => taffy::prelude::Size {
-                        width: Dimension::length(self.before_size as f32),
+                        width: Dimension::length(before_size),
                         height: Dimension::auto(),
                     },
                 },
@@ -584,10 +707,10 @@ impl<T> VirtualStack<T> {
                 size: match direction {
                     FlexDirection::Column | FlexDirection::ColumnReverse => taffy::prelude::Size {
                         width: Dimension::auto(),
-                        height: Dimension::length(self.after_size as f32),
+                        height: Dimension::length(after_size),
                     },
                     FlexDirection::Row | FlexDirection::RowReverse => taffy::prelude::Size {
-                        width: Dimension::length(self.after_size as f32),
+                        width: Dimension::length(after_size),
                         height: Dimension::auto(),
                     },
                 },
@@ -605,6 +728,7 @@ struct VirtualStackState<T> {
     before_size: f64,
     after_size: f64,
     content_size: f64,
+    gap: f64,
 }
 
 /// A View that lazily loads items as they appear in a scroll view.
@@ -664,6 +788,7 @@ impl<T> View for VirtualStack<T> {
             Ok(state) => {
                 self.before_size = state.before_size;
                 self.after_size = state.after_size;
+                self.gap_size = state.gap;
                 self.content_size.borrow_mut().size = state.content_size;
                 apply_diff(
                     self.id(),
@@ -672,12 +797,39 @@ impl<T> View for VirtualStack<T> {
                     &mut self.children,
                     &self.view_fn,
                 );
+                // Taffy would resolve a percentage gap against the whole content length,
+                // gaps and all. Give it the gap in points instead.
+                {
+                    let node = self.id.taffy_node();
+                    let taffy = self.id.taffy();
+                    let mut taffy = taffy.borrow_mut();
+                    if let Ok(style) = taffy.style(node).cloned() {
+                        let mut style = style;
+                        let gap = taffy::LengthPercentage::length(self.gap_size as f32);
+                        match self.direction.get_untracked() {
+                            FlexDirection::Column | FlexDirection::ColumnReverse => {
+                                style.gap.height = gap
+                            }
+                            FlexDirection::Row | FlexDirection::RowReverse => style.gap.width = gap,
+                        }
+                        let _ = taffy.set_style(node, style);
+                    }
+                }
                 let (before, after) = self.ensure_space_nodes();
                 let taffy = self.id.taffy();
                 let mut taffy = taffy.borrow_mut();
                 let this_node = self.id.taffy_node();
-                taffy.insert_child_at_index(this_node, 0, before).unwrap();
-                taffy.add_child(this_node, after).unwrap();
+                // No space on a side, no node there: it would still take a gap.
+                if self.before_size > 0.0 || self.gap_size == 0.0 {
+                    taffy.insert_child_at_index(this_node, 0, before).unwrap();
+                } else if taffy.children(this_node).is_ok_and(|c| c.contains(&before)) {
+                    let _ = taffy.remove_child(this_node, before);
+                }
+                if self.after_size > 0.0 || self.gap_size == 0.0 {
+                    taffy.add_child(this_node, after).unwrap();
+                } else if taffy.children(this_node).is_ok_and(|c| c.contains(&after)) {
+                    let _ = taffy.remove_child(this_node, after);
+                }
                 self.id.request_style(StyleReason::style_pass());
                 self.id.request_layout();
             }
@@ -696,7 +848,8 @@ impl<T> View for VirtualStack<T> {
         // Compared with the direction in use: `read` reports no change for a style that starts
         // at the prop's default, a row.
         let dir = self.style.direction();
-        if dir != self.direction.get_untracked() {
+        let direction_changed = dir != self.direction.get_untracked();
+        if direction_changed {
             self.content_size.borrow_mut().direction = dir;
             self.direction.set(dir);
             let measured = self
@@ -705,9 +858,43 @@ impl<T> View for VirtualStack<T> {
             if measured {
                 self.item_size.set(VirtualItemSize::Assume(None));
             }
-            if self.space_nodes.is_some() {
-                self.ensure_space_nodes();
-            }
+        }
+        // The gap and the inset are read from the style itself, not through the extractor:
+        // they are layout properties, and the extractor is for the direction.
+        let style = cx.style();
+        let builtin = style.builtin();
+        let length = match dir {
+            FlexDirection::Column | FlexDirection::ColumnReverse => builtin.row_gap(),
+            FlexDirection::Row | FlexDirection::RowReverse => builtin.column_gap(),
+        };
+        let font_size = builtin.font_size();
+        let line_height = match builtin.line_height() {
+            crate::text::LineHeightValue::Pt(value) => f64::from(value),
+            crate::text::LineHeightValue::Normal(multiplier) => font_size * f64::from(multiplier),
+        };
+        let resolve_cx = FontSizeCx::new(font_size, line_height);
+        let length = match length {
+            Length::Pct(_) => length,
+            length => Length::Pt(length.resolve(0.0, &resolve_cx).max(0.0)),
+        };
+        if length != self.gap.get_untracked() {
+            self.gap.set(length);
+        }
+        let (padding, border) = match dir {
+            FlexDirection::Column | FlexDirection::ColumnReverse => (
+                builtin.padding_top().resolve(0.0, &resolve_cx)
+                    + builtin.padding_bottom().resolve(0.0, &resolve_cx),
+                builtin.border_top().width + builtin.border_bottom().width,
+            ),
+            FlexDirection::Row | FlexDirection::RowReverse => (
+                builtin.padding_left().resolve(0.0, &resolve_cx)
+                    + builtin.padding_right().resolve(0.0, &resolve_cx),
+                builtin.border_left().width + builtin.border_right().width,
+            ),
+        };
+        self.inset_main = padding + border;
+        if direction_changed && self.space_nodes.is_some() {
+            self.ensure_space_nodes();
         }
     }
 
@@ -751,6 +938,10 @@ impl<T> View for VirtualStack<T> {
                 }
             }
 
+            let definite = self.known_main.get().map(|main| main - self.inset_main);
+            if definite != self.definite.get_untracked() {
+                self.definite.set(definite);
+            }
             self.measure();
         }
         crate::event::EventPropagation::Continue
@@ -1140,6 +1331,7 @@ mod tests {
     /// `rows` rows in a scroll view of [`VIEWPORT`], in a virtual stack or a plain one.
     struct Scrolled {
         harness: HeadlessHarness,
+        id: ViewId,
         /// Every row's view that was made.
         rows: Rc<RefCell<BTreeMap<ViewId, usize>>>,
         set: Set,
@@ -1149,6 +1341,28 @@ mod tests {
 
     impl Scrolled {
         fn new(is_virtual: bool, rows: usize, set: Set, sizing: Sizing, padding: f64) -> Self {
+            Self::with_gap(is_virtual, rows, set, sizing, padding, 0.0)
+        }
+
+        fn with_gap(
+            is_virtual: bool,
+            rows: usize,
+            set: Set,
+            sizing: Sizing,
+            padding: f64,
+            gap: f64,
+        ) -> Self {
+            Self::with_gap_length(is_virtual, rows, set, sizing, padding, Length::Pt(gap))
+        }
+
+        fn with_gap_length(
+            is_virtual: bool,
+            rows: usize,
+            set: Set,
+            sizing: Sizing,
+            padding: f64,
+            gap: Length,
+        ) -> Self {
             let made: Rc<RefCell<BTreeMap<ViewId, usize>>> = Default::default();
             let views = made.clone();
             let changed = RwSignal::new(None);
@@ -1168,23 +1382,33 @@ mod tests {
                 views.borrow_mut().insert(view.id(), index);
                 view
             };
+            let stack_id = Rc::new(Cell::new(None));
+            let kept = stack_id.clone();
             let (harness, _) = open("a scrolled stack", 10_000, move || {
                 let stack = if is_virtual {
                     let stack = VirtualStack::with_view(move || 0..rows, row);
-                    match sizing {
+                    let stack = match sizing {
                         Sizing::Measured => stack,
                         Sizing::Fixed => stack.item_size_fixed(|| 20.0),
                         Sizing::PerItem => stack.item_size_fn(move |index| length_of(*index)),
-                    }
-                    .into_any()
+                    };
+                    kept.set(Some(stack.id()));
+                    stack.into_any()
                 } else {
                     let rows: Vec<_> = (0..rows).map(row).collect();
-                    Stack::new().children(rows).into_any()
+                    let stack = Stack::new().children(rows);
+                    kept.set(Some(stack.id()));
+                    stack.into_any()
                 };
                 let set = if is_virtual { set } else { set_other(set) };
                 in_a_scroll(stack.style(move |s| {
                     // As long as the view it is in, also with too few rows for it.
                     let s = set.style(s).padding(padding).flex_shrink(0.0);
+                    let s = if gap == Length::Pt(0.0) {
+                        s
+                    } else {
+                        s.gap(gap)
+                    };
                     if set.is_row() {
                         s.min_width_full()
                     } else {
@@ -1194,6 +1418,7 @@ mod tests {
             });
             Scrolled {
                 harness,
+                id: stack_id.get().unwrap(),
                 rows: made,
                 set,
                 changed,
@@ -1218,6 +1443,10 @@ mod tests {
                 .filter(shown)
                 .map(|(view, index)| (*index, view.visual_rect_no_clip().origin()))
                 .collect()
+        }
+
+        fn size(&self) -> Size {
+            self.id.visual_rect_no_clip().size()
         }
 
         fn mounted(&self) -> usize {
@@ -1248,6 +1477,74 @@ mod tests {
                     assert_eq!(shown, plain.shown(), "{case}, scrolled by {by}");
                     assert_eq!(list.mounted(), shown.len(), "{case}, scrolled by {by}");
                     assert_eq!(shown.is_empty(), rows == 0, "{case}, scrolled by {by}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_scrolled_list_with_a_gap_shows_the_rows_that_a_plain_stack_shows() {
+        for (set, sizing) in SETS
+            .into_iter()
+            .flat_map(|set| SIZINGS.map(|sizing| (set, sizing)))
+        {
+            for (rows, padding, gap) in [
+                (40, 0.0, 10.0),
+                (40, 23.0, 7.0),
+                (2, 0.0, 10.0),
+                (1, 0.0, 10.0),
+                (0, 0.0, 10.0),
+            ] {
+                let case = format!(
+                    "{rows} rows, {set:?}, {sizing:?}, a padding of {padding}, a gap of {gap}"
+                );
+                let mut plain = Scrolled::with_gap(false, rows, set, sizing, padding, gap);
+                let mut list = Scrolled::with_gap(true, rows, set, sizing, padding, gap);
+                let steps = [0.0].into_iter().chain([-7.0; 12]);
+                for by in steps.chain([-300.0, -2.0, -5000.0, 11.0, 5000.0]) {
+                    plain.scroll(by);
+                    list.scroll(by);
+                    let shown = list.shown();
+                    assert_eq!(shown, plain.shown(), "{case}, scrolled by {by}");
+                    assert_eq!(list.mounted(), shown.len(), "{case}, scrolled by {by}");
+                    assert_eq!(list.size(), plain.size(), "{case}, scrolled by {by}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_scrolled_list_with_a_percentage_or_em_gap_is_as_a_plain_stack() {
+        for gap in [Length::Pct(2.5), Length::Em(0.5), Length::Lh(0.5)] {
+            // Not the reversed directions: there a plain stack's percentage gap overflows
+            // its own size backwards, out of the scroll view's reach.
+            for (set, sizing) in SETS
+                .into_iter()
+                .filter(|set| !set.is_reversed())
+                .flat_map(|set| SIZINGS.map(|sizing| (set, sizing)))
+            {
+                let case = format!("{set:?}, {sizing:?}, a gap of {gap:?}");
+                let mut plain = Scrolled::with_gap_length(false, 40, set, sizing, 0.0, gap);
+                let mut list = Scrolled::with_gap_length(true, 40, set, sizing, 0.0, gap);
+                for by in [0.0, -7.0, -300.0, -5000.0, 5000.0] {
+                    plain.scroll(by);
+                    list.scroll(by);
+                    let shown = list.shown();
+                    let plain_shown = plain.shown();
+                    assert_eq!(
+                        shown.keys().collect::<Vec<_>>(),
+                        plain_shown.keys().collect::<Vec<_>>(),
+                        "{case}, scrolled by {by}"
+                    );
+                    for (index, place) in &shown {
+                        let plain_place = plain_shown[index];
+                        assert!(
+                            (place.x - plain_place.x).abs() < 0.01
+                                && (place.y - plain_place.y).abs() < 0.01,
+                            "{case}, scrolled by {by}: {shown:?} against {plain_shown:?}"
+                        );
+                    }
+                    assert_eq!(list.mounted(), shown.len(), "{case}, scrolled by {by}");
                 }
             }
         }
