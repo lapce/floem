@@ -17,16 +17,17 @@ fn main() {
 mod macos {
     use objc2::MainThreadMarker;
     use objc2::rc::Retained;
-    use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem};
+    use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu, NSMenuItem};
     use objc2_foundation::NSString;
 
     use crate::edit_keys::with_edit_keys;
 
     type Test = fn(MainThreadMarker);
 
-    const TESTS: [(&str, Test); 3] = [
+    const TESTS: [(&str, Test); 4] = [
         ("the_edit_keys_are_there_for_the_dialog_alone", in_a_bar),
         ("the_edit_keys_need_no_bar", without_a_bar),
+        ("the_apps_own_edit_keys_are_off_meanwhile", own_keys),
         ("a_bar_set_meanwhile_stays", another_bar),
     ];
 
@@ -115,6 +116,77 @@ mod macos {
         NSApplication::sharedApplication(mtm).setMainMenu(None);
         assert_eq!(in_a_dialog(hidden), edit_keys());
         assert!(bar(mtm).is_none());
+    }
+
+    /// An app's entries under a title in its bar, and one under a title in that.
+    fn own_keys(mtm: MainThreadMarker) {
+        const COMMAND: NSEventModifierFlags = NSEventModifierFlags::Command;
+        const SHIFT: NSEventModifierFlags = NSEventModifierFlags::Shift;
+        const OPTION: NSEventModifierFlags = NSEventModifierFlags::Option;
+        set_bar(mtm, &["App", "Edit"]);
+        let menu = NSMenu::new(mtm);
+        let inner = NSMenu::new(mtm);
+        let entry = |menu: &NSMenu, key: &str, modifiers| {
+            let entry = NSMenuItem::new(mtm);
+            entry.setKeyEquivalent(&NSString::from_str(key));
+            entry.setKeyEquivalentModifierMask(modifiers);
+            menu.addItem(&entry);
+            entry
+        };
+        let entries = [
+            (entry(&menu, "c", COMMAND), true),
+            (entry(&menu, "v", COMMAND | OPTION), false),
+            (entry(&menu, "z", COMMAND | SHIFT), true),
+            (entry(&menu, "Z", COMMAND), true),
+            (entry(&menu, "C", COMMAND), false),
+            (entry(&menu, "k", COMMAND), false),
+            (entry(&menu, "a", OPTION), false),
+            (entry(&inner, "v", COMMAND), true),
+        ];
+        let title = NSMenuItem::new(mtm);
+        title.setSubmenu(Some(&inner));
+        menu.addItem(&title);
+        bar(mtm)
+            .unwrap()
+            .itemArray()
+            .objectAtIndex(1)
+            .setSubmenu(Some(&menu));
+        let keys = || {
+            let keys = entries.iter().map(|(entry, _)| {
+                (
+                    entry.keyEquivalent().to_string(),
+                    entry.keyEquivalentModifierMask(),
+                )
+            });
+            keys.collect::<Vec<_>>()
+        };
+        let before = keys();
+        let keys_in_it = std::sync::Mutex::new(Vec::new());
+        in_a_dialog(|mtm| {
+            let bar = bar(mtm).unwrap().itemArray();
+            let menu = bar.iter().find(|item| item.title().to_string() == "Edit");
+            let mut found = Vec::new();
+            let entries = menu.unwrap().submenu().unwrap().itemArray();
+            for entry in entries.iter() {
+                match entry.submenu() {
+                    None => found.push(entry.keyEquivalent().to_string()),
+                    Some(inner) => {
+                        let inner = inner.itemArray();
+                        found.extend(inner.iter().map(|e| e.keyEquivalent().to_string()));
+                    }
+                }
+            }
+            *keys_in_it.lock().unwrap() = found;
+        });
+        let expected = entries
+            .iter()
+            .zip(&before)
+            .map(|((_, is_off), (key, _))| match is_off {
+                true => String::new(),
+                false => key.clone(),
+            });
+        assert_eq!(*keys_in_it.lock().unwrap(), expected.collect::<Vec<_>>());
+        assert_eq!(keys(), before);
     }
 
     fn another_bar(mtm: MainThreadMarker) {
