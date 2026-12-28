@@ -23,7 +23,11 @@ use winit::{
     window::ActivationToken,
 };
 
-use super::{APP_UPDATE_EVENTS, AppConfig, AppEventCallback, AppUpdateEvent, UserEvent};
+#[cfg(target_os = "macos")]
+use super::menu_bar::Bar;
+#[cfg(not(target_arch = "wasm32"))]
+use super::menu_bar::{AppMenu, MenuBar, OpenWindow};
+use super::{APP_UPDATE_EVENTS, AppConfig, AppListener, AppUpdateEvent, UserEvent};
 #[cfg(not(feature = "skia"))]
 use crate::context::PaintState;
 use crate::{
@@ -52,12 +56,13 @@ pub(crate) struct ApplicationHandle {
     pub(crate) window_handles: HashMap<winit::window::WindowId, WindowHandle>,
     pub(crate) timers: HashMap<Timer, PendingTimer>,
     pending_context_menus: Vec<PendingContextMenu>,
-    pub(crate) event_listener: Option<Box<AppEventCallback>>,
-    will_terminate_sent: bool,
+    pub(crate) listener: Rc<AppListener>,
     /// The app is asked to quit: nothing asked of it from here on is done.
     pub(crate) quitting: bool,
     pub(crate) gpu_resources: Option<GpuResources>,
     pub(crate) config: AppConfig,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) menu_bar: MenuBar,
     parked_settles: Vec<ParkedSettle>,
     /// The time the app's timers are due by: the system clock, or a headless app's held one.
     pub(crate) clock: crate::window::clock::Clock,
@@ -87,10 +92,11 @@ impl ApplicationHandle {
             window_handles: HashMap::new(),
             timers: HashMap::new(),
             pending_context_menus: Vec::new(),
-            event_listener: None,
-            will_terminate_sent: false,
+            listener: Rc::default(),
             quitting: false,
             gpu_resources: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            menu_bar: MenuBar::new(),
             parked_settles: Vec::new(),
             clock: Default::default(),
             new_window_handle: WindowHandle::new,
@@ -133,7 +139,7 @@ impl ApplicationHandle {
             UserEvent::Reopen {
                 has_visible_windows,
             } => {
-                self.app_event(AppEvent::Reopen {
+                self.listener.tell(AppEvent::Reopen {
                     has_visible_windows,
                 });
                 self.request_update();
@@ -255,6 +261,11 @@ impl ApplicationHandle {
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 AppUpdateEvent::MenuAction { action_id } => {
+                    if let Some(app) = &self.menu_bar.app
+                        && let Some(action) = app.actions.get(&action_id)
+                    {
+                        outside_windows(|| Effect::batch(action));
+                    }
                     for handle in self.window_handles.values_mut() {
                         if handle.window_state.context_menu.contains_key(&action_id)
                             || handle.window_menu_actions.contains_key(&action_id)
@@ -272,6 +283,11 @@ impl ApplicationHandle {
                             break;
                         }
                     }
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                AppUpdateEvent::SetMenu { menu } => {
+                    let (menu, actions) = menu.build();
+                    self.menu_bar.set_app_menu(AppMenu { menu, actions });
                 }
                 AppUpdateEvent::ThemeChanged { theme, told } => {
                     self.config.global_theme_override = Some(theme);
@@ -441,6 +457,10 @@ impl ApplicationHandle {
                 }
             }
             WindowEvent::Focused(focused) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if focused {
+                    self.menu_bar.front = Some(window_id);
+                }
                 window_handle.focused(focused);
             }
             WindowEvent::KeyboardInput { .. } => {
@@ -606,13 +626,9 @@ impl ApplicationHandle {
     }
 
     pub(crate) fn close_window(&mut self, window_id: WindowId, event_loop: &dyn ActiveEventLoop) {
-        #[cfg(any(target_os = "macos", test))]
-        if super::ENDED_BY_SYSTEM.get() {
-            self.will_terminate();
-        }
         let last = self.window_handles.len() == 1 && self.window_handles.contains_key(&window_id);
         if last && self.config.exit_on_close {
-            self.will_terminate();
+            self.listener.will_terminate();
         }
         if let Some(handle) = self.window_handles.get_mut(&window_id) {
             #[cfg(not(feature = "skia"))]
@@ -646,7 +662,7 @@ impl ApplicationHandle {
             return;
         }
         self.quitting = true;
-        self.will_terminate();
+        self.listener.will_terminate();
         self.drop_requests();
         for window in self.windows() {
             self.close_window(window, event_loop);
@@ -738,6 +754,37 @@ impl ApplicationHandle {
         }
     }
 
+    /// Decides whose menu the menu bar shows, and says whether it is another one than before.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn update_menu_bar(&mut self) -> bool {
+        // The bar stays as it is while the app ends.
+        if self.quitting {
+            return false;
+        }
+        let open: Vec<_> = self
+            .windows()
+            .into_iter()
+            .map(|id| OpenWindow {
+                id,
+                has_menu: self.window_handles[&id].window_menu.is_some(),
+            })
+            .collect();
+        self.menu_bar.update(&open)
+    }
+
+    /// Puts in the menu bar what it is to show now.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn show_menu_bar(&mut self) {
+        let another = self.update_menu_bar();
+        if let Bar::Window(id) = self.menu_bar.shown {
+            if let Some(handle) = self.window_handles.get_mut(&id) {
+                handle.show_menu_in_bar(another);
+            }
+        } else {
+            self.menu_bar.install_own(another);
+        }
+    }
+
     pub(crate) fn idle(&mut self) {
         floem_reactive::deliveries::run();
         self.request_update();
@@ -818,20 +865,6 @@ impl ApplicationHandle {
             self.request_update();
         }
         self.update_control_flow(event_loop);
-    }
-
-    /// Sends [`AppEvent::WillTerminate`] the first time floem is about to end its event loop.
-    pub(crate) fn will_terminate(&mut self) {
-        if !std::mem::replace(&mut self.will_terminate_sent, true) {
-            self.app_event(AppEvent::WillTerminate);
-        }
-    }
-
-    /// Calls the app's event listener with `event`.
-    pub(crate) fn app_event(&self, event: AppEvent) {
-        if let Some(action) = self.event_listener.as_ref() {
-            outside_windows(|| Effect::batch(|| action(event)));
-        }
     }
 
     pub(crate) fn flush_deferred_context_menus(&mut self) {
@@ -2112,8 +2145,8 @@ mod callback_tests {
         let (a, b) = (RwSignal::new(0), RwSignal::new(0));
         let log = seen(a, b);
         let mut handle = ApplicationHandle::new(AppConfig::default());
-        handle.event_listener = Some(Box::new(move |_| write_both(a, b)));
-        handle.app_event(AppEvent::WillTerminate);
+        handle.listener = crate::app::AppListener::new(move |_| write_both(a, b));
+        handle.listener.tell(AppEvent::WillTerminate);
         assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
     }
 }

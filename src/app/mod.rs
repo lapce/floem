@@ -2,12 +2,14 @@
 pub(crate) mod delegate;
 pub(crate) mod handle;
 pub(crate) mod headless;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod menu_bar;
 mod waker;
 
 pub use headless::HeadlessApp;
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     rc::Rc,
     sync::{
         Arc,
@@ -23,7 +25,7 @@ use peniko::kurbo::Point;
 #[cfg(not(feature = "crossbeam"))]
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use floem_reactive::{Runtime, WriteSignal};
+use floem_reactive::{Effect, Runtime, WriteSignal};
 use parking_lot::Mutex;
 use raw_window_handle::HasDisplayHandle;
 use winit::{
@@ -123,9 +125,55 @@ fn headless_sink(thread: ThreadId) -> Option<Arc<AppSink>> {
 
 thread_local! {
     pub(crate) static APP_UPDATE_EVENTS: RefCell<Vec<AppUpdateEvent>> = Default::default();
-    /// Whether macOS is ending the app. It closes the windows one by one, and nothing else runs.
+    /// The listener of the app that runs here, for macOS, which ends the app without its handler.
+    /// What it holds goes with the app: a panic in a thread local's drop aborts the process.
     #[cfg(any(target_os = "macos", test))]
-    pub(crate) static ENDED_BY_SYSTEM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static RUNNING_LISTENER: RefCell<std::rc::Weak<AppListener>> = Default::default();
+}
+
+/// What the app hears its events with.
+#[derive(Default)]
+pub(crate) struct AppListener {
+    action: Option<Box<AppEventCallback>>,
+    will_terminate_sent: Cell<bool>,
+}
+
+impl AppListener {
+    pub(crate) fn new(action: impl Fn(AppEvent) + 'static) -> Rc<Self> {
+        Rc::new(Self {
+            action: Some(Box::new(action)),
+            ..Default::default()
+        })
+    }
+
+    pub(crate) fn tell(&self, event: AppEvent) {
+        if let Some(action) = &self.action {
+            crate::window::current::outside_windows(|| Effect::batch(|| action(event)));
+        }
+    }
+
+    /// Has [`ended_by_system`] tell this one.
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn hear_the_system(self: &Rc<Self>) {
+        RUNNING_LISTENER.set(Rc::downgrade(self));
+    }
+
+    /// Sends [`AppEvent::WillTerminate`] the first time the app is about to end.
+    pub(crate) fn will_terminate(&self) {
+        if !self.will_terminate_sent.replace(true) {
+            self.tell(AppEvent::WillTerminate);
+        }
+    }
+}
+
+/// Tells the app that macOS ends it. The windows close after this, one by one, and nothing else
+/// runs.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn ended_by_system() {
+    let listener = RUNNING_LISTENER.with_borrow(std::rc::Weak::upgrade);
+    if let Some(listener) = listener {
+        listener.will_terminate();
+    }
 }
 
 #[derive(Debug)]
@@ -225,9 +273,9 @@ pub enum AppEvent {
     /// The app is about to end, while its windows and state still exist. Sent before floem ends
     /// its event loop, once per run: on [`Application::quit`], or when the last window closes with
     /// [`AppConfig::exit_on_close`] set, before that window's `Closed` event. On macOS also when
-    /// the system asks the app to quit, as from the Dock or at a logout, if it has a window open.
-    /// On Android it is also sent each time winit destroys the app's surfaces. Another exit that
-    /// floem does not start, such as the platform ending the process, sends nothing.
+    /// the system asks the app to quit, as from the Dock, its menu or at a logout. On Android it is
+    /// also sent each time winit destroys the app's surfaces. Another exit that floem does not
+    /// start, such as the platform ending the process, sends nothing.
     WillTerminate,
     Reopen {
         has_visible_windows: bool,
@@ -313,6 +361,10 @@ pub(crate) enum AppUpdateEvent {
     },
     MenuAction {
         action_id: MenuId,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    SetMenu {
+        menu: crate::Menu,
     },
     ThemeChanged {
         theme: Theme,
@@ -422,7 +474,7 @@ impl ApplicationHandler for Application {
     }
 
     fn destroy_surfaces(&mut self, _event_loop: &dyn ActiveEventLoop) {
-        self.handle.app_event(AppEvent::WillTerminate);
+        self.handle.listener.tell(AppEvent::WillTerminate);
     }
 
     fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
@@ -434,6 +486,8 @@ impl ApplicationHandler for Application {
         }
         self.handle.answer_settles_with(app_requests_queued());
         self.handle.end_turn();
+        #[cfg(target_os = "macos")]
+        self.handle.show_menu_bar();
         #[cfg(target_os = "macos")]
         Waker::wake_again_if_woken();
     }
@@ -517,7 +571,7 @@ impl Application {
     /// Calls `action` with each [`AppEvent`]. It runs in no window, so there is no
     /// [`Window::current`] in it.
     pub fn on_event(mut self, action: impl Fn(AppEvent) + 'static) -> Self {
-        self.handle.event_listener = Some(Box::new(action));
+        self.handle.listener = AppListener::new(action);
         self
     }
 
@@ -582,6 +636,24 @@ impl Application {
         });
     }
 
+    /// Shows `menu` in the menu bar of macOS while no window is open, and while the window in
+    /// front has no menu of its own. A window that has one, from
+    /// [`Window::set_menu`](crate::window::Window::set_menu), shows its own.
+    ///
+    /// Call it before the application runs or at any time after, on the application's thread.
+    /// `menu` takes the place of the one set before. Its actions run in no window, so there is no
+    /// [`Window::current`] in them. They can open one.
+    ///
+    /// `menu` is shown as it is: if it has no Quit, there is none while it stands in the bar. An
+    /// application that sets no menu gets a small one with Hide and Quit once the last window
+    /// that had a menu has closed.
+    ///
+    /// Windows and Linux have no menu bar outside a window, and show nothing.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_menu(menu: crate::Menu) {
+        add_app_update_event(AppUpdateEvent::SetMenu { menu });
+    }
+
     /// Shows every window in `theme`, and those opened later that ask for no other.
     pub fn set_global_theme(theme: Theme) {
         // Each window is told now, in the order of what else it is told. One made later, or still
@@ -616,6 +688,8 @@ impl Application {
             _deliveries: host_deliveries(),
         });
         Self::request_what_was_queued();
+        #[cfg(target_os = "macos")]
+        self.handle.listener.hear_the_system();
         let event_loop = self.event_loop.take().unwrap();
         let _ = event_loop.run_app(Box::new(self));
     }

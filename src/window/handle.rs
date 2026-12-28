@@ -156,6 +156,9 @@ pub(crate) struct WindowHandle {
     /// The window menu as the platform installed it, kept alive while it is installed.
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     native_window_menu: Option<muda::Menu>,
+    /// Whether the menu bar has yet to get `native_window_menu` as it is now.
+    #[cfg(target_os = "macos")]
+    native_window_menu_changed: bool,
     live_resize_until: Option<Instant>,
     title: String,
     #[cfg(feature = "accessibility")]
@@ -466,6 +469,8 @@ impl WindowHandle {
             closing: false,
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             native_window_menu: None,
+            #[cfg(target_os = "macos")]
+            native_window_menu_changed: false,
             live_resize_until: None,
             title,
             #[cfg(feature = "accessibility")]
@@ -1120,12 +1125,20 @@ impl WindowHandle {
         }
     }
 
+    /// Puts the window's menu in the menu bar, if the bar showed `another` until now or the menu
+    /// has changed.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn show_menu_in_bar(&mut self, another: bool) {
+        let changed = mem::take(&mut self.native_window_menu_changed);
+        if (another || changed)
+            && let Some(native) = &self.native_window_menu
+        {
+            native.init_for_nsapp();
+        }
+    }
+
     pub(crate) fn focused(&mut self, focused: bool) {
         if focused {
-            #[cfg(target_os = "macos")]
-            if let Some(native) = &self.native_window_menu {
-                native.init_for_nsapp();
-            }
             self.event(Event::Window(WindowEvent::FocusGained));
         } else {
             // Their releases go to another window.
@@ -2014,7 +2027,9 @@ impl WindowHandle {
                         if !self.headless {
                             let native = crate::platform::native_menu::to_muda(&menu);
                             #[cfg(target_os = "macos")]
-                            native.init_for_nsapp();
+                            {
+                                self.native_window_menu_changed = true;
+                            }
                             #[cfg(target_os = "windows")]
                             self.init_menu_for_windows(&native);
                             self.native_window_menu = Some(native);
