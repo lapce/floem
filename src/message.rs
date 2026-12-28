@@ -332,6 +332,8 @@ pub enum UpdateMessage {
     ScrollTo {
         id: ElementId,
         rect: Option<Rect>,
+        /// Whether a key gave it the focus: it is shown in every scroll view around it then.
+        is_focus: bool,
     },
     FocusWindow,
     SetImeAllowed {

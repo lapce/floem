@@ -1700,6 +1700,19 @@ impl RouteCx<'_, '_> {
         self.move_focus(element_id, keyboard_navigation, keyboard_navigation);
     }
 
+    /// Moves the focus to `element_id` for Tab or an arrow key, and has the scroll views around it
+    /// show it.
+    fn focus_by_key(&mut self, element_id: ElementId) {
+        self.update_focus(element_id, true);
+        element_id
+            .owning_id()
+            .add_update_message(crate::message::UpdateMessage::ScrollTo {
+                id: element_id,
+                rect: None,
+                is_focus: true,
+            });
+    }
+
     /// `keyboard_navigation` is whether the focus shows as the keyboard's, and `by_keyboard` whether
     /// a key moves it there.
     fn move_focus(&mut self, element_id: ElementId, keyboard_navigation: bool, by_keyboard: bool) {
@@ -2250,7 +2263,7 @@ impl RouteCx<'_, '_> {
         drop(stops);
 
         if let Some(next) = next {
-            self.update_focus(next, true);
+            self.focus_by_key(next);
         }
     }
 
@@ -2368,7 +2381,7 @@ impl RouteCx<'_, '_> {
         }
 
         if let Some(next) = next {
-            self.update_focus(next, true);
+            self.focus_by_key(next);
         }
     }
 }
@@ -2802,7 +2815,7 @@ mod tests {
     use crate::views::{Decorators, Empty, Overlay, Scroll, Stack, scroll::ScrollChanged};
     use crate::{HasViewId, IntoView};
     use crate::{ViewId, ViewRef};
-    use peniko::{Brush, color::palette::css};
+    use peniko::{Brush, color::palette::css, kurbo::Rect};
     use smallvec::smallvec;
     use ui_events::keyboard::{Code, Key, KeyState, KeyboardEvent, Location, Modifiers, NamedKey};
     use ui_events::pointer::{PointerEvent, PointerId, PointerInfo, PointerType};
@@ -3278,6 +3291,179 @@ mod tests {
         harness.rebuild();
 
         assert_eq!(*scrolled.borrow(), ["boxes"], "scrolls that moved");
+    }
+
+    /// Ten stops of 20 in a scroll of 60, which is 100 down in a scroll of 80.
+    fn stops_in_two_scrolls() -> (HeadlessHarness, Vec<ViewId>, impl Fn() -> [f64; 2]) {
+        let offsets = [(); 2].map(|_| Rc::new(Cell::new(0.0)));
+        let scroll = |content: Stack, height: f64, offset: &Rc<Cell<f64>>| {
+            let offset = offset.clone();
+            Scroll::new(content.style(|s| s.flex_col()))
+                .style(move |s| s.size(100.0, height).flex_shrink(0.0))
+                .on_event_stop(ScrollChanged::listener(), move |_, change| {
+                    offset.set(change.offset.y)
+                })
+        };
+        let root = TestRoot::new();
+        let stop = |_| Empty::new().style(|s| s.size(100.0, 20.0).keyboard_navigable());
+        let stops: Vec<_> = (0..10).map(stop).collect();
+        let ids = stops.iter().map(|stop| stop.view_id()).collect();
+        let inner = scroll(Stack::new().children(stops), 60.0, &offsets[1]);
+        let above = Empty::new().style(|s| s.size(100.0, 100.0).flex_shrink(0.0));
+        let content = Stack::new().children((above, inner));
+        let outer = scroll(content, 80.0, &offsets[0]);
+        let harness = HeadlessHarness::new_with_size(root, outer, 100.0, 80.0);
+        (harness, ids, move || [offsets[0].get(), offsets[1].get()])
+    }
+
+    #[test]
+    fn tab_scrolls_to_a_view_that_is_out_of_sight_and_no_further() {
+        let (mut harness, stops, offsets) = stops_in_two_scrolls();
+        // The outer one shows 80: at first none of the stops.
+        for (n, expected) in [[40.0, 0.0], [60.0, 0.0], [80.0, 0.0], [80.0, 20.0]]
+            .into_iter()
+            .enumerate()
+        {
+            press_tab(&mut harness);
+            harness.rebuild();
+            assert!(harness.is_focused(stops[n]));
+            assert_eq!(offsets(), expected, "at stop {n}");
+        }
+    }
+
+    #[test]
+    fn an_arrow_key_scrolls_to_the_view_it_focuses() {
+        let (mut harness, stops, offsets) = stops_in_two_scrolls();
+        press_tab(&mut harness);
+        for _ in 0..3 {
+            let down = Key::Named(NamedKey::ArrowDown);
+            harness.key_down(down, Code::ArrowDown, Modifiers::ALT);
+            harness.rebuild();
+        }
+        assert!(harness.is_focused(stops[3]));
+        assert_eq!(offsets(), [80.0, 20.0]);
+    }
+
+    #[test]
+    fn a_focus_that_no_key_moved_scrolls_nothing() {
+        let (mut harness, stops, offsets) = stops_in_two_scrolls();
+        stops[5].request_focus();
+        harness.rebuild();
+        assert!(harness.is_focused(stops[5]));
+        assert_eq!(offsets(), [0.0, 0.0], "asked for");
+        // A part of the first stop is out of sight below.
+        stops[0].scroll_to(Some(Rect::new(0.0, 0.0, 100.0, 10.0)));
+        let above = stops[0]
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        above.scroll_to(Some(Rect::new(0.0, 30.0, 100.0, 110.0)));
+        harness.rebuild();
+        assert_eq!(offsets(), [30.0, 0.0]);
+        harness.pointer_down(50.0, 75.0);
+        harness.pointer_up(50.0, 75.0);
+        harness.rebuild();
+        assert!(harness.is_focused(stops[0]), "a press moves the focus");
+        assert_eq!(offsets(), [30.0, 0.0], "pressed");
+    }
+
+    #[test]
+    fn tab_scrolls_a_view_larger_than_its_scroll_no_further_than_to_its_nearer_edge() {
+        // In a scroll of 100 by 100: where it is, and where Tab leaves it.
+        for (from, expected) in [
+            ((0.0, 0.0), (300.0, 300.0)),
+            ((250.0, 250.0), (300.0, 300.0)),
+            ((450.0, 550.0), (450.0, 550.0)),
+            ((750.0, 450.0), (700.0, 450.0)),
+            ((950.0, 950.0), (700.0, 700.0)),
+        ] {
+            let root = TestRoot::new();
+            let shown = Rc::new(Cell::new((0.0, 0.0)));
+            let of_scroll = shown.clone();
+            let large = Empty::new().style(|s| s.size(500.0, 500.0).keyboard_navigable());
+            let id = large.view_id();
+            let content = Stack::new()
+                .children((large,))
+                .style(|s| s.size(1100.0, 1100.0).padding(300.0));
+            let scroll = Scroll::new(content)
+                .scroll_to(move || Some(from.into()))
+                .style(|s| s.size(100.0, 100.0))
+                .on_event_stop(ScrollChanged::listener(), move |_, change| {
+                    of_scroll.set((change.offset.x, change.offset.y))
+                });
+            let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+            harness.settle().unwrap();
+            assert_eq!(shown.get(), from);
+            press_tab(&mut harness);
+            harness.settle().unwrap();
+            assert!(harness.is_focused(id));
+            assert_eq!(shown.get(), expected, "from {from:?}");
+        }
+    }
+
+    #[cfg(feature = "editor")]
+    #[test]
+    fn tab_into_an_editor_leaves_its_text_where_it_is_scrolled() {
+        use floem_reactive::{SignalGet, SignalUpdate};
+        let root = TestRoot::new();
+        let editor = crate::views::TextEditor::new("a line\n".repeat(50));
+        let ed = editor.editor().clone();
+        let editor = editor.style(|s| s.size(200.0, 100.0));
+        let mut harness = HeadlessHarness::new_with_size(root, editor, 200.0, 100.0);
+        harness.settle().unwrap();
+        ed.scroll_to.set(Some(peniko::kurbo::Vec2::new(0.0, 450.0)));
+        harness.settle().unwrap();
+        let scrolled = ed.viewport.get_untracked();
+        assert_eq!(scrolled.y0, 450.0);
+        press_tab(&mut harness);
+        harness.settle().unwrap();
+        assert!(harness.is_ime_allowed(), "the editor has the focus");
+        assert_eq!(ed.viewport.get_untracked(), scrolled);
+    }
+
+    #[cfg(feature = "editor")]
+    #[test]
+    fn tab_into_a_scrolled_editor_shows_it_in_the_scroll_around_it() {
+        use floem_reactive::{SignalGet, SignalUpdate};
+        let root = TestRoot::new();
+        let editor = crate::views::TextEditor::new("a line\n".repeat(50));
+        let ed = editor.editor().clone();
+        let editor = editor.style(|s| s.size(200.0, 60.0).flex_shrink(0.0));
+        let above = Empty::new().style(|s| s.size(200.0, 300.0).flex_shrink(0.0));
+        let content = Stack::new()
+            .children((above, editor))
+            .style(|s| s.flex_col());
+        let offset = Rc::new(Cell::new(0.0));
+        let of_outer = offset.clone();
+        let outer = Scroll::new(content)
+            .style(|s| s.size(200.0, 100.0))
+            .on_event_stop(ScrollChanged::listener(), move |_, change| {
+                of_outer.set(change.offset.y)
+            });
+        let mut harness = HeadlessHarness::new_with_size(root, outer, 200.0, 100.0);
+        harness.settle().unwrap();
+        ed.scroll_to.set(Some(peniko::kurbo::Vec2::new(0.0, 450.0)));
+        harness.settle().unwrap();
+        assert_eq!((offset.get(), ed.viewport.get_untracked().y0), (0.0, 450.0));
+        press_tab(&mut harness);
+        harness.settle().unwrap();
+        assert!(harness.is_ime_allowed(), "the editor has the focus");
+        assert_eq!(
+            (offset.get(), ed.viewport.get_untracked().y0),
+            (260.0, 450.0)
+        );
+    }
+
+    #[test]
+    fn a_scroll_view_is_scrolled_to_in_the_one_around_it() {
+        let (mut harness, stops, offsets) = stops_in_two_scrolls();
+        let inner = stops[0].parent().unwrap().parent().unwrap();
+        inner.scroll_to(None);
+        harness.rebuild();
+        assert_eq!(offsets(), [80.0, 0.0]);
     }
 
     #[test]

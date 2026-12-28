@@ -250,6 +250,8 @@ pub struct WindowState {
     /// Whether the pointer is in the window. If not, nothing is under its last place.
     pub(crate) pointer_is_inside: bool,
     pub(crate) keyboard_navigation: bool,
+    /// Whether the scroll that is asked for shows what a key gave the focus.
+    pub(crate) scrolls_to_focus: bool,
     /// The last focus request or clear since the last style pass, applied after that pass.
     pub(crate) pending_focus: Option<PendingFocus>,
     /// Views whose style makes them a restore scope.
@@ -391,6 +393,7 @@ impl WindowState {
             ),
             pointer_is_inside: false,
             keyboard_navigation: false,
+            scrolls_to_focus: false,
             pending_focus: None,
             restore_scopes: FxHashSet::default(),
             focus_scope_records: SmallVec::new(),
