@@ -1465,8 +1465,7 @@ impl WindowHandle {
         }
     }
 
-    /// Paints the window as the last pass left it, so call [`Self::process_update_no_paint`] first:
-    /// a view that was replaced since is still in its place, and what it shows can be gone.
+    /// [`Self::paint`]s the window.
     ///
     /// Returns whether the frame is on its way to the screen. One that was
     /// lost is still asked for.
@@ -1544,7 +1543,15 @@ impl WindowHandle {
         self.painted_request = false;
     }
 
+    /// Paints the views as the last pass over them left them. Call
+    /// [`Self::process_update_no_paint`] first, for a frame that shows what is there now.
     pub fn paint(&mut self) -> FinishedFrame {
+        // What replaces a child or takes away a row ends its scope at once, and its view stays in
+        // place until this. Painted before, it reads signals that are gone.
+        if self.has_update_messages() {
+            self.process_update_messages();
+            Application::request_update();
+        }
         self.window_state.work.paints += 1;
         // Create GlobalPaintCx (global/shared state)
         let mut cx = crate::paint::GlobalPaintCx {
@@ -2864,7 +2871,8 @@ mod tests {
 
     #[test]
     fn a_paint_shows_what_is_there_now_and_no_view_that_is_gone() {
-        let cases: [(&str, fn(&mut WindowHandle)); 5] = [
+        type Paint = fn(&mut WindowHandle);
+        let cases: [(&str, Paint); 5] = [
             ("the first frame", |window| {
                 window.window_state.request_paint = true;
                 window.init_renderer();
@@ -2893,6 +2901,51 @@ mod tests {
                 "{case}: {painted:?}"
             );
         }
+    }
+
+    /// What is in its place has no layout yet.
+    #[test]
+    fn a_paint_with_no_pass_before_it_leaves_out_a_view_that_is_gone() {
+        let (mut window, painted) = window_with_a_view_replaced();
+        window.paint();
+        assert!(painted.take().is_empty());
+        window.process_update();
+        window.paint();
+        assert_eq!(painted.take(), ["new"]);
+    }
+
+    /// A listener hears of the end of a pass right before the frame is painted.
+    #[test]
+    fn a_view_replaced_at_the_end_of_a_pass_is_not_painted() {
+        let painted = Rc::new(RefCell::new(Vec::new()));
+        let shows = RwSignal::new(0);
+        let log = painted.clone();
+        let (mut window, _) = window_that_loses_its_frames_of(move || {
+            crate::views::Stack::new()
+                .children_from(
+                    move || shows.get(),
+                    move |n| {
+                        let (log, n) = (log.clone(), RwSignal::new(n));
+                        crate::views::Canvas::new(move |_, _| {
+                            log.borrow_mut().push(n.get_untracked());
+                        })
+                        .style(|s| s.size(20.0, 20.0))
+                    },
+                )
+                .on_event_cont(listener::UpdatePhaseComplete, move |_, _| {
+                    if shows.get_untracked() == 1 {
+                        shows.set(2);
+                    }
+                })
+                .into_any()
+        });
+        shows.set(1);
+        window.window_state.request_paint = true;
+        window.init_renderer();
+        assert!(!painted.borrow().contains(&1), "{painted:?}");
+        window.process_update();
+        window.paint();
+        assert_eq!(painted.borrow().last(), Some(&2));
     }
 
     #[test]
