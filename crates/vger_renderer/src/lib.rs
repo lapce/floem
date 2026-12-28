@@ -1435,7 +1435,7 @@ mod tests {
     #[ignore = "needs a GPU adapter"]
     fn a_box_is_drawn_as_its_transform_puts_it() {
         let (device, queue, mut vger) = gpu_vger();
-        let shape = Rect::new(-30., -10., 30., 10.);
+        let centered = Rect::new(-30., -10., 30., 10.);
         let middle = Affine::translate((50., 50.));
         let wide = middle * Affine::rotate(0.5) * Affine::scale_non_uniform(1.2, 0.8);
         let transforms = [
@@ -1451,10 +1451,16 @@ mod tests {
             ("scaled and turned", wide),
         ];
         let skewed = middle * Affine::scale_non_uniform(1.2, 0.8) * Affine::rotate(0.5);
-        assert!(!draw_box(&mut vger, skewed, shape, |_, _, _| panic!(
+        assert!(!draw_box(&mut vger, skewed, centered, |_, _, _| panic!(
             "not a box"
         )));
-        for (what, transform) in transforms {
+        // Beside the point that it turns about, where a mirror puts it on the other side.
+        let beside = Rect::new(-30., -10., 12., 7.);
+        let shapes = [centered, beside];
+        for ((what, transform), shape) in transforms
+            .into_iter()
+            .flat_map(|transform| shapes.map(|shape| (transform, shape)))
+        {
             for width in [None, Some(4.0)] {
                 vger.begin(SIZE as f32, SIZE as f32, 1.0);
                 let red = vger.color_paint(floem_vger_rs::Color::new(1., 0., 0., 1.));
@@ -1473,7 +1479,10 @@ mod tests {
                     for x in 0..SIZE {
                         let at = transform.inverse() * Point::new(x as f64 + 0.5, y as f64 + 0.5);
                         // How far `at` is out of the box, by the edge it is furthest out of.
-                        let out = (at.x.abs() - 30.).max(at.y.abs() - 10.);
+                        let out = (shape.x0 - at.x)
+                            .max(at.x - shape.x1)
+                            .max(shape.y0 - at.y)
+                            .max(at.y - shape.y1);
                         let out =
                             width.map_or(out, |width: f32| out.abs() - f64::from(width) / 2.0);
                         if out.abs() > 1.5 {
@@ -1589,6 +1598,26 @@ mod tests {
                     assert!(compared > 50, "{shape} {what}: {compared} pixels");
                 }
             }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn a_stroked_box_has_the_corners_of_its_join() {
+        let (device, queue, mut vger) = gpu_vger();
+        let boxed = Rect::new(30., 30., 70., 70.);
+        for (join, is_square) in [
+            (Join::Miter, true),
+            (Join::Round, false),
+            (Join::Bevel, false),
+        ] {
+            vger.begin(SIZE as f32, SIZE as f32, 1.0);
+            let stroke = Stroke::new(20.0).with_join(join);
+            let red = BrushRef::from(css::RED);
+            stroke_shape(&mut vger, Affine::IDENTITY, &boxed, red, &stroke);
+            let image = render_to_image(&device, &queue, &mut vger, SIZE, SIZE).expect("an image");
+            assert_eq!(drawn(&image, 21, 50), Some(true), "{join:?}: an edge");
+            assert_eq!(drawn(&image, 21, 21), Some(is_square), "{join:?}: a corner");
         }
     }
 

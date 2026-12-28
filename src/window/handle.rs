@@ -156,6 +156,9 @@ pub(crate) struct WindowHandle {
     /// The window menu as the platform installed it, kept alive while it is installed.
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     native_window_menu: Option<muda::Menu>,
+    /// Whether the menu bar has yet to get `native_window_menu` as it is now.
+    #[cfg(target_os = "macos")]
+    native_window_menu_changed: bool,
     live_resize_until: Option<Instant>,
     title: String,
     #[cfg(feature = "accessibility")]
@@ -466,6 +469,8 @@ impl WindowHandle {
             closing: false,
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             native_window_menu: None,
+            #[cfg(target_os = "macos")]
+            native_window_menu_changed: false,
             live_resize_until: None,
             title,
             #[cfg(feature = "accessibility")]
@@ -1120,12 +1125,20 @@ impl WindowHandle {
         }
     }
 
+    /// Puts the window's menu in the menu bar, if the bar showed `another` until now or the menu
+    /// has changed.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn show_menu_in_bar(&mut self, another: bool) {
+        let changed = mem::take(&mut self.native_window_menu_changed);
+        if (another || changed)
+            && let Some(native) = &self.native_window_menu
+        {
+            native.init_for_nsapp();
+        }
+    }
+
     pub(crate) fn focused(&mut self, focused: bool) {
         if focused {
-            #[cfg(target_os = "macos")]
-            if let Some(native) = &self.native_window_menu {
-                native.init_for_nsapp();
-            }
             self.event(Event::Window(WindowEvent::FocusGained));
         } else {
             // Their releases go to another window.
@@ -2015,7 +2028,9 @@ impl WindowHandle {
                         if !self.headless {
                             let native = crate::platform::native_menu::to_muda(&menu);
                             #[cfg(target_os = "macos")]
-                            native.init_for_nsapp();
+                            {
+                                self.native_window_menu_changed = true;
+                            }
                             #[cfg(target_os = "windows")]
                             self.init_menu_for_windows(&native);
                             self.native_window_menu = Some(native);
@@ -2919,6 +2934,26 @@ mod tests {
 
         crate::Window::current().set_ime_cursor_area(Point::new(10.0, 10.0), Size::new(1.0, 16.0));
         window_handle.process_update_messages();
+    }
+
+    #[test]
+    fn an_input_method_is_told_its_place_again_on_a_screen_of_another_scale() {
+        let root_id = ViewId::new_root();
+        set_current_root(root_id);
+        let view = Empty::new().style(|s| s.size(100.0, 100.0));
+        let mut handle = WindowHandle::new_headless(root_id, view, Size::new(800.0, 600.0), 1.0);
+        let window = Arc::new(crate::window::MockWindow::with_ime());
+        handle.window = window.clone();
+        let asked = crate::Window::current();
+        asked.set_ime_allowed(true);
+        asked.set_ime_cursor_area(Point::new(10.0, 10.0), Size::new(1.0, 16.0));
+        handle.process_update_messages();
+        window.take_told();
+        handle.os_scale(2.0);
+        let told = window.take_told();
+        let updates: Vec<_> = told.iter().filter(|t| t.starts_with("Update")).collect();
+        assert_eq!(updates.len(), 1, "{told:?}");
+        assert!(updates[0].contains(" x: 10.0"), "{told:?}");
     }
 
     #[test]
@@ -6078,6 +6113,8 @@ mod menu_tests {
             let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
             harness.rebuild();
             if files {
+                // The system may leave the pointer where it was.
+                harness.pointer_move(150.0, 150.0);
                 let paths = vec!["/a.txt".into()];
                 harness.with_window(|window| window.file_drag_start(paths, Point::new(10.0, 10.0)));
             } else {
