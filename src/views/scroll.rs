@@ -1191,8 +1191,26 @@ impl Scroll {
         self.jump_to(new_offset);
     }
 
-    /// Scrolls to an element, and returns where it is in the content.
-    fn do_scroll_to_element(&mut self, scroll_to: ScrollTo) -> Option<Rect> {
+    /// Scrolls as little as shows `rect`. One larger than the view fills it then, and is left where
+    /// it is if it does already.
+    fn show_nearest(&mut self, rect: Rect) {
+        let view = self.id.local_content_rect().size();
+        let nearest = |at: f64, view: f64, from: f64, to: f64| {
+            let to = to - view;
+            at.clamp(from.min(to), from.max(to))
+        };
+        let at = self.end();
+        let to = Vec2::new(
+            nearest(at.x, view.width, rect.x0, rect.x1),
+            nearest(at.y, view.height, rect.y0, rect.y1),
+        );
+        if to != at {
+            self.jump_to(to);
+        }
+    }
+
+    /// Where an element is in the content.
+    fn rect_of(&self, scroll_to: ScrollTo) -> Option<Rect> {
         let child_element_id = self.child.element_id();
         let box_tree = self.id.box_tree();
         let mut box_tree = box_tree.borrow_mut();
@@ -1211,16 +1229,12 @@ impl Scroll {
         let target_world_rect = target_transform.transform_rect_bbox(target_local_rect);
         let child_world_origin = child_transform * Point::ZERO;
 
-        let target_rect = Rect::new(
+        Some(Rect::new(
             target_world_rect.x0 - child_world_origin.x,
             target_world_rect.y0 - child_world_origin.y,
             target_world_rect.x1 - child_world_origin.x,
             target_world_rect.y1 - child_world_origin.y,
-        );
-        drop(box_tree);
-
-        self.do_ensure_visible(target_rect);
-        Some(target_rect)
+        ))
     }
 
     fn set_positions(&mut self) {
@@ -1335,7 +1349,9 @@ impl View for Scroll {
                 }
                 ScrollState::Tell => return self.tell(),
                 ScrollState::ScrollToElement(id) => {
-                    self.do_scroll_to_element(ScrollTo { id, rect: None });
+                    if let Some(rect) = self.rect_of(ScrollTo { id, rect: None }) {
+                        self.do_ensure_visible(rect);
+                    }
                 }
             }
             self.id.request_box_tree_update_for_view();
@@ -1396,11 +1412,12 @@ impl View for Scroll {
         }
 
         if let Some(scroll_to) = ScrollTo::extract(&cx.event) {
-            let Some(rect) = self.do_scroll_to_element(*scroll_to) else {
+            let Some(rect) = self.rect_of(*scroll_to) else {
                 return EventPropagation::Continue;
             };
             let view = self.id.local_content_rect();
             if cx.window_state.scrolls_to_focus {
+                self.show_nearest(rect);
                 let shown = rect - self.end() + view.origin().to_vec2();
                 // Told anew, as the box of what this one has scrolled is yet to move.
                 self.id.add_update_message(UpdateMessage::ScrollTo {
@@ -1410,6 +1427,7 @@ impl View for Scroll {
                 });
                 return EventPropagation::Stop;
             }
+            self.do_ensure_visible(rect);
             let visible_rect = Rect::from_origin_size(self.end().to_point(), view.size());
             return if visible_rect.contains_rect(rect) {
                 EventPropagation::Stop

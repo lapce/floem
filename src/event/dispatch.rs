@@ -3371,6 +3371,60 @@ mod tests {
     }
 
     #[test]
+    fn tab_scrolls_a_view_larger_than_its_scroll_no_further_than_to_its_nearer_edge() {
+        // In a scroll of 100 by 100: where it is, and where Tab leaves it.
+        for (from, expected) in [
+            ((0.0, 0.0), (300.0, 300.0)),
+            ((250.0, 250.0), (300.0, 300.0)),
+            ((450.0, 550.0), (450.0, 550.0)),
+            ((750.0, 450.0), (700.0, 450.0)),
+            ((950.0, 950.0), (700.0, 700.0)),
+        ] {
+            let root = TestRoot::new();
+            let shown = Rc::new(Cell::new((0.0, 0.0)));
+            let of_scroll = shown.clone();
+            let large = Empty::new().style(|s| s.size(500.0, 500.0).keyboard_navigable());
+            let id = large.view_id();
+            let content = Stack::new()
+                .children((large,))
+                .style(|s| s.size(1100.0, 1100.0).padding(300.0));
+            let scroll = Scroll::new(content)
+                .scroll_to(move || Some(from.into()))
+                .style(|s| s.size(100.0, 100.0))
+                .on_event_stop(ScrollChanged::listener(), move |_, change| {
+                    of_scroll.set((change.offset.x, change.offset.y))
+                });
+            let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
+            harness.settle().unwrap();
+            assert_eq!(shown.get(), from);
+            press_tab(&mut harness);
+            harness.settle().unwrap();
+            assert!(harness.is_focused(id));
+            assert_eq!(shown.get(), expected, "from {from:?}");
+        }
+    }
+
+    #[cfg(feature = "editor")]
+    #[test]
+    fn tab_into_an_editor_leaves_its_text_where_it_is_scrolled() {
+        use floem_reactive::{SignalGet, SignalUpdate};
+        let root = TestRoot::new();
+        let editor = crate::views::TextEditor::new("a line\n".repeat(50));
+        let ed = editor.editor().clone();
+        let editor = editor.style(|s| s.size(200.0, 100.0));
+        let mut harness = HeadlessHarness::new_with_size(root, editor, 200.0, 100.0);
+        harness.settle().unwrap();
+        ed.scroll_to.set(Some(peniko::kurbo::Vec2::new(0.0, 450.0)));
+        harness.settle().unwrap();
+        let scrolled = ed.viewport.get_untracked();
+        assert_eq!(scrolled.y0, 450.0);
+        press_tab(&mut harness);
+        harness.settle().unwrap();
+        assert!(harness.is_ime_allowed(), "the editor has the focus");
+        assert_eq!(ed.viewport.get_untracked(), scrolled);
+    }
+
+    #[test]
     fn a_scroll_view_is_scrolled_to_in_the_one_around_it() {
         let (mut harness, stops, offsets) = stops_in_two_scrolls();
         let inner = stops[0].parent().unwrap().parent().unwrap();
