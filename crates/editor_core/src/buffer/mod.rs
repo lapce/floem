@@ -16,7 +16,7 @@ use floem_rope::{
 };
 
 use crate::{
-    cursor::CursorMode,
+    cursor::{Cursor, CursorMode},
     editor::EditType,
     indent::{IndentStyle, auto_detect_indent_style},
     line_ending::{LineEnding, LineEndingDetermination},
@@ -84,6 +84,8 @@ pub struct Buffer {
     tombstones: Rope,
     this_edit_type: EditType,
     last_edit_type: EditType,
+    /// Where the last edit that had a cursor left it, moved along by the edits after it.
+    left_at: Option<Cursor>,
 
     indent_style: IndentStyle,
     line_ending: LineEnding,
@@ -132,6 +134,7 @@ impl Buffer {
 
             this_edit_type: EditType::Other,
             last_edit_type: EditType::Other,
+            left_at: None,
             indent_style: IndentStyle::DEFAULT_INDENT,
             line_ending,
         }
@@ -158,6 +161,7 @@ impl Buffer {
     }
 
     pub fn set_cursor_after(&mut self, cursor: CursorMode) {
+        self.left_at = Some(Cursor::new(cursor.clone(), None, None));
         if let Some(rev) = self.revs.last_mut() {
             rev.cursor_after = Some(cursor);
         }
@@ -226,6 +230,22 @@ impl Buffer {
 
     pub fn set_line_ending(&mut self, line_ending: LineEnding) {
         self.line_ending = line_ending;
+    }
+
+    /// Ends the undo step if the cursor of the edit to come is not where the last one left it: it
+    /// was moved in between, and what is typed there is a step of its own.
+    pub(crate) fn begin_edit_at(&mut self, cursor: &Cursor) {
+        let moved = |left: &Cursor| {
+            let left = left.regions_iter().map(|(start, end, _)| (start, end));
+            !left.eq(cursor.regions_iter().map(|(start, end, _)| (start, end)))
+        };
+        let goes_on = matches!(
+            self.last_edit_type,
+            EditType::InsertChars | EditType::Delete
+        );
+        if goes_on && self.left_at.as_ref().is_some_and(moved) {
+            self.reset_edit_type();
+        }
     }
 
     pub fn reset_edit_type(&mut self) {
@@ -351,6 +371,9 @@ impl Buffer {
         new_deletes_from_union: Subset,
     ) -> InvalLines {
         self.rev_counter += 1;
+        if let Some(cursor) = &mut self.left_at {
+            cursor.apply_delta(delta);
+        }
 
         let (iv, newlen) = delta.summary();
         let old_logical_end_line = self.text.line_of_offset(iv.end) + 1;
