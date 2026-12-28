@@ -788,6 +788,7 @@ impl WindowHandle {
             return None;
         }
         self.process_update_no_paint();
+        self.finish_updates();
         let previous = self.window_state.capture.replace(CaptureState::default());
         let image = self.paint().captured();
         self.window_state.capture = previous;
@@ -1470,6 +1471,7 @@ impl WindowHandle {
     /// Returns whether the frame is on its way to the screen. One that was
     /// lost is still asked for.
     fn paint_frame(&mut self) -> bool {
+        self.finish_updates();
         self.window_state.request_paint = false;
         let frame = self.paint();
         #[cfg(feature = "accessibility")]
@@ -1513,10 +1515,9 @@ impl WindowHandle {
     /// Paints a headless window's frame if one was requested, as [`Self::render_frame`] paints a
     /// real window's. A paint requested while painting waits for the next call.
     pub(crate) fn paint_headless_frame(&mut self) {
-        if self.headless
-            && self.paints_headless_frames
-            && mem::take(&mut self.window_state.request_paint)
-        {
+        if self.headless && self.paints_headless_frames && self.window_state.request_paint {
+            self.finish_updates();
+            self.window_state.request_paint = false;
             self.painted_request = true;
             self.record_frame();
         }
@@ -1595,6 +1596,7 @@ impl WindowHandle {
 
     pub(crate) fn capture(&mut self) -> Capture {
         self.process_update_no_paint();
+        self.finish_updates();
         // Capture the view before we run `style` and `layout` to catch missing `request_style`` or
         // `request_layout` flags.
         let root = CapturedView::capture(self.id, &mut self.window_state);
@@ -1828,6 +1830,17 @@ impl WindowHandle {
     pub(crate) fn process_update_no_paint(&mut self) {
         if !self.process_update_budgeted(Instant::now(), Duration::MAX) {
             Application::request_update();
+        }
+    }
+
+    /// Runs a pass for what the end of the last one brought, so that the frame has it in its
+    /// place. A listener can bring something at each end, so what is left after a few passes waits.
+    fn finish_updates(&mut self) {
+        for _ in 0..3 {
+            if !self.has_update_messages() {
+                return;
+            }
+            self.process_update_no_paint();
         }
     }
 
@@ -2914,9 +2927,12 @@ mod tests {
         assert_eq!(painted.take(), ["new"]);
     }
 
-    /// A listener hears of the end of a pass right before the frame is painted.
-    #[test]
-    fn a_view_replaced_at_the_end_of_a_pass_is_not_painted() {
+    /// The number that each paint shows, and its width.
+    type Painted = Rc<RefCell<Vec<(i32, f64)>>>;
+
+    /// A window whose view is replaced by the next number at the end of each pass, up to `last`,
+    /// and what each paint shows with its width.
+    fn window_that_replaces_at_the_end_of_a_pass(last: i32) -> (WindowHandle, Painted) {
         let painted = Rc::new(RefCell::new(Vec::new()));
         let shows = RwSignal::new(0);
         let log = painted.clone();
@@ -2925,27 +2941,66 @@ mod tests {
                 .children_from(
                     move || shows.get(),
                     move |n| {
-                        let (log, n) = (log.clone(), RwSignal::new(n));
-                        crate::views::Canvas::new(move |_, _| {
-                            log.borrow_mut().push(n.get_untracked());
+                        let (log, shown) = (log.clone(), RwSignal::new(n));
+                        crate::views::Canvas::new(move |_, size| {
+                            log.borrow_mut().push((shown.get_untracked(), size.width));
                         })
-                        .style(|s| s.size(20.0, 20.0))
+                        .style(move |s| s.size(20.0 + f64::from(n), 20.0))
                     },
                 )
                 .on_event_cont(listener::UpdatePhaseComplete, move |_, _| {
-                    if shows.get_untracked() == 1 {
-                        shows.set(2);
+                    let n = shows.get_untracked();
+                    if (1..last).contains(&n) {
+                        shows.set(n + 1);
                     }
                 })
                 .into_any()
         });
         shows.set(1);
         window.window_state.request_paint = true;
-        window.init_renderer();
-        assert!(!painted.borrow().contains(&1), "{painted:?}");
-        window.process_update();
-        window.paint();
-        assert_eq!(painted.borrow().last(), Some(&2));
+        (window, painted)
+    }
+
+    /// A listener hears of the end of a pass right before the frame is painted.
+    #[test]
+    fn a_view_that_the_end_of_a_pass_puts_in_is_in_that_frame() {
+        type Paint = fn(&mut WindowHandle);
+        let cases: [(&str, Paint); 6] = [
+            ("the first frame", |window| window.init_renderer()),
+            ("a frame of the clock", |window| window.tick(Instant::now())),
+            ("a frame of the system's own", |window| {
+                window.redraw_requested(Instant::now());
+            }),
+            ("a screenshot", |window| {
+                window.screenshot();
+            }),
+            ("the inspector's", |window| {
+                window.capture();
+            }),
+            ("a frame without a screen", |window| {
+                window.headless = true;
+                window.paints_headless_frames = true;
+                window.tick(Instant::now());
+            }),
+        ];
+        for (case, paint) in cases {
+            let (mut window, painted) = window_that_replaces_at_the_end_of_a_pass(2);
+            paint(&mut window);
+            // The inspector paints twice.
+            let mut painted = painted.take();
+            painted.dedup();
+            assert_eq!(painted, [(2, 22.0)], "{case}");
+        }
+    }
+
+    #[test]
+    fn a_view_that_is_replaced_at_the_end_of_every_pass_ends_no_frame() {
+        let (mut window, painted) = window_that_replaces_at_the_end_of_a_pass(20);
+        for _ in 0..20 {
+            window.window_state.request_paint = true;
+            window.tick(Instant::now());
+        }
+        assert_eq!(painted.borrow().last(), Some(&(20, 40.0)));
     }
 
     #[test]
