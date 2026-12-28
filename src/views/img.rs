@@ -45,8 +45,10 @@ impl ImageLayoutData {
         _object_fit: ObjectFit,
     ) -> Box<MeasureFn> {
         Box::new(
-            move |known_dimensions, _available_space, _node_id, _style, _measure_ctx| {
+            move |known_dimensions, _available_space, _node_id, _style, measure_ctx| {
                 use taffy::*;
+
+                measure_ctx.stays_in_box();
 
                 let data = layout_data.borrow();
                 let natural_width = data.natural_width as f32;

@@ -453,6 +453,7 @@ struct ScrollTrack {
     box_tree: Rc<RefCell<BoxTree>>,
     axis: Axis,
     style: ScrollTrackStyle,
+    track_start: f64,
     track_length: f64,
 }
 
@@ -467,6 +468,7 @@ impl ScrollTrack {
             box_tree,
             axis,
             style: Default::default(),
+            track_start: 0.0,
             track_length: 0.0,
         }
     }
@@ -498,7 +500,7 @@ impl ScrollTrack {
                 let viewport = parent_id.local_content_rect();
                 let content_size = scrolled_size(parent_id);
 
-                let pos_val = pos.get_coord(self.axis);
+                let pos_val = pos.get_coord(self.axis) - self.track_start;
                 let viewport_size = viewport.size().get_coord(self.axis);
                 let content_size_val = content_size.get_coord(self.axis);
 
@@ -555,6 +557,7 @@ impl ScrollTrack {
             return;
         }
 
+        self.track_start = full_rect.origin().to_vec2().get_coord(self.axis);
         self.track_length = bar.track_length;
         let rect = bar.rect(self.axis, full_rect, 0.0, bar.track_length);
         self.box_tree
@@ -590,12 +593,14 @@ impl BarPlace {
     fn rect(&self, axis: Axis, full_rect: Rect, start: f64, length: f64) -> Rect {
         match axis {
             Axis::Vertical => {
-                let x1 = full_rect.width() - self.inset;
-                Rect::new(x1 - self.thickness, start, x1, start + length)
+                let x1 = full_rect.x1 - self.inset;
+                let y0 = full_rect.y0 + start;
+                Rect::new(x1 - self.thickness, y0, x1, y0 + length)
             }
             Axis::Horizontal => {
-                let y1 = full_rect.height() - self.inset;
-                Rect::new(start, y1 - self.thickness, start + length, y1)
+                let y1 = full_rect.y1 - self.inset;
+                let x0 = full_rect.x0 + start;
+                Rect::new(x0, y1 - self.thickness, x0 + length, y1)
             }
         }
     }
@@ -1235,7 +1240,7 @@ impl Scroll {
             self.id.request_semantics();
         }
         let viewport = self.id.local_content_rect();
-        let full_rect = self.id.local_rect();
+        let full_rect = self.id.local_padding_rect();
         let content_size = (viewport.size().to_vec2() + self.max_scroll()).to_size();
         let thickness = self.scroll_style.scrollbar_width().0;
         let v_inset = self.scroll_style.vertical_bar_inset().0;
@@ -1750,16 +1755,19 @@ mod tests {
 
     use dpi::PhysicalPosition;
     use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
-    use peniko::kurbo::{Point, Rect};
+    use peniko::kurbo::{Point, Rect, Size};
 
-    use super::{HorizontalInset, Scroll, ScrollChanged, ScrollCustomStyle, VerticalInset};
-    use crate::ElementId;
+    use super::{
+        HorizontalInset, Scroll, ScrollChanged, ScrollCustomStyle, Style, VerticalInset,
+        scrolled_size,
+    };
     use crate::event::{ScrollDelta, ScrollPhase, ScrollSource, listener};
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::platform::Duration;
     use crate::view::ParentView;
     use crate::view::{View, ViewId};
-    use crate::views::{Decorators, Empty, Stack};
+    use crate::views::{Checkbox, Decorators, Empty, Stack, Svg, img_dynamic};
+    use crate::{AnyView, ElementId, IntoView};
 
     /// A 100x100 scroll view's id and its bars' element ids.
     struct Bars {
@@ -1902,6 +1910,43 @@ mod tests {
         let bars = Bars::of(&scroll);
         let _harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 100.0);
         assert_eq!(bars.rect(bars.h_track).x1, 100.0, "horizontal track end");
+    }
+
+    #[test]
+    fn the_bars_of_a_scroll_view_with_a_border_are_inside_the_border() {
+        let (mut harness, bars) = scroll_over(|s| {
+            s.border_left(1.0)
+                .border_top(2.0)
+                .border_right(3.0)
+                .border_bottom(4.0)
+                .padding(5.0)
+                .scrollbar_width(8.0)
+        });
+        let track = Rect::new(89.0, 2.0, 97.0, 96.0);
+        assert_eq!(bars.rect(bars.v_track), track, "vertical track");
+        let track = Rect::new(1.0, 88.0, 89.0, 96.0);
+        assert_eq!(bars.rect(bars.h_track), track, "horizontal track");
+        assert_eq!(bars.rect(bars.v_handle).y0, 2.0, "vertical handle at rest");
+        assert_eq!(
+            bars.rect(bars.h_handle).x0,
+            1.0,
+            "horizontal handle at rest"
+        );
+
+        // The handle's middle goes to a press on the track.
+        for at in [60.0, 40.0] {
+            harness.click(93.0, at);
+            harness.rebuild();
+            let handle = bars.rect(bars.v_handle).center().y;
+            assert!((handle - at).abs() <= 1.0, "{handle}, not {at}");
+        }
+        harness.scroll_down(50.0, 50.0, 1000.0);
+        harness.rebuild();
+        assert_eq!(
+            bars.rect(bars.v_handle).y1,
+            96.0,
+            "vertical handle at the end"
+        );
     }
 
     #[test]
@@ -3274,6 +3319,85 @@ mod tests {
         assert_eq!(view.offsets(Duration::from_secs(1)), [0.0; 0]);
         view.turn(100.0);
         assert!(view.frame() < 440.0, "the next one glides");
+    }
+
+    /// What a scroll view of 100x50 scrolls over, with `view` in a row of its own.
+    fn scrolled_over(view: impl FnOnce() -> AnyView) -> Size {
+        let root = TestRoot::new();
+        let row = Stack::new().children(view()).style(|s| s.items_start());
+        let scroll = Scroll::new(row).style(|s| s.size(100.0, 50.0));
+        let id = View::id(&scroll);
+        let mut harness = HeadlessHarness::new_with_size(root, scroll, 100.0, 50.0);
+        harness.rebuild();
+        scrolled_size(id)
+    }
+
+    #[test]
+    fn a_picture_is_scrolled_over_as_far_as_its_box_goes() {
+        const PICTURE: &str = r##"<svg width="200" height="100" viewBox="0 0 200 100" xmlns="http://www.w3.org/2000/svg"><path d="M0 0H200V100H0Z" fill="#000000"/></svg>"##;
+        let pixels = peniko::ImageData {
+            data: vec![0_u8; 200 * 100 * 4].into(),
+            format: peniko::ImageFormat::Rgba8,
+            alpha_type: peniko::ImageAlphaType::Alpha,
+            width: 200,
+            height: 100,
+        };
+        let image = move || peniko::ImageBrush::new(pixels.clone());
+        type Made = Box<dyn Fn() -> AnyView>;
+        let pictures: [(&str, Made); 2] = [
+            (
+                "an image",
+                Box::new(move || img_dynamic(image.clone()).into_any()),
+            ),
+            ("an svg", Box::new(|| Svg::new(PICTURE).into_any())),
+        ];
+        type Styled = fn(Style) -> Style;
+        let boxes: [(&str, Styled, (f64, f64)); 7] = [
+            ("smaller", |s| s.size(40.0, 20.0), (100.0, 50.0)),
+            ("narrower", |s| s.size(40.0, 80.0), (100.0, 80.0)),
+            ("lower", |s| s.size(150.0, 20.0), (150.0, 50.0)),
+            ("its own size", |s| s, (200.0, 100.0)),
+            ("larger", |s| s.size(300.0, 150.0), (300.0, 150.0)),
+            (
+                "smaller, with a border",
+                |s| s.size(40.0, 20.0).border(3.0).padding(4.0),
+                (100.0, 50.0),
+            ),
+            ("no larger than", |s| s.max_size(120.0, 60.0), (120.0, 60.0)),
+        ];
+        for (what, picture) in &pictures {
+            for (name, own, (width, height)) in boxes {
+                let found = scrolled_over(|| picture().style(own).into_any());
+                assert_eq!(found, Size::new(width, height), "{what}, {name}");
+            }
+            let found = scrolled_over(|| {
+                Stack::vertical()
+                    .children(picture().style(|s| s.height(20.0)))
+                    .style(|s| s.width(60.0))
+                    .into_any()
+            });
+            assert_eq!(found, Size::new(100.0, 50.0), "{what}, stretched");
+        }
+        let checkbox = || Checkbox::new(true).icon(PICTURE).into_any();
+        assert_eq!(scrolled_over(checkbox), Size::new(100.0, 50.0));
+    }
+
+    #[test]
+    fn a_view_that_measures_more_than_its_box_is_scrolled_to_its_end() {
+        struct Drawn(ViewId);
+        impl View for Drawn {
+            fn id(&self) -> ViewId {
+                self.0
+            }
+            fn measure(&mut self, _cx: &mut crate::view::MeasureCx) -> Option<Size> {
+                Some(Size::new(200.0, 100.0))
+            }
+        }
+        let drawn = || {
+            let small = Drawn(ViewId::new()).style(|s| s.size(40.0, 20.0));
+            small.into_any()
+        };
+        assert_eq!(scrolled_over(drawn), Size::new(200.0, 100.0));
     }
 
     #[test]

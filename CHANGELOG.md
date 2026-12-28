@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.3.0] - 2026-12-27
+## [0.3.0] - 2026-12-28
 
 [What changed](https://github.com/lapce/floem/compare/v0.2.0...v0.3.0)
 
@@ -90,6 +90,7 @@
 - Focus moves to a view around it when the focused view is hidden or removed [#1272](https://github.com/lapce/floem/pull/1272).
 - `Application::quit` closes the windows first, and `WillTerminate` comes on every platform [#1239](https://github.com/lapce/floem/pull/1239) [#1320](https://github.com/lapce/floem/pull/1320).
 - Text with no font family is drawn in the platform's own font [#1186](https://github.com/lapce/floem/pull/1186).
+- A `text_overflow` holds for the labels inside a view too, not only for a label it is set on [#1040](https://github.com/lapce/floem/pull/1040).
 - Bold text in a font that has no bold is drawn thicker, as in Chrome. The Skia and Vello renderers draw it at the font's own weight [#1380](https://github.com/lapce/floem/pull/1380).
 - On macOS text is as thick as macOS draws its own, which goes by its size and color. It had one amount for all. `WindowConfig::font_embolden` still takes such an amount, now in logical pixels and grown to the left as to the right, and `FontEmbolden::Platform` is the default. The Skia renderer asks macOS for the same [#1382](https://github.com/lapce/floem/pull/1382).
 - `ease_in` and the other curves are CSS's [#1155](https://github.com/lapce/floem/pull/1155).
@@ -171,6 +172,7 @@
 - A removed view's cleanup runs before its signals go [#1225](https://github.com/lapce/floem/pull/1225), also when its window closes [#1213](https://github.com/lapce/floem/pull/1213) or when it goes before it was attached [#1370](https://github.com/lapce/floem/pull/1370), and a message still on its way to it does no harm [#1306](https://github.com/lapce/floem/pull/1306).
 - With several windows, what a view asks of its window reaches that window [#1317](https://github.com/lapce/floem/pull/1317). `Window::move_by` and `set_outer_bounds` do what they say [#1315](https://github.com/lapce/floem/pull/1315).
 - A context menu on Linux opens its submenus [#735](https://github.com/lapce/floem/pull/735). Letting go of the button that opened it chooses no item [#1415](https://github.com/lapce/floem/pull/1415). When it closes, the focus is back where it was [#1430](https://github.com/lapce/floem/pull/1430).
+- What is asked of the app before it is made comes through once it runs: a theme, a window, a timer [#1452](https://github.com/lapce/floem/pull/1452).
 - A timer that is cancelled does not run, and a debounced action is not lost [#1322](https://github.com/lapce/floem/pull/1322).
 - An image, a gradient and a stroke are drawn as given: curves [#834](https://github.com/lapce/floem/pull/834) [#839](https://github.com/lapce/floem/pull/839), clipped and transformed text [#842](https://github.com/lapce/floem/pull/842), svgs at their size and in their color [#740](https://github.com/lapce/floem/pull/740) [#797](https://github.com/lapce/floem/pull/797) [#886](https://github.com/lapce/floem/pull/886) [#1208](https://github.com/lapce/floem/pull/1208), a dropdown's arrow on Vello [#831](https://github.com/lapce/floem/pull/831), glyphs with ligatures [#939](https://github.com/lapce/floem/pull/939) and right-to-left text [#922](https://github.com/lapce/floem/pull/922).
 - The edge of a box, a border or a line on a whole pixel is sharp on the GPU, and two boxes that touch show no line of what is behind them [#1384](https://github.com/lapce/floem/pull/1384).
@@ -180,8 +182,10 @@
 - A window does not flash white when it opens [#702](https://github.com/lapce/floem/pull/702).
 - A border alike on all sides fills the corners of a square box. They were rounded off. With vger a border on some sides of a round box follows its corners [#1437](https://github.com/lapce/floem/pull/1437).
 - vger draws a box that is rotated as it is, and cuts it off by the box around a rotated clip. It drew it upright, as it still does text, images and svgs [#1437](https://github.com/lapce/floem/pull/1437).
+- The tiny-skia renderer draws text as see-through as its color. It drew it solid [#1441](https://github.com/lapce/floem/pull/1441).
 - vger draws a linear gradient from where the shape is, at its scale. It counted from the corner of the window in pixels of the screen [#1446](https://github.com/lapce/floem/pull/1446).
 - vger fills each part of a path, and by the nonzero rule. It took a path of several parts for one, and left out what a path went around twice. See [Layout and styles](docs/upgrading-to-0.3.md#layout-and-styles) [#1437](https://github.com/lapce/floem/pull/1437).
+- `AppEvent::WillTerminate` comes on macOS when the system asks the app to quit, as from the Dock or at a logout. An app that keeps its state then lost that of every window but the last [#1450](https://github.com/lapce/floem/pull/1450).
 - A window with `transparent(true)` shows what is behind it, with vger and vello, where the system can. It was black on macOS [#1437](https://github.com/lapce/floem/pull/1437).
 - A screenshot has the right colors where something is half transparent and nothing is behind it, with vger and vello [#1437](https://github.com/lapce/floem/pull/1437).
 

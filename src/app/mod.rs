@@ -123,6 +123,9 @@ fn headless_sink(thread: ThreadId) -> Option<Arc<AppSink>> {
 
 thread_local! {
     pub(crate) static APP_UPDATE_EVENTS: RefCell<Vec<AppUpdateEvent>> = Default::default();
+    /// Whether macOS is ending the app. It closes the windows one by one, and nothing else runs.
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) static ENDED_BY_SYSTEM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[derive(Debug)]
@@ -221,9 +224,10 @@ pub fn launch<V: IntoView + 'static>(app_view: impl FnOnce() -> V + 'static) {
 pub enum AppEvent {
     /// The app is about to end, while its windows and state still exist. Sent before floem ends
     /// its event loop, once per run: on [`Application::quit`], or when the last window closes with
-    /// [`AppConfig::exit_on_close`] set, before that window's `Closed` event. On Android it is
-    /// also sent each time winit destroys the app's surfaces. An exit floem does not start, such
-    /// as the platform ending the process, sends nothing.
+    /// [`AppConfig::exit_on_close`] set, before that window's `Closed` event. On macOS also when
+    /// the system asks the app to quit, as from the Dock or at a logout, if it has a window open.
+    /// On Android it is also sent each time winit destroys the app's surfaces. Another exit that
+    /// floem does not start, such as the platform ending the process, sends nothing.
     WillTerminate,
     Reopen {
         has_visible_windows: bool,
@@ -564,7 +568,8 @@ impl Application {
     /// `on_cleanup` actions run. No window is asked, so no `WindowCloseRequested` listener runs.
     ///
     /// What waits to be done then is dropped: a timer, a window to open, a request to a window.
-    /// So is what is asked for while the windows close. It can be called from any thread.
+    /// So is what is asked for while the windows close. It can be called from any thread. Before
+    /// the application is made it does nothing.
     pub fn quit() {
         Application::send_proxy_event(UserEvent::QuitApp);
     }
@@ -610,6 +615,7 @@ impl Application {
         self.running = Some(Running {
             _deliveries: host_deliveries(),
         });
+        Self::request_what_was_queued();
         let event_loop = self.event_loop.take().unwrap();
         let _ = event_loop.run_app(Box::new(self));
     }
@@ -658,6 +664,15 @@ impl Application {
         match headless_sink(std::thread::current().id()) {
             Some(sink) => f(&sink.events_queued),
             None => f(&APP_EVENTS_QUEUED),
+        }
+    }
+
+    /// Requests an update for what was asked before there was an app to wake. The request made then
+    /// went nowhere, and would hold back every later one.
+    fn request_what_was_queued() {
+        Self::clear_update_posted();
+        if app_requests_queued() {
+            Self::request_update();
         }
     }
 

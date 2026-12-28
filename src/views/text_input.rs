@@ -5,7 +5,6 @@ use std::rc::Rc;
 
 use floem_reactive::{RwSignal, SignalGet, SignalUpdate};
 use peniko::kurbo::Point;
-use taffy::AvailableSpace;
 use ui_events::keyboard::{Key, KeyState, KeyboardEvent, Modifiers, NamedKey};
 
 use super::Decorators;
@@ -286,20 +285,22 @@ fn fit(edit: &mut TextEdit, width: f32) -> bool {
     fits
 }
 
+/// What a field that nothing gives a width is as wide as.
+const NO_WIDTH: &str = "WWWWWWWWWW";
+
 fn add_text_node(id: ViewId, edit: Rc<RefCell<TextEdit>>) -> taffy::NodeId {
     let measured = edit.clone();
     let overflows = Cell::new(None);
     let width = Cell::new(0.0);
     let context = LayoutNodeCx::Custom {
-        measure: Box::new(move |known, available, node, _style, cx| {
+        measure: Box::new(move |known, _available, node, _style, cx| {
             cx.needs_finalization(node);
             let mut edit = measured.borrow_mut();
             edit.set_width(None);
             let text = edit.lines().size();
-            let width = known.width.unwrap_or(match available.width {
-                AvailableSpace::Definite(width) => width,
-                AvailableSpace::MinContent | AvailableSpace::MaxContent => text.width as f32,
-            });
+            let width = known
+                .width
+                .unwrap_or_else(|| edit.lines().width_of(NO_WIDTH) as f32);
             taffy::Size {
                 // Room for the caret behind the text.
                 width: width + 1.0,
@@ -494,6 +495,40 @@ mod tests {
                 expected.replace_range(selected.clone(), "X");
                 assert_eq!(buffer.get_untracked(), expected, "{text:?} at {letter}");
             }
+        }
+    }
+
+    #[test]
+    fn a_field_that_nothing_gives_a_width_has_room_for_ten_letters_whatever_its_text() {
+        type Styled = fn(crate::style::Style) -> crate::style::Style;
+        let width = |text: &str, around: Styled, own: Styled| {
+            let root = TestRoot::new();
+            let input = TextInput::new(text.to_string())
+                .style(move |s| own(s.padding(0.0).border(0.0).flex_shrink(1.0)));
+            let id = input.view_id();
+            let edit = input.edit.clone();
+            let view = Stack::new()
+                .children(input)
+                .style(move |s| around(s.width(400.0)));
+            let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+            harness.rebuild();
+            let ten = edit.borrow().lines().width_of("W") * 10.0;
+            (harness.layout_rect_in_parent(id).width(), ten)
+        };
+        let long = "some words ".repeat(20);
+        for text in ["", "a", &long] {
+            let row: Styled = |s| s.items_start();
+            let column: Styled = |s| s.flex_col().items_start();
+            for around in [row, column] {
+                let (given, ten) = width(text, around, |s| s);
+                assert!((ten..ten * 1.05).contains(&given), "{given}, not {ten}");
+            }
+            let given = |around, own| width(text, around, own).0;
+            assert_eq!(given(row, |s| s.width(50.0)), 50.0, "its own width");
+            assert_eq!(given(row, |s| s.flex_grow(1.0)), 400.0, "grown");
+            assert_eq!(given(|s| s.flex_col(), |s| s), 400.0, "stretched");
+            let shrunk = given(|s| s.width(60.0), |s| s.min_width(0.0));
+            assert_eq!(shrunk, 60.0, "shrunk");
         }
     }
 

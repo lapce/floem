@@ -1,4 +1,4 @@
-use parley::style::FontWeight as FontWeightProp;
+use parley::style::{FontWeight as FontWeightProp, OverflowWrap, WordBreak};
 use peniko::color::palette;
 use peniko::kurbo::{Affine, Stroke};
 use peniko::{Brush, Color};
@@ -580,8 +580,12 @@ define_builtin_props!(
 
     /// Controls how overflowed text content is handled.
     ///
-    /// Determines whether text wraps or gets clipped.
-    TextOverflowProp text_overflow {}: TextOverflow { inherited } = TextOverflow::NoWrap(NoWrapOverflow::Clip),
+    /// Text breaks where its view is given less width than it needs, inside a word that is longer
+    /// than the view too. [`text_wrap`](Style::text_wrap) says when that is.
+    TextOverflowProp text_overflow {}: TextOverflow { inherited } = TextOverflow::Wrap {
+        overflow_wrap: OverflowWrap::BreakWord,
+        word_break: WordBreak::Normal,
+    },
 
     /// Sets text alignment within the view.
     ///

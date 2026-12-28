@@ -713,6 +713,8 @@ The passes a view had to write itself are gone, and what is left has fewer argum
 | `cx.paint_children(id)`, `cx.paint_view(id)` | take it out: Floem paints the children after the view |
 | `id.request_style()` | `id.request_style(StyleReason::style_pass())` |
 
+`event_capture` is called for the views around the one an event goes to, and not for that one, where 0.2 called `event_before_children` for it too. So a view takes its own events, such as a click on it, in `event`.
+
 In a match on `Event`, from `floem::event`, the variants are grouped:
 
 | 0.2 | 0.3 |
@@ -784,6 +786,7 @@ fn main() {
 - A border without a color has the text color of its view. It used to be black, and still is where no text color is set. Set `border_color` for another.
 - An svg takes only its own color. It used to take the text color of the view around it. Set `color` or `svg_color` on the svg.
 - `active` styles hold for as long as the button is held. They used to go when the pointer left the view.
+- An image that has only its width given, or that a column stretches, keeps its proportions and gets the height for it. It had its own height and was squeezed. Set both for another shape.
 - With vger, `cx.fill` fills all that a path goes around, by the nonzero rule as its docs say and the other renderers do. It left out what the path went around twice, such as the middle of a five-pointed star drawn in one line. For a hole, as in a ring, the inner part goes the other way round: `path.extend(inner.to_path(0.1).reverse_subpaths())`. Where two parts of one path only touch, vger lets their common edge show a little.
 - `5.minutes()` is 5 minutes. For a whole number it used to be 5 seconds.
 - A selected `RadioButton` has the selected state in styles, so a rule of the app's for it starts to work.
@@ -822,7 +825,7 @@ fn main() {
 - A `Scroll` shows its content on whole pixels of the screen, and `on_scroll` tells the place that shows.
 - At the end of an inner scroll view the wheel no longer moves the outer one in the same gesture. The next one does.
 - With Shift held the wheel goes sideways on every system. It did on macOS only.
-- `Application::quit()` closes the windows: each hears `WindowClosed`, and the `on_cleanup` of its views runs. An app that forgets a window on `WindowClosed` can tell a quit by `AppEvent::WillTerminate`, which comes before.
+- `Application::quit()` closes the windows: each hears `WindowClosed`, and the `on_cleanup` of its views runs. An app that forgets a window on `WindowClosed` can tell a quit by `AppEvent::WillTerminate`, which comes before. On macOS it comes before a quit from the Dock and a logout too.
 
 ### Text inputs
 

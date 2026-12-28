@@ -334,6 +334,10 @@ name = "native_menu"
 harness = false
 
 [[test]]
+name = "before_the_app"
+harness = false
+
+[[test]]
 name = "display_link"
 harness = false
 

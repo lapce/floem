@@ -92,6 +92,7 @@ impl HeadlessApp {
             );
             headless.hold_window_clocks();
         }
+        super::Application::request_what_was_queued();
         headless.pump();
         headless
     }
@@ -1718,6 +1719,66 @@ pub(crate) mod tests {
         harnesses[0].settle().unwrap();
         assert_eq!(*log.borrow(), ON_QUIT[1..]);
         assert!(harnesses.iter().all(HeadlessHarness::is_window_closed));
+    }
+
+    /// An app with the windows a and b that macOS ends, as it does: winit closes one by one.
+    /// `at_the_end` runs in the listener. Returns what was heard.
+    fn ended_by_macos(at_the_end: impl Fn() + 'static) -> Vec<String> {
+        let log = Log::default();
+        let heard = log.clone();
+        let mut app = Application::new_headless(AppConfig::default().exit_on_close(false))
+            .on_event(move |event| {
+                if let crate::AppEvent::WillTerminate = event {
+                    heard.borrow_mut().push("terminate".into());
+                    at_the_end();
+                }
+            });
+        for name in ["a", "b"] {
+            let log = log.clone();
+            app = app.open_window(
+                move |_| {
+                    let (closed, cleaned) = (log.clone(), log.clone());
+                    Empty::new()
+                        .on_event_cont(listener::WindowClosed, move |_, _| {
+                            closed.borrow_mut().push(format!("{name} closed"));
+                        })
+                        .on_cleanup(move || cleaned.borrow_mut().push(format!("{name} cleaned")))
+                },
+                None,
+            );
+        }
+        let mut app = app.run_headless();
+        app.settle().unwrap();
+        crate::app::ENDED_BY_SYSTEM.set(true);
+        for window in app.windows() {
+            app.send_window_event(window, winit::event::WindowEvent::Destroyed);
+        }
+        crate::app::ENDED_BY_SYSTEM.set(false);
+        log.take()
+    }
+
+    const ENDED: [&str; 5] = [
+        "terminate",
+        "a closed",
+        "a cleaned",
+        "b closed",
+        "b cleaned",
+    ];
+
+    #[test]
+    fn an_app_that_macos_ends_hears_will_terminate_once_before_its_windows_close() {
+        assert_eq!(ended_by_macos(|| {}), ENDED);
+    }
+
+    #[test]
+    fn a_window_asked_for_as_macos_ends_the_app_changes_nothing_for_the_others() {
+        let opens = || {
+            Window::open(|_| Empty::new(), None);
+        };
+        assert_eq!(ended_by_macos(opens), ENDED);
+        assert_eq!(ended_by_macos(Application::quit), ENDED);
+        let closes = || Window::current().close();
+        assert_eq!(ended_by_macos(closes), ENDED);
     }
 
     #[test]
@@ -3580,6 +3641,56 @@ pub(crate) mod tests {
         app.settle().unwrap();
         choose_first_window_menu_item(&mut app);
         assert_eq!(ran.get(), 1);
+    }
+
+    fn app_that_stays() -> Application {
+        Application::new_headless(AppConfig::default().exit_on_close(false))
+    }
+
+    #[test]
+    fn a_theme_set_before_the_app_is_made_is_that_of_its_windows() {
+        for theme in [Theme::Dark, Theme::Light] {
+            Application::set_global_theme(theme);
+            let mut app = app_that_stays()
+                .open_window(|_| Empty::new(), None)
+                .run_headless();
+            let theme_of = |window| Window::from(window).theme();
+            assert_eq!(theme_of(app.windows()[0]), Some(theme));
+            Window::open(|_| Empty::new(), None);
+            app.settle().unwrap();
+            assert_eq!(theme_of(app.windows()[1]), Some(theme));
+        }
+    }
+
+    #[test]
+    fn a_window_asked_for_before_the_app_is_made_opens_as_it_runs() {
+        Window::open(|_| Empty::new(), None);
+        let app = app_that_stays().run_headless();
+        assert_eq!(app.windows().len(), 1);
+    }
+
+    #[test]
+    fn a_timer_asked_for_before_the_app_is_made_runs() {
+        let ran = Rc::new(Cell::new(false));
+        let run = ran.clone();
+        Timer::after(Duration::from_millis(20), move || run.set(true));
+        let mut app = app_that_stays().run_headless();
+        app.advance_clock(Duration::from_millis(30));
+        assert!(ran.get());
+    }
+
+    #[test]
+    fn a_window_menu_set_before_the_app_is_made_is_there() {
+        Window::open(
+            |window| {
+                window.set_menu(crate::Menu::new().item("Run", |item| item));
+                Empty::new()
+            },
+            None,
+        );
+        let app = app_that_stays().run_headless();
+        let menu = app.window_menu(app.windows()[0]).expect("the menu");
+        assert_eq!(menu.items().len(), 1);
     }
 
     /// A menu with one of each kind of item, every field set.

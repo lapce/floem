@@ -9,7 +9,10 @@ use crate::{
     view::{FinalizeFn, MeasureFn},
 };
 
-use super::{Alignment, Attrs, AttrsList, TextBoxEdge, TextLayout, TextSelection, TextWrapMode};
+use super::{
+    Alignment, Attrs, AttrsList, OverflowWrap, TextBoxEdge, TextLayout, TextSelection,
+    TextWrapMode, WordBreak,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AvailableLayoutKind {
@@ -67,7 +70,10 @@ impl TextLayoutState {
             available_layout_kind: None,
             attrs_list: AttrsList::new(Attrs::new()),
             text_align: None,
-            text_overflow: TextOverflow::NoWrap(NoWrapOverflow::Clip),
+            text_overflow: TextOverflow::Wrap {
+                overflow_wrap: OverflowWrap::BreakWord,
+                word_break: WordBreak::Normal,
+            },
             text_box_edge: TextBoxEdge::LineBox,
             text_center_edge: TextBoxEdge::LineBox,
             last_overflow_state: None,
@@ -465,12 +471,32 @@ impl TextLayoutState {
     }
 
     /// Where the text sits in a content box of `content`'s size, of a view styled `style`, as
-    /// if it were that view's only layout child: growing to fill the line when aligned.
+    /// if it were that view's only layout child: as wide as the box when aligned.
     pub(crate) fn place(&mut self, style: &taffy::Style, content: taffy::Size<f32>) -> Rect {
-        let grow = if self.text_align.is_some() { 1.0 } else { 0.0 };
-        super::lone_child_rect(style, content, grow, &mut |known, available| {
+        let aligned = self.text_align.is_some();
+        let grow = if aligned { 1.0 } else { 0.0 };
+        let mut rect = super::lone_child_rect(style, content, grow, &mut |known, available| {
             self.measure(known, available)
-        })
+        });
+        if aligned && rect.width() < f64::from(content.width) {
+            (rect.x0, rect.x1) = (0.0, f64::from(content.width));
+        }
+        rect
+    }
+
+    /// The room to measure the text in where `available` is. Text that wraps breaks where its view
+    /// is given less than it needs, and asks for all it needs.
+    fn asked_room(
+        &self,
+        known_width: Option<f32>,
+        mut available: taffy::Size<taffy::AvailableSpace>,
+    ) -> taffy::Size<taffy::AvailableSpace> {
+        let wraps = matches!(self.text_overflow, TextOverflow::Wrap { .. });
+        let min_content = available.width == taffy::AvailableSpace::MinContent;
+        if wraps && known_width.is_none() && min_content {
+            available.width = taffy::AvailableSpace::MaxContent;
+        }
+        available
     }
 
     /// The content size of a view styled `style` whose only layout child is this text, given
@@ -481,6 +507,7 @@ impl TextLayoutState {
         bounds: super::ContentBounds,
         available: taffy::Size<taffy::AvailableSpace>,
     ) -> taffy::Size<f32> {
+        let available = self.asked_room(bounds.known.width, available);
         let grow = if self.text_align.is_some() { 1.0 } else { 0.0 };
         super::lone_child_content_size(style, bounds, available, grow, &mut |known, available| {
             self.measure(known, available)
@@ -492,9 +519,9 @@ impl TextLayoutState {
         Box::new(
             move |known_dimensions, available_space, node_id, _style, measure_ctx| {
                 measure_ctx.needs_finalization(node_id);
-                layout_data
-                    .borrow_mut()
-                    .measure(known_dimensions, available_space)
+                let mut layout_data = layout_data.borrow_mut();
+                let available = layout_data.asked_room(known_dimensions.width, available_space);
+                layout_data.measure(known_dimensions, available)
             },
         )
     }
