@@ -1910,6 +1910,9 @@ mod tests {
         assert_eq!(a.selected(), 13..13);
         disabled.set(true);
         a.text.set(lines(30));
+        handle.select_all();
+        a.harness.rebuild();
+        assert_eq!(a.selected(), 0..end(&a));
         handle.move_to_end();
         a.harness.rebuild();
         assert_eq!(a.selected(), end(&a)..end(&a), "disabled");
