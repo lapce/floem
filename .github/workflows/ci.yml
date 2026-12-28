@@ -147,3 +147,54 @@ jobs:
       - name: Run clippy on floem_rope with all its features
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: cargo clippy -p floem_rope --all-features -- --deny warnings
+
+  public-api:
+    name: Public API
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          # The commit and what it was merged into.
+          fetch-depth: 2
+
+      - name: Find the crates that changed
+        id: changed
+        shell: bash
+        run: |
+          crates=$(cargo metadata --no-deps --format-version 1 |
+            jq -r '.workspace_root as $root | .packages[] | select(.publish != []) |
+              "\(.name) \(.manifest_path | ltrimstr($root + "/") | rtrimstr("Cargo.toml"))"' |
+            while read -r name folder; do
+              git diff --quiet HEAD^1 HEAD -- "${folder}src" "${folder}Cargo.toml" && continue
+              if cargo info --quiet --registry crates-io "$name" > /dev/null; then
+                echo "$name"
+              else
+                echo "::warning::$name is not compared: crates.io has no release of it" >&2
+              fi
+            done)
+          echo "crates=$(echo $crates)" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        if: steps.changed.outputs.crates != ''
+        run: |
+          sudo apt-get -y update
+          sudo apt-get -y install clang libwayland-dev libxkbcommon-x11-dev pkg-config libvulkan-dev libxcb-shape0-dev libxcb-xfixes0-dev libgtk-3-dev
+
+      - name: Update toolchain
+        if: steps.changed.outputs.crates != ''
+        run: rustup update --no-self-update
+
+      - name: Install cargo-semver-checks
+        if: steps.changed.outputs.crates != ''
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-semver-checks
+
+      - name: Compare with the last release
+        # What floem has on macOS or Windows alone is not seen here.
+        if: steps.changed.outputs.crates != ''
+        env:
+          CRATES: ${{ steps.changed.outputs.crates }}
+        run: cargo semver-checks $(printf -- '-p %s ' $CRATES)
