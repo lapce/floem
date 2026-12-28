@@ -359,6 +359,10 @@ name = "edit_keys"
 harness = false
 
 [[test]]
+name = "open_files"
+harness = false
+
+[[test]]
 name = "dashboard_checks"
 path = "benches/dashboard_checks.rs"
 

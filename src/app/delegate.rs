@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{NSApplication, NSApplicationDelegate, NSApplicationTerminateReply};
 use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSURL};
 
@@ -83,9 +83,7 @@ fn file_paths(urls: &NSArray<NSURL>) -> Vec<PathBuf> {
 /// Has macOS give the app the files that are to be opened with it. Called before the app runs.
 pub(crate) fn set_file_app_delegate() {
     let mtm = MainThreadMarker::new().unwrap();
-    let delegate = FileAppDelegate::new(mtm);
-    let app = NSApplication::sharedApplication(mtm);
-    app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    set_delegate(mtm, FileAppDelegate::new(mtm));
 }
 
 impl AppDelegate {
@@ -96,11 +94,19 @@ impl AppDelegate {
 
 pub(crate) fn set_app_delegate() {
     let mtm = MainThreadMarker::new().unwrap();
-    let delegate = AppDelegate::new(mtm);
+    set_delegate(mtm, AppDelegate::new(mtm));
+}
+
+fn set_delegate<T>(mtm: MainThreadMarker, delegate: Retained<T>)
+where
+    T: NSApplicationDelegate + Message,
+{
     // Important: Call `sharedApplication` after `EventLoop::new`,
     // doing it before is not yet supported.
     let app = NSApplication::sharedApplication(mtm);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    // The application, which lasts as long as the process, holds it weakly.
+    std::mem::forget(delegate);
 }
 
 #[cfg(test)]
