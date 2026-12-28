@@ -14,13 +14,7 @@ use floem::prelude::*;
 use floem::window::{Theme, Window, WindowConfig};
 use floem::{Application, Timer};
 
-const TESTS: [(&str, fn()); 2] = [
-    (
-        "a_theme_a_window_and_a_timer_asked_for_before_the_app_come_through",
-        a_theme_a_window_and_a_timer,
-    ),
-    ("a_quit_asked_for_before_the_app_ends_it", a_quit),
-];
+const NAME: &str = "a_theme_a_window_and_a_timer_asked_for_before_the_app_come_through";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -29,33 +23,21 @@ fn main() {
     if has("--ignored") && !ignored {
         return;
     }
-    let named = |name: &str| args.iter().any(|arg| arg == name);
-    let asked = |name: &str| named(name) || TESTS.iter().all(|(other, _)| !named(other));
-    let tests: Vec<_> = TESTS.into_iter().filter(|(name, _)| asked(name)).collect();
-    let alone = tests.len() == 1;
-    let mut failed = false;
-    for (name, run) in tests {
-        if has("--list") {
-            println!("{name}: test");
-        } else if ignored {
-            println!("test {name} ... ignored, needs FLOEM_TEST_BACKEND=window");
-        } else if alone {
-            end_if_it_stands_still(name);
-            run();
-            println!("test {name} ... ok");
-        } else {
-            // An app takes the whole process.
-            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-            failed |= !child.args(["--exact", name]).status().unwrap().success();
-        }
+    if has("--list") {
+        println!("{NAME}: test");
+    } else if ignored {
+        println!("test {NAME} ... ignored, needs FLOEM_TEST_BACKEND=window");
+    } else {
+        end_if_it_stands_still();
+        a_theme_a_window_and_a_timer();
+        println!("test {NAME} ... ok");
     }
-    assert!(!failed, "a test failed");
 }
 
-fn end_if_it_stands_still(name: &'static str) {
+fn end_if_it_stands_still() {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(20));
-        eprintln!("{name}: the app stands still");
+        eprintln!("{NAME}: the app stands still");
         std::process::exit(1);
     });
 }
@@ -100,11 +82,4 @@ fn a_theme_a_window_and_a_timer() {
         )
         .run();
     assert!(ran.get());
-}
-
-fn a_quit() {
-    Application::quit();
-    Application::new()
-        .open_window(|_| Empty::new(), config())
-        .run();
 }

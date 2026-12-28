@@ -314,8 +314,6 @@ pub(crate) enum AppUpdateEvent {
     MenuAction {
         action_id: MenuId,
     },
-    /// A quit asked for before there was an app to send it to.
-    Quit,
     ThemeChanged {
         theme: Theme,
         /// The roots of the windows that have it queued among what else they are told.
@@ -570,7 +568,8 @@ impl Application {
     /// `on_cleanup` actions run. No window is asked, so no `WindowCloseRequested` listener runs.
     ///
     /// What waits to be done then is dropped: a timer, a window to open, a request to a window.
-    /// So is what is asked for while the windows close. It can be called from any thread.
+    /// So is what is asked for while the windows close. It can be called from any thread. Before
+    /// the application is made it does nothing.
     pub fn quit() {
         Application::send_proxy_event(UserEvent::QuitApp);
     }
@@ -629,7 +628,6 @@ impl Application {
     /// Sends `event` to the app running on `thread`: its headless app if it runs one, the event
     /// loop otherwise.
     pub(crate) fn send_proxy_event_to(thread: ThreadId, event: UserEvent) {
-        let is_quit = matches!(event, UserEvent::QuitApp);
         // Counted before it is sent, since the app can handle it at once.
         let send = |queued: &AtomicUsize, quit: &AtomicBool, sender: &Sender<UserEvent>| {
             // Known before the event comes, so that nothing else that waits is done first.
@@ -647,8 +645,6 @@ impl Application {
         } else if let Some((waker, sender)) = EVENT_LOOP_WAKER.lock().as_ref() {
             send(&APP_EVENTS_QUEUED, &APP_QUIT_ASKED, sender);
             waker.wake_up();
-        } else if is_quit {
-            APP_UPDATE_EVENTS.with_borrow_mut(|events| events.push(AppUpdateEvent::Quit));
         }
     }
 

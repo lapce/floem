@@ -3693,16 +3693,6 @@ pub(crate) mod tests {
         assert_eq!(menu.items().len(), 1);
     }
 
-    #[test]
-    fn an_app_asked_to_quit_before_it_is_made_ends_as_it_runs() {
-        Application::quit();
-        let app = app_that_stays()
-            .open_window(|_| Empty::new(), None)
-            .run_headless();
-        assert!(app.exited());
-        assert!(app.windows().is_empty());
-    }
-
     /// A menu with one of each kind of item, every field set.
     fn every_kind_of_item() -> crate::Menu {
         use crate::menu::{
