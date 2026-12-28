@@ -57,6 +57,8 @@ pub(crate) struct ApplicationHandle {
     pub(crate) timers: HashMap<Timer, PendingTimer>,
     pending_context_menus: Vec<PendingContextMenu>,
     pub(crate) listener: Rc<AppListener>,
+    /// What [`Application::on_open_files`] was given.
+    pub(crate) open_files: Option<Box<dyn Fn(Vec<std::path::PathBuf>)>>,
     /// The app is asked to quit: nothing asked of it from here on is done.
     pub(crate) quitting: bool,
     pub(crate) gpu_resources: Option<GpuResources>,
@@ -93,6 +95,7 @@ impl ApplicationHandle {
             timers: HashMap::new(),
             pending_context_menus: Vec::new(),
             listener: Rc::default(),
+            open_files: None,
             quitting: false,
             gpu_resources: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -142,6 +145,14 @@ impl ApplicationHandle {
                 self.listener.tell(AppEvent::Reopen {
                     has_visible_windows,
                 });
+                self.request_update();
+            }
+            UserEvent::OpenFiles { paths } => {
+                if let Some(action) = &self.open_files {
+                    crate::window::current::outside_windows(|| {
+                        Effect::batch(|| action(paths));
+                    });
+                }
                 self.request_update();
             }
             #[cfg(not(feature = "skia"))]

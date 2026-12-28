@@ -311,6 +311,9 @@ pub(crate) enum UserEvent {
     Reopen {
         has_visible_windows: bool,
     },
+    OpenFiles {
+        paths: Vec<std::path::PathBuf>,
+    },
     #[cfg(not(feature = "skia"))]
     GpuResourcesUpdate {
         window_id: WindowId,
@@ -572,6 +575,29 @@ impl Application {
     /// [`Window::current`] in it.
     pub fn on_event(mut self, action: impl Fn(AppEvent) + 'static) -> Self {
         self.handle.listener = AppListener::new(action);
+        self
+    }
+
+    /// Calls `action` with the files that the system asks the running app to open, as macOS does
+    /// for files that are opened with it in the Finder, dropped on its icon in the Dock, or named
+    /// after `open -a`. All files of one such request come in one call, folders among them. Those
+    /// that the app is started with come once its first windows are open. A file can be gone by
+    /// then.
+    ///
+    /// `action` takes the place of one that was set before. Like that of
+    /// [`on_event`](Self::on_event) it runs in no window, so there is no [`Window::current`] in
+    /// it.
+    ///
+    /// macOS offers an app only for the kinds of files that the `CFBundleDocumentTypes` of its
+    /// `Info.plist` name. An address that is no file's does not come here. Nor do the arguments
+    /// of the command line, on any system: `std::env::args` has them. On Linux and Windows, where
+    /// a file is opened by starting the program with it, `action` is never called.
+    pub fn on_open_files(mut self, action: impl Fn(Vec<std::path::PathBuf>) + 'static) -> Self {
+        #[cfg(target_os = "macos")]
+        if self.event_loop.is_some() {
+            delegate::set_file_app_delegate();
+        }
+        self.handle.open_files = Some(Box::new(action));
         self
     }
 
