@@ -1445,6 +1445,36 @@ mod tests {
     }
 
     #[test]
+    fn a_handle_tells_and_sets_what_is_selected_in_an_input() {
+        let root = TestRoot::new();
+        let value = RwSignal::new("one two".to_string());
+        let input = TextInput::new_rw(value).style(|s| s.width(60.0).height(30.0));
+        let (edit, handle, id) = (input.edit.clone(), input.handle(), input.view_id());
+        let shows = RwSignal::new(true);
+        let view = Stack::new().children_from(move || shows.get(), {
+            let input = std::cell::Cell::new(Some(input));
+            move |shows: bool| Vec::from_iter(shows.then(|| input.take().unwrap()))
+        });
+        let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+        harness.rebuild();
+        handle.select(4..7);
+        harness.rebuild();
+        assert_eq!(edit.borrow().field().selected().range(), 4..7);
+        assert_eq!(handle.selection(), 4..7);
+        value.set("one two three four five six".to_string());
+        handle.select(24..100);
+        harness.rebuild();
+        assert_eq!(handle.selection(), 24..27);
+        assert!(id.is_valid());
+        drop(edit);
+        shows.set(false);
+        harness.rebuild();
+        handle.select(1..2);
+        harness.rebuild();
+        assert_eq!(handle.selection(), 0..0, "it is gone");
+    }
+
+    #[test]
     fn a_dialog_that_closes_gives_an_input_the_focus_and_selects_nothing() {
         use crate::style::FocusScope;
         use crate::views::Empty;

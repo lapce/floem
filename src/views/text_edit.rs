@@ -6,10 +6,10 @@
 use std::any::Any;
 use std::cell::RefCell;
 use std::ops::Range;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use floem_editor_core::editor::EditType;
-use floem_reactive::Emitter;
+use floem_reactive::{Emitter, RwSignal, SignalGet, SignalUpdate};
 use floem_renderer::Renderer;
 use peniko::color::palette;
 use peniko::kurbo::{Point, Rect, Size};
@@ -120,7 +120,7 @@ struct Finger {
 }
 
 /// Edits a [`TextInput`](super::TextInput) or a [`TextArea`](super::TextArea) from outside of it,
-/// such as from a menu or a button.
+/// such as from a menu or a button, and tells what is selected in it.
 ///
 /// It comes from the field's `handle`, before the field goes into the views, and can be copied.
 ///
@@ -153,6 +153,7 @@ pub struct TextFieldHandle {
     field: ViewId,
     /// Comes to the field as a value does that is set beside it: in the order of the calls.
     asks: Emitter<KeyCommand>,
+    edit: RwSignal<Weak<RefCell<TextEdit>>>,
 }
 
 impl TextFieldHandle {
@@ -176,12 +177,48 @@ impl TextFieldHandle {
         self.ask(KeyCommand::SelectAll);
     }
 
+    /// Selects the text in `range`, which counts in bytes, and puts the caret at its end and into
+    /// view. An empty range puts the caret there alone.
+    ///
+    /// A range that reaches beyond the text ends with it, and one that begins or ends inside a
+    /// letter takes the whole letter in. What an input method has not committed becomes part of
+    /// the text before.
+    ///
+    /// Set beside a new value, it selects in that:
+    ///
+    /// ```rust
+    /// # use floem::prelude::*;
+    /// let comment = RwSignal::new(String::new());
+    /// let area = TextArea::new_rw(comment);
+    /// let handle = area.handle();
+    /// let bold = Button::new().children("Bold").on_click(move |_| {
+    ///     let selected = handle.selection();
+    ///     comment.update(|text| {
+    ///         text.insert_str(selected.end, "**");
+    ///         text.insert_str(selected.start, "**");
+    ///     });
+    ///     handle.select(selected.start + 2..selected.end + 2);
+    /// });
+    /// ```
+    pub fn select(&self, range: Range<usize>) {
+        self.ask(KeyCommand::Select(range));
+    }
+
+    /// The part of the text that is selected, in bytes, or an empty range where the caret is.
+    ///
+    /// It does not tell at which end the caret is. What was asked for just before is not in it
+    /// yet, and it is empty at 0 once the field is gone.
+    pub fn selection(&self) -> Range<usize> {
+        let edit = self
+            .edit
+            .try_get_untracked()
+            .and_then(|edit| edit.upgrade());
+        edit.map_or(0..0, |edit| edit.borrow().field.selected().range())
+    }
+
     /// Puts the caret at the end of the text.
     pub fn move_to_end(&self) {
-        self.ask(KeyCommand::Go {
-            motion: Motion::TextEnd,
-            select: false,
-        });
+        self.select(usize::MAX..usize::MAX);
     }
 
     /// Takes back the last step of what was edited.
@@ -256,7 +293,11 @@ impl TextEdit {
         };
         let mut edit = Self {
             id,
-            handle: TextFieldHandle { field: id, asks },
+            handle: TextFieldHandle {
+                field: id,
+                asks,
+                edit: RwSignal::new(Weak::new()),
+            },
             field: TextField::new(&text, one_line, style, None),
             one_line,
             changed_event,
@@ -281,7 +322,10 @@ impl TextEdit {
         };
         // `read_style` sets it only once a property is not at its default.
         edit.field.set_style(edit.text_style());
-        Rc::new(RefCell::new(edit))
+        let handle = edit.handle;
+        let edit = Rc::new(RefCell::new(edit));
+        handle.edit.set(Rc::downgrade(&edit));
+        edit
     }
 
     pub fn handle(&self) -> TextFieldHandle {
@@ -674,7 +718,7 @@ impl TextEdit {
     /// Does what a [`TextFieldHandle`] asks. Returns whether the view does after it what it does
     /// after an [`event`](Self::event).
     pub fn run_command(&mut self, cx: &mut UpdateCx<'_>, command: KeyCommand) -> bool {
-        let goes = matches!(command, KeyCommand::Go { .. });
+        let goes = matches!(command, KeyCommand::Select(_));
         let edits = !goes && !matches!(command, KeyCommand::Copy | KeyCommand::SelectAll);
         if edits && self.id.is_disabled() {
             return false;
@@ -897,6 +941,7 @@ impl TextEdit {
                 self.field.go(motion, select);
                 return before != (self.field.selected(), self.caret());
             }
+            KeyCommand::Select(range) => self.field.select(range),
             KeyCommand::SelectAll => self.field.select_all(),
             KeyCommand::Copy => self.copy(),
             KeyCommand::Cut => {

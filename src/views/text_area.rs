@@ -1623,7 +1623,7 @@ mod tests {
         let mut a = area(&lines(20), |area| area);
         a.focus();
         WRAPS.set(0);
-        a.harness.type_text("x");
+        a.queue(Key::Character("x".into()), NONE);
         a.key(NamedKey::Enter);
         a.key(NamedKey::ArrowDown);
         assert_eq!(WRAPS.get(), 0);
@@ -1917,6 +1917,125 @@ mod tests {
         a.harness.rebuild();
         assert_eq!(a.selected(), end(&a)..end(&a), "disabled");
         assert_eq!(told.get(), 0, "it changes nothing");
+    }
+
+    #[test]
+    fn a_handle_tells_and_sets_what_is_selected() {
+        use crate::reactive::Effect;
+        let told = Rc::new(Cell::new(0));
+        let mut handle = None;
+        let disabled = RwSignal::new(false);
+        let mut a = area("one two", |area| {
+            handle = Some(area.handle());
+            let told = told.clone();
+            area.style(move |s| s.set_disabled(disabled.get()))
+                .on_change(move |_| told.set(told.get() + 1))
+        });
+        let handle = handle.unwrap();
+        assert_eq!(handle.selection(), 0..0);
+        let select = |a: &mut Area, range: std::ops::Range<usize>| {
+            handle.select(range);
+            a.harness.rebuild();
+            assert_eq!(handle.selection(), a.selected());
+            handle.selection()
+        };
+        assert_eq!(select(&mut a, 4..7), 4..7, "without the focus");
+        a.focus();
+        assert_eq!(select(&mut a, 0..3), 0..3);
+        a.key_with(NamedKey::ArrowRight, Modifiers::SHIFT);
+        a.harness.rebuild();
+        assert_eq!(handle.selection(), 0..4, "the caret was at its end");
+        assert_eq!(select(&mut a, 2..2), 2..2);
+        assert_eq!(select(&mut a, 4..100), 4..7);
+        assert_eq!(select(&mut a, 100..200), 7..7);
+        assert_eq!(told.get(), 0, "it changes nothing");
+
+        // A flag is one letter of eight bytes, and the accent joins the letter before it.
+        a.text.set("e\u{301}\u{1f1e9}\u{1f1ea}x".to_string());
+        a.harness.rebuild();
+        for (asked, selected) in [
+            (0..3, 0..3),
+            (1..1, 0..0),
+            (2..2, 0..0),
+            (1..2, 0..3),
+            (3..4, 3..11),
+            (7..12, 3..12),
+            (11..12, 11..12),
+        ] {
+            assert_eq!(select(&mut a, asked.clone()), selected, "{asked:?}");
+        }
+
+        Effect::batch(|| {
+            a.text.set("**one** two".to_string());
+            handle.select(2..5);
+        });
+        a.harness.rebuild();
+        assert_eq!(handle.selection(), 2..5, "in the text set beside it");
+        disabled.set(true);
+        a.harness.rebuild();
+        assert_eq!(select(&mut a, 8..11), 8..11, "disabled");
+    }
+
+    #[test]
+    fn a_handle_that_selects_has_the_end_in_view() {
+        let mut handle = None;
+        let mut a = area(&lines(40), |area| {
+            handle = Some(area.handle());
+            area.style(|s| s.max_height(100.0))
+        });
+        let handle = handle.unwrap();
+        a.focus();
+        let end = a.text.get_untracked().len();
+        handle.select(3..end);
+        a.harness.rebuild();
+        a.assert_caret_in_view("the end");
+        let down = a.scrolled();
+        assert!(down > 0.0);
+        handle.select(0..3);
+        a.harness.rebuild();
+        a.assert_caret_in_view("the start");
+        assert!(a.scrolled() < down);
+
+        a.harness.scroll_down(10.0, 10.0, 5000.0);
+        a.harness.settle().unwrap();
+        assert!(a.scrolled() > 0.0);
+        handle.select(0..3);
+        a.harness.rebuild();
+        a.assert_caret_in_view("selected already");
+    }
+
+    #[test]
+    fn a_handle_that_selects_takes_what_is_composed() {
+        let mut handle = None;
+        let mut a = area("one ", |area| {
+            handle = Some(area.handle());
+            area
+        });
+        let handle = handle.unwrap();
+        a.focus();
+        a.preedit("ni");
+        assert_eq!(handle.selection(), 0..0);
+        handle.select(0..5);
+        a.harness.rebuild();
+        assert!(!a.edit.borrow().is_composing());
+        assert_eq!(a.text.get_untracked(), "nione ");
+        assert_eq!(handle.selection(), 0..5);
+        handle.undo();
+        a.harness.rebuild();
+        assert_eq!(a.text.get_untracked(), "one ");
+    }
+
+    #[test]
+    fn a_listener_of_a_change_can_ask_what_is_selected() {
+        let seen = Rc::new(Cell::new(None));
+        let mut a = area("one", |area| {
+            let (handle, seen) = (area.handle(), seen.clone());
+            area.on_change(move |_| seen.set(Some(handle.selection())))
+        });
+        a.focus().go_to_end();
+        a.queue(Key::Character("x".into()), NONE);
+        a.harness.rebuild();
+        assert_eq!(seen.take(), Some(4..4));
     }
 
     #[test]

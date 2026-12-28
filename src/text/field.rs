@@ -376,6 +376,21 @@ impl TextField {
         self.column = column;
     }
 
+    /// Selects `range`, as far as it is in the text and with the whole of each letter that it
+    /// begins or ends in. The caret is at its end.
+    pub fn select(&mut self, range: Range<usize>) {
+        self.commit_preedit();
+        let text = self.text();
+        let end = range.end.min(text.len());
+        let start = letter_start(&text, range.start.min(end));
+        let end = match letter_start(&text, end) {
+            whole if whole == end || range.is_empty() => whole,
+            letter => self.buffer.next_grapheme_offset(letter, 1, text.len()),
+        };
+        self.place(start, self.resting(), false);
+        self.place(end, self.resting(), true);
+    }
+
     pub fn select_all(&mut self) {
         self.commit_preedit();
         self.place(0, self.resting(), false);
