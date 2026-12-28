@@ -146,8 +146,8 @@ struct Finger {
 /// Each does what its key does in the field, and tells of a change as that does. It is done once
 /// the window handles what it was asked for, soon after the call, and in the order of the calls: a
 /// read of the clipboard right after [`copy`](Self::copy) has what was there before.
-/// The field need not have the focus, and does not get it. One that is disabled only selects and
-/// copies, and with one that is gone nothing happens.
+/// The field need not have the focus, and does not get it. One that is disabled only selects,
+/// copies and moves its caret, and with one that is gone nothing happens.
 #[derive(Clone, Copy, Debug)]
 pub struct TextFieldHandle {
     field: ViewId,
@@ -174,6 +174,14 @@ impl TextFieldHandle {
     /// Selects the whole text.
     pub fn select_all(&self) {
         self.ask(KeyCommand::SelectAll);
+    }
+
+    /// Puts the caret at the end of the text.
+    pub fn move_to_end(&self) {
+        self.ask(KeyCommand::Go {
+            motion: Motion::TextEnd,
+            select: false,
+        });
     }
 
     /// Takes back the last step of what was edited.
@@ -666,11 +674,13 @@ impl TextEdit {
     /// Does what a [`TextFieldHandle`] asks. Returns whether the view does after it what it does
     /// after an [`event`](Self::event).
     pub fn run_command(&mut self, cx: &mut UpdateCx<'_>, command: KeyCommand) -> bool {
-        let edits = !matches!(command, KeyCommand::Copy | KeyCommand::SelectAll);
+        let goes = matches!(command, KeyCommand::Go { .. });
+        let edits = !goes && !matches!(command, KeyCommand::Copy | KeyCommand::SelectAll);
         if edits && self.id.is_disabled() {
             return false;
         }
-        let ran = self.run(command);
+        // A caret that is there already can be out of view.
+        let ran = self.run(command) || goes;
         let told = self.tell(cx.window_state.turn, || None);
         if told {
             self.changes += 1;
