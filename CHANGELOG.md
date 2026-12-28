@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.1] - Unreleased
+
+### Features
+- `Application::set_menu` gives the app a menu of its own, which macOS shows while no window is open or the one in front has none. A test reads it with `HeadlessApp::app_menu`, and chooses an item of any menu with `HeadlessApp::choose_menu_item` [#1454](https://github.com/lapce/floem/pull/1454).
+- `TextFieldHandle::move_to_end` puts the caret of a `TextInput` or a `TextArea` at the end of its text, with nothing selected [#1459](https://github.com/lapce/floem/pull/1459).
+
+### Changes
+- On macOS, an app that sets no menu of its own has Hide and Quit in the menu bar once its last window has closed, and no longer that window's menu, whose entries did nothing [#1454](https://github.com/lapce/floem/pull/1454).
+
+### Bug Fixes
+- A move of the focus by Tab or an arrow key scrolls to the view that has it, as in a browser [#1457](https://github.com/lapce/floem/pull/1457).
+- `TextArea`: an input method's window is at the caret from the first letter on. Over a selection of several rows it stood at the old caret's row till the next paint, and stayed there while it composed [#1453](https://github.com/lapce/floem/pull/1453).
+- Editor: an undo takes back what was typed since the caret last moved by a key, a click or a jump. It took back what was typed at two places together [#1456](https://github.com/lapce/floem/pull/1456).
+- On macOS, Cmd+X, C, V, A, Z and Shift+Cmd+Z work in the fields of a `FileDialog`, whatever the app's menu has [#1458](https://github.com/lapce/floem/pull/1458).
+- On macOS, a window behind another one no longer takes the menu bar as it sets its menu [#1454](https://github.com/lapce/floem/pull/1454).
+- `AppEvent::WillTerminate` comes on macOS also when the app is quit from its menu, the Dock or at a logout with no window open [#1454](https://github.com/lapce/floem/pull/1454).
+
 ## [0.3.0] - 2026-12-28
 
 [What changed](https://github.com/lapce/floem/compare/v0.2.0...v0.3.0)
