@@ -1774,9 +1774,23 @@ pub(crate) mod tests {
     }
 
     fn end_by_macos(app: &HeadlessApp) {
-        crate::app::RUNNING_LISTENER.set(Some(app.handle.listener.clone()));
+        app.handle.listener.hear_the_system();
         crate::app::ended_by_system();
-        crate::app::RUNNING_LISTENER.take();
+    }
+
+    #[test]
+    fn what_the_app_event_listener_holds_is_dropped_with_the_app() {
+        let held = Rc::new(());
+        let of_listener = held.clone();
+        let app = Application::new_headless(AppConfig::default()).on_event(move |_| {
+            let _ = &of_listener;
+        });
+        let app = app.run_headless();
+        end_by_macos(&app);
+        assert_eq!(Rc::strong_count(&held), 2);
+        drop(app);
+        assert_eq!(Rc::strong_count(&held), 1);
+        crate::app::ended_by_system();
     }
 
     /// An app with the windows a and b that macOS ends, as it does: winit closes one by one.

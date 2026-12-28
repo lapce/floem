@@ -126,22 +126,36 @@ fn headless_sink(thread: ThreadId) -> Option<Arc<AppSink>> {
 thread_local! {
     pub(crate) static APP_UPDATE_EVENTS: RefCell<Vec<AppUpdateEvent>> = Default::default();
     /// The listener of the app that runs here, for macOS, which ends the app without its handler.
+    /// What it holds goes with the app: a panic in a thread local's drop aborts the process.
     #[cfg(any(target_os = "macos", test))]
-    pub(crate) static RUNNING_LISTENER: RefCell<Option<AppListener>> = Default::default();
+    static RUNNING_LISTENER: RefCell<std::rc::Weak<AppListener>> = Default::default();
 }
 
 /// What the app hears its events with.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(crate) struct AppListener {
-    pub(crate) action: Option<Rc<AppEventCallback>>,
-    will_terminate_sent: Rc<Cell<bool>>,
+    action: Option<Box<AppEventCallback>>,
+    will_terminate_sent: Cell<bool>,
 }
 
 impl AppListener {
+    pub(crate) fn new(action: impl Fn(AppEvent) + 'static) -> Rc<Self> {
+        Rc::new(Self {
+            action: Some(Box::new(action)),
+            ..Default::default()
+        })
+    }
+
     pub(crate) fn tell(&self, event: AppEvent) {
         if let Some(action) = &self.action {
             crate::window::current::outside_windows(|| Effect::batch(|| action(event)));
         }
+    }
+
+    /// Has [`ended_by_system`] tell this one.
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn hear_the_system(self: &Rc<Self>) {
+        RUNNING_LISTENER.set(Rc::downgrade(self));
     }
 
     /// Sends [`AppEvent::WillTerminate`] the first time the app is about to end.
@@ -156,7 +170,7 @@ impl AppListener {
 /// runs.
 #[cfg(any(target_os = "macos", test))]
 pub(crate) fn ended_by_system() {
-    let listener = RUNNING_LISTENER.with_borrow(Clone::clone);
+    let listener = RUNNING_LISTENER.with_borrow(std::rc::Weak::upgrade);
     if let Some(listener) = listener {
         listener.will_terminate();
     }
@@ -557,7 +571,7 @@ impl Application {
     /// Calls `action` with each [`AppEvent`]. It runs in no window, so there is no
     /// [`Window::current`] in it.
     pub fn on_event(mut self, action: impl Fn(AppEvent) + 'static) -> Self {
-        self.handle.listener.action = Some(Rc::new(action));
+        self.handle.listener = AppListener::new(action);
         self
     }
 
@@ -675,7 +689,7 @@ impl Application {
         });
         Self::request_what_was_queued();
         #[cfg(target_os = "macos")]
-        RUNNING_LISTENER.set(Some(self.handle.listener.clone()));
+        self.handle.listener.hear_the_system();
         let event_loop = self.event_loop.take().unwrap();
         let _ = event_loop.run_app(Box::new(self));
     }

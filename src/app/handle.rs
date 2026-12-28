@@ -56,7 +56,7 @@ pub(crate) struct ApplicationHandle {
     pub(crate) window_handles: HashMap<winit::window::WindowId, WindowHandle>,
     pub(crate) timers: HashMap<Timer, PendingTimer>,
     pending_context_menus: Vec<PendingContextMenu>,
-    pub(crate) listener: AppListener,
+    pub(crate) listener: Rc<AppListener>,
     /// The app is asked to quit: nothing asked of it from here on is done.
     pub(crate) quitting: bool,
     pub(crate) gpu_resources: Option<GpuResources>,
@@ -92,7 +92,7 @@ impl ApplicationHandle {
             window_handles: HashMap::new(),
             timers: HashMap::new(),
             pending_context_menus: Vec::new(),
-            listener: AppListener::default(),
+            listener: Rc::default(),
             quitting: false,
             gpu_resources: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -2145,7 +2145,7 @@ mod callback_tests {
         let (a, b) = (RwSignal::new(0), RwSignal::new(0));
         let log = seen(a, b);
         let mut handle = ApplicationHandle::new(AppConfig::default());
-        handle.listener.action = Some(Rc::new(move |_| write_both(a, b)));
+        handle.listener = crate::app::AppListener::new(move |_| write_both(a, b));
         handle.listener.tell(AppEvent::WillTerminate);
         assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
     }
