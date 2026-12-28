@@ -1575,7 +1575,7 @@ mod tests {
     use floem_reactive::{RwSignal, Scope, SignalGet, SignalUpdate, SignalWith};
     use peniko::Color;
     use peniko::kurbo::{Point, Rect, Shape, Vec2};
-    use ui_events::keyboard::Modifiers;
+    use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
 
     use crate::{
         HasViewId, IntoView, ParentView, View,
@@ -2501,6 +2501,42 @@ mod tests {
                     "scroll_beyond_last_line {beyond}, beside another {beside}: {grown} for {once}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn an_undo_takes_back_what_was_typed_since_the_caret_moved() {
+        for (how, last) in [("stays", "one"), ("a click", "oneab"), ("a key", "oneab")] {
+            let root = TestRoot::new();
+            let view = TextEditor::new("one").styling(SimpleStyling::new());
+            let editor = view.editor().clone();
+            let view = view
+                .editor_style(|s| s.hide_gutter(true))
+                .style(|s| s.size(300.0, 100.0));
+            let mut harness = HeadlessHarness::new_with_size(root, view, 300.0, 100.0);
+            harness.rebuild();
+            harness.click(150.0, 10.0);
+            harness.type_text("ab");
+            match how {
+                "a click" => harness.click(1.0, 10.0),
+                "a key" => {
+                    harness.key_press(
+                        Key::Named(NamedKey::ArrowLeft),
+                        Code::ArrowLeft,
+                        Modifiers::empty(),
+                    );
+                }
+                _ => {}
+            }
+            harness.type_text("cd");
+            harness.settle().unwrap();
+            let text = || editor.doc().text().to_string();
+            assert_eq!(text().len(), 7, "{how}");
+            let undo = Command::Edit(EditCommand::Undo);
+            editor
+                .doc()
+                .run_command(&editor, &undo, None, Modifiers::empty());
+            assert_eq!(text(), last, "{how}");
         }
     }
 

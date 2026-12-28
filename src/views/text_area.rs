@@ -252,6 +252,12 @@ impl TextArea {
         self.view_port().origin() - self.scroll.child_translation()
     }
 
+    /// An input method can ask for the place right after an edit, before a paint.
+    fn place_input_window(&self) {
+        let origin = self.origin();
+        self.edit.borrow_mut().place_input_window(origin);
+    }
+
     /// Has the rows end where the scroll bar begins, while there is one.
     ///
     /// A text can need the bar only since its rows end there. It keeps the bar then, or each layout
@@ -327,6 +333,7 @@ impl View for TextArea {
         } else if let Some(command) = state.downcast_ref::<KeyCommand>() {
             if self.edit.borrow_mut().run_command(cx, command.clone()) {
                 self.lay_out();
+                self.place_input_window();
                 if *command != KeyCommand::Copy {
                     self.id.update_state_deferred(ShowCaret::User);
                 }
@@ -379,6 +386,7 @@ impl View for TextArea {
         });
         if done.is_some() {
             self.lay_out();
+            self.place_input_window();
             if scrolls {
                 self.id.update_state_deferred(ShowCaret::User);
             }
@@ -387,9 +395,8 @@ impl View for TextArea {
     }
 
     fn paint(&mut self, _cx: &mut PaintCx) {
-        // The text can have moved by an edit, a scroll or another size.
-        let origin = self.origin();
-        self.edit.borrow_mut().place_input_window(origin);
+        // The text can have moved by a scroll or another size.
+        self.place_input_window();
     }
 }
 
@@ -1350,6 +1357,46 @@ mod tests {
             told.len() == 1 && told[0].contains(&place.0) && told[0].contains(&place.1),
             "{told:?} for {place:?}"
         );
+    }
+
+    #[test]
+    fn the_input_methods_window_is_at_the_caret_before_the_edit_is_painted() {
+        use crate::window::{MockWindow, handle::WindowHandle};
+        use peniko::kurbo::Size;
+        let root = ViewId::new_root();
+        crate::window::current::set_current_root(root);
+        let area = TextArea::new_rw(RwSignal::new(lines(3)));
+        let (id, scroll) = (area.view_id(), area.scroll);
+        let (edit, by_app) = (area.edit.clone(), area.handle());
+        let mut handle = WindowHandle::new_headless(root, area, Size::new(200.0, 100.0), 1.0);
+        let window = std::sync::Arc::new(MockWindow::with_ime_cursor_area_refused());
+        handle.window = window.clone();
+        id.request_focus();
+        by_app.select_all();
+        handle.process_update();
+        handle.paint_headless_frame();
+        handle.process_update();
+        let caret = || {
+            let origin = scroll.visual_rect_no_clip().origin();
+            edit.borrow().caret_rect(origin)
+        };
+        let row = caret().height();
+        assert!(caret().y0 > 2.0 * row, "at the end of three rows");
+        window.take_told();
+
+        // What the letter replaces takes the caret two rows up.
+        handle.event(Event::Ime(ImeEvent::Preedit {
+            text: "ni".into(),
+            cursor: Some((2, 2)),
+        }));
+        handle.process_update();
+        assert!(caret().y0 < row);
+        let told = window.take_told();
+        let mut places = told.iter().rev();
+        let last = places.find(|told| told.contains("cursor_area: Some"));
+        let last = last.expect("a place without a paint");
+        let y = format!(" y: {:?}", caret().y0);
+        assert!(last.contains(&y), "{last} for {y}");
     }
 
     #[test]
