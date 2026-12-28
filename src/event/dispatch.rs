@@ -3424,6 +3424,39 @@ mod tests {
         assert_eq!(ed.viewport.get_untracked(), scrolled);
     }
 
+    #[cfg(feature = "editor")]
+    #[test]
+    fn tab_into_a_scrolled_editor_shows_it_in_the_scroll_around_it() {
+        use floem_reactive::{SignalGet, SignalUpdate};
+        let root = TestRoot::new();
+        let editor = crate::views::TextEditor::new("a line\n".repeat(50));
+        let ed = editor.editor().clone();
+        let editor = editor.style(|s| s.size(200.0, 60.0).flex_shrink(0.0));
+        let above = Empty::new().style(|s| s.size(200.0, 300.0).flex_shrink(0.0));
+        let content = Stack::new()
+            .children((above, editor))
+            .style(|s| s.flex_col());
+        let offset = Rc::new(Cell::new(0.0));
+        let of_outer = offset.clone();
+        let outer = Scroll::new(content)
+            .style(|s| s.size(200.0, 100.0))
+            .on_event_stop(ScrollChanged::listener(), move |_, change| {
+                of_outer.set(change.offset.y)
+            });
+        let mut harness = HeadlessHarness::new_with_size(root, outer, 200.0, 100.0);
+        harness.settle().unwrap();
+        ed.scroll_to.set(Some(peniko::kurbo::Vec2::new(0.0, 450.0)));
+        harness.settle().unwrap();
+        assert_eq!((offset.get(), ed.viewport.get_untracked().y0), (0.0, 450.0));
+        press_tab(&mut harness);
+        harness.settle().unwrap();
+        assert!(harness.is_ime_allowed(), "the editor has the focus");
+        assert_eq!(
+            (offset.get(), ed.viewport.get_untracked().y0),
+            (260.0, 450.0)
+        );
+    }
+
     #[test]
     fn a_scroll_view_is_scrolled_to_in_the_one_around_it() {
         let (mut harness, stops, offsets) = stops_in_two_scrolls();
