@@ -1069,6 +1069,33 @@ mod tests {
     }
 
     #[test]
+    fn an_input_that_is_disabled_ends_what_is_composed_and_tells_of_it() {
+        use crate::event::{Event, ImeEvent};
+        use ui_events::keyboard::{Code, Key, Modifiers, NamedKey};
+        let root = TestRoot::new();
+        let disabled = RwSignal::new(false);
+        let text = RwSignal::new("one ".to_string());
+        let input = TextInput::new_rw(text).style(move |s| s.set_disabled(disabled.get()));
+        let id = input.view_id();
+        let edit = input.edit.clone();
+        let mut harness = HeadlessHarness::new_with_size(root, input, 300.0, 100.0);
+        harness.rebuild();
+        id.request_focus();
+        harness.rebuild();
+        harness.key_down(Key::Named(NamedKey::End), Code::End, Modifiers::empty());
+        harness.dispatch_event(Event::Ime(ImeEvent::Preedit {
+            text: "ni".into(),
+            cursor: None,
+        }));
+        harness.rebuild();
+        assert_eq!(text.get_untracked(), "one ");
+        disabled.set(true);
+        harness.rebuild();
+        assert!(!edit.borrow().is_composing());
+        assert_eq!(text.get_untracked(), "one ni", "the app is told");
+    }
+
+    #[test]
     fn an_input_method_drops_what_a_key_or_a_press_committed() {
         use crate::event::{Event, ImeEvent};
         use crate::window::MockWindow;
