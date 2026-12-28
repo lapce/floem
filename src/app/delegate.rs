@@ -30,7 +30,7 @@ define_class!(
 
         #[unsafe(method(applicationShouldTerminate:))]
         fn should_terminate(&self, _sender: &NSApplication) -> NSApplicationTerminateReply {
-            super::ENDED_BY_SYSTEM.set(true);
+            super::ended_by_system();
             NSApplicationTerminateReply::TerminateNow
         }
     }

@@ -1773,6 +1773,12 @@ pub(crate) mod tests {
         assert!(harnesses.iter().all(HeadlessHarness::is_window_closed));
     }
 
+    fn end_by_macos(app: &HeadlessApp) {
+        crate::app::RUNNING_LISTENER.set(Some(app.handle.listener.clone()));
+        crate::app::ended_by_system();
+        crate::app::RUNNING_LISTENER.take();
+    }
+
     /// An app with the windows a and b that macOS ends, as it does: winit closes one by one.
     /// `at_the_end` runs in the listener. Returns what was heard.
     fn ended_by_macos(at_the_end: impl Fn() + 'static) -> Vec<String> {
@@ -1801,11 +1807,10 @@ pub(crate) mod tests {
         }
         let mut app = app.run_headless();
         app.settle().unwrap();
-        crate::app::ENDED_BY_SYSTEM.set(true);
+        end_by_macos(&app);
         for window in app.windows() {
             app.send_window_event(window, winit::event::WindowEvent::Destroyed);
         }
-        crate::app::ENDED_BY_SYSTEM.set(false);
         log.take()
     }
 
@@ -1820,6 +1825,24 @@ pub(crate) mod tests {
     #[test]
     fn an_app_that_macos_ends_hears_will_terminate_once_before_its_windows_close() {
         assert_eq!(ended_by_macos(|| {}), ENDED);
+    }
+
+    #[test]
+    fn an_app_with_no_window_that_macos_ends_hears_will_terminate_once() {
+        let seen = Rc::new(Cell::new(0));
+        let heard = seen.clone();
+        let app = app_that_stays().on_event(move |event| {
+            if let crate::AppEvent::WillTerminate = event {
+                heard.set(heard.get() + 1);
+            }
+        });
+        let mut app = app.run_headless();
+        app.settle().unwrap();
+        assert_eq!(seen.get(), 0);
+        end_by_macos(&app);
+        assert_eq!(seen.get(), 1);
+        end_by_macos(&app);
+        assert_eq!(seen.get(), 1, "when it is asked again");
     }
 
     #[test]

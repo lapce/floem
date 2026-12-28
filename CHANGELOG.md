@@ -10,6 +10,7 @@
 
 ### Bug Fixes
 - On macOS, a window behind another one no longer takes the menu bar as it sets its menu.
+- `AppEvent::WillTerminate` comes on macOS also when the app is quit from its menu, the Dock or at a logout with no window open.
 
 ## [0.3.0] - 2026-12-28
 

@@ -9,7 +9,7 @@ mod waker;
 pub use headless::HeadlessApp;
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     rc::Rc,
     sync::{
         Arc,
@@ -25,7 +25,7 @@ use peniko::kurbo::Point;
 #[cfg(not(feature = "crossbeam"))]
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use floem_reactive::{Runtime, WriteSignal};
+use floem_reactive::{Effect, Runtime, WriteSignal};
 use parking_lot::Mutex;
 use raw_window_handle::HasDisplayHandle;
 use winit::{
@@ -125,9 +125,41 @@ fn headless_sink(thread: ThreadId) -> Option<Arc<AppSink>> {
 
 thread_local! {
     pub(crate) static APP_UPDATE_EVENTS: RefCell<Vec<AppUpdateEvent>> = Default::default();
-    /// Whether macOS is ending the app. It closes the windows one by one, and nothing else runs.
+    /// The listener of the app that runs here, for macOS, which ends the app without its handler.
     #[cfg(any(target_os = "macos", test))]
-    pub(crate) static ENDED_BY_SYSTEM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(crate) static RUNNING_LISTENER: RefCell<Option<AppListener>> = Default::default();
+}
+
+/// What the app hears its events with.
+#[derive(Clone, Default)]
+pub(crate) struct AppListener {
+    pub(crate) action: Option<Rc<AppEventCallback>>,
+    will_terminate_sent: Rc<Cell<bool>>,
+}
+
+impl AppListener {
+    pub(crate) fn tell(&self, event: AppEvent) {
+        if let Some(action) = &self.action {
+            crate::window::current::outside_windows(|| Effect::batch(|| action(event)));
+        }
+    }
+
+    /// Sends [`AppEvent::WillTerminate`] the first time the app is about to end.
+    pub(crate) fn will_terminate(&self) {
+        if !self.will_terminate_sent.replace(true) {
+            self.tell(AppEvent::WillTerminate);
+        }
+    }
+}
+
+/// Tells the app that macOS ends it. The windows close after this, one by one, and nothing else
+/// runs.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn ended_by_system() {
+    let listener = RUNNING_LISTENER.with_borrow(Clone::clone);
+    if let Some(listener) = listener {
+        listener.will_terminate();
+    }
 }
 
 #[derive(Debug)]
@@ -227,9 +259,9 @@ pub enum AppEvent {
     /// The app is about to end, while its windows and state still exist. Sent before floem ends
     /// its event loop, once per run: on [`Application::quit`], or when the last window closes with
     /// [`AppConfig::exit_on_close`] set, before that window's `Closed` event. On macOS also when
-    /// the system asks the app to quit, as from the Dock or at a logout, if it has a window open.
-    /// On Android it is also sent each time winit destroys the app's surfaces. Another exit that
-    /// floem does not start, such as the platform ending the process, sends nothing.
+    /// the system asks the app to quit, as from the Dock, its menu or at a logout. On Android it is
+    /// also sent each time winit destroys the app's surfaces. Another exit that floem does not
+    /// start, such as the platform ending the process, sends nothing.
     WillTerminate,
     Reopen {
         has_visible_windows: bool,
@@ -428,7 +460,7 @@ impl ApplicationHandler for Application {
     }
 
     fn destroy_surfaces(&mut self, _event_loop: &dyn ActiveEventLoop) {
-        self.handle.app_event(AppEvent::WillTerminate);
+        self.handle.listener.tell(AppEvent::WillTerminate);
     }
 
     fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
@@ -525,7 +557,7 @@ impl Application {
     /// Calls `action` with each [`AppEvent`]. It runs in no window, so there is no
     /// [`Window::current`] in it.
     pub fn on_event(mut self, action: impl Fn(AppEvent) + 'static) -> Self {
-        self.handle.event_listener = Some(Box::new(action));
+        self.handle.listener.action = Some(Rc::new(action));
         self
     }
 
@@ -642,6 +674,8 @@ impl Application {
             _deliveries: host_deliveries(),
         });
         Self::request_what_was_queued();
+        #[cfg(target_os = "macos")]
+        RUNNING_LISTENER.set(Some(self.handle.listener.clone()));
         let event_loop = self.event_loop.take().unwrap();
         let _ = event_loop.run_app(Box::new(self));
     }

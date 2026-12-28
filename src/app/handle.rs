@@ -27,7 +27,7 @@ use winit::{
 use super::menu_bar::Bar;
 #[cfg(not(target_arch = "wasm32"))]
 use super::menu_bar::{AppMenu, MenuBar, OpenWindow};
-use super::{APP_UPDATE_EVENTS, AppConfig, AppEventCallback, AppUpdateEvent, UserEvent};
+use super::{APP_UPDATE_EVENTS, AppConfig, AppListener, AppUpdateEvent, UserEvent};
 #[cfg(not(feature = "skia"))]
 use crate::context::PaintState;
 use crate::{
@@ -56,8 +56,7 @@ pub(crate) struct ApplicationHandle {
     pub(crate) window_handles: HashMap<winit::window::WindowId, WindowHandle>,
     pub(crate) timers: HashMap<Timer, PendingTimer>,
     pending_context_menus: Vec<PendingContextMenu>,
-    pub(crate) event_listener: Option<Box<AppEventCallback>>,
-    will_terminate_sent: bool,
+    pub(crate) listener: AppListener,
     /// The app is asked to quit: nothing asked of it from here on is done.
     pub(crate) quitting: bool,
     pub(crate) gpu_resources: Option<GpuResources>,
@@ -93,8 +92,7 @@ impl ApplicationHandle {
             window_handles: HashMap::new(),
             timers: HashMap::new(),
             pending_context_menus: Vec::new(),
-            event_listener: None,
-            will_terminate_sent: false,
+            listener: AppListener::default(),
             quitting: false,
             gpu_resources: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -141,7 +139,7 @@ impl ApplicationHandle {
             UserEvent::Reopen {
                 has_visible_windows,
             } => {
-                self.app_event(AppEvent::Reopen {
+                self.listener.tell(AppEvent::Reopen {
                     has_visible_windows,
                 });
                 self.request_update();
@@ -628,13 +626,9 @@ impl ApplicationHandle {
     }
 
     pub(crate) fn close_window(&mut self, window_id: WindowId, event_loop: &dyn ActiveEventLoop) {
-        #[cfg(any(target_os = "macos", test))]
-        if super::ENDED_BY_SYSTEM.get() {
-            self.will_terminate();
-        }
         let last = self.window_handles.len() == 1 && self.window_handles.contains_key(&window_id);
         if last && self.config.exit_on_close {
-            self.will_terminate();
+            self.listener.will_terminate();
         }
         if let Some(handle) = self.window_handles.get_mut(&window_id) {
             #[cfg(not(feature = "skia"))]
@@ -668,7 +662,7 @@ impl ApplicationHandle {
             return;
         }
         self.quitting = true;
-        self.will_terminate();
+        self.listener.will_terminate();
         self.drop_requests();
         for window in self.windows() {
             self.close_window(window, event_loop);
@@ -871,20 +865,6 @@ impl ApplicationHandle {
             self.request_update();
         }
         self.update_control_flow(event_loop);
-    }
-
-    /// Sends [`AppEvent::WillTerminate`] the first time floem is about to end its event loop.
-    pub(crate) fn will_terminate(&mut self) {
-        if !std::mem::replace(&mut self.will_terminate_sent, true) {
-            self.app_event(AppEvent::WillTerminate);
-        }
-    }
-
-    /// Calls the app's event listener with `event`.
-    pub(crate) fn app_event(&self, event: AppEvent) {
-        if let Some(action) = self.event_listener.as_ref() {
-            outside_windows(|| Effect::batch(|| action(event)));
-        }
     }
 
     pub(crate) fn flush_deferred_context_menus(&mut self) {
@@ -2165,8 +2145,8 @@ mod callback_tests {
         let (a, b) = (RwSignal::new(0), RwSignal::new(0));
         let log = seen(a, b);
         let mut handle = ApplicationHandle::new(AppConfig::default());
-        handle.event_listener = Some(Box::new(move |_| write_both(a, b)));
-        handle.app_event(AppEvent::WillTerminate);
+        handle.listener.action = Some(Rc::new(move |_| write_both(a, b)));
+        handle.listener.tell(AppEvent::WillTerminate);
         assert_eq!(*log.borrow(), [(0, 0), (1, 1)]);
     }
 }
