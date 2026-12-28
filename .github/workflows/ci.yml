@@ -168,11 +168,13 @@ jobs:
               "\(.name) \(.manifest_path | ltrimstr($root + "/") | rtrimstr("Cargo.toml"))"' |
             while read -r name folder; do
               git diff --quiet HEAD^1 HEAD -- "${folder}src" "${folder}Cargo.toml" && continue
-              if cargo info --quiet --registry crates-io "$name" > /dev/null; then
-                echo "$name"
-              else
-                echo "::warning::$name is not compared: crates.io has no release of it" >&2
-              fi
+              # Of the sparse index, "ab/cd/abcd..." for a name of four letters or more.
+              index=https://index.crates.io/${name:0:2}/${name:2:2}/$name
+              case $(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "$index") in
+                (200) echo "$name" ;;
+                (404) echo "::warning::$name is not compared: crates.io has no release of it" >&2 ;;
+                (*) echo "::error::crates.io does not say whether it has $name" >&2; exit 1 ;;
+              esac
             done)
           echo "crates=$(echo $crates)" | tee -a "$GITHUB_OUTPUT"
 
