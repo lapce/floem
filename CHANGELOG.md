@@ -3,8 +3,7 @@
 ## [0.3.1] - Unreleased
 
 ### Bug Fixes
-- `TextArea`: an input method's window is at the caret from the first letter on. Over a selection of several rows it stood at the old caret's row till the next paint, and stayed there while it composed [#1453](https://github.com/lapce/floem/pull/1453
-https://github.com/lapce/floem/pull/1453).
+- `TextArea`: an input method's window is at the caret from the first letter on. Over a selection of several rows it stood at the old caret's row till the next paint, and stayed there while it composed [#1453](https://github.com/lapce/floem/pull/1453).
 
 ## [0.3.0] - 2026-12-28
 
