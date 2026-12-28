@@ -3,14 +3,18 @@
 ## [0.3.1] - Unreleased
 
 ### Features
-- `Application::set_menu` gives the app a menu of its own, which macOS shows while no window is open or the one in front has none. A test reads it with `HeadlessApp::app_menu`, and chooses an item of any menu with `HeadlessApp::choose_menu_item`.
+- `Application::set_menu` gives the app a menu of its own, which macOS shows while no window is open or the one in front has none. A test reads it with `HeadlessApp::app_menu`, and chooses an item of any menu with `HeadlessApp::choose_menu_item` [#1454](https://github.com/lapce/floem/pull/1454
+https://github.com/lapce/floem/pull/1454).
 
 ### Changes
-- On macOS, an app that sets no menu of its own has Hide and Quit in the menu bar once its last window has closed, and no longer that window's menu, whose entries did nothing.
+- On macOS, an app that sets no menu of its own has Hide and Quit in the menu bar once its last window has closed, and no longer that window's menu, whose entries did nothing [#1454](https://github.com/lapce/floem/pull/1454
+https://github.com/lapce/floem/pull/1454).
 
 ### Bug Fixes
-- On macOS, a window behind another one no longer takes the menu bar as it sets its menu.
-- `AppEvent::WillTerminate` comes on macOS also when the app is quit from its menu, the Dock or at a logout with no window open.
+- On macOS, a window behind another one no longer takes the menu bar as it sets its menu [#1454](https://github.com/lapce/floem/pull/1454
+https://github.com/lapce/floem/pull/1454).
+- `AppEvent::WillTerminate` comes on macOS also when the app is quit from its menu, the Dock or at a logout with no window open [#1454](https://github.com/lapce/floem/pull/1454
+https://github.com/lapce/floem/pull/1454).
 
 ## [0.3.0] - 2026-12-28
 
