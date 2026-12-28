@@ -1884,6 +1884,78 @@ mod tests {
     }
 
     #[test]
+    fn a_handle_moves_the_caret_to_the_end() {
+        let told = Rc::new(Cell::new(0));
+        let mut handle = None;
+        let disabled = RwSignal::new(false);
+        let mut a = area(&lines(40), |area| {
+            handle = Some(area.handle());
+            let told = told.clone();
+            area.style(move |s| s.max_height(100.0).set_disabled(disabled.get()))
+                .on_change(move |_| told.set(told.get() + 1))
+        });
+        let handle = handle.unwrap();
+        let end = |a: &Area| a.text.get_untracked().len();
+        a.focus();
+        for what in ["from the start", "with all selected"] {
+            handle.move_to_end();
+            a.harness.rebuild();
+            assert_eq!(a.selected(), end(&a)..end(&a), "{what}");
+            a.assert_caret_in_view(what);
+            handle.select_all();
+        }
+        a.text.set("set beside it".to_string());
+        handle.move_to_end();
+        a.harness.rebuild();
+        assert_eq!(a.selected(), 13..13);
+        disabled.set(true);
+        a.text.set(lines(30));
+        handle.select_all();
+        a.harness.rebuild();
+        assert_eq!(a.selected(), 0..end(&a));
+        handle.move_to_end();
+        a.harness.rebuild();
+        assert_eq!(a.selected(), end(&a)..end(&a), "disabled");
+        assert_eq!(told.get(), 0, "it changes nothing");
+    }
+
+    #[test]
+    fn a_handle_shows_the_end_where_the_caret_is_already() {
+        let mut handle = None;
+        let mut a = area(&lines(40), |area| {
+            handle = Some(area.handle());
+            area.style(|s| s.max_height(100.0))
+        });
+        a.focus().go_to_end();
+        a.harness.scroll_down(10.0, 10.0, -5000.0);
+        a.harness.settle().unwrap();
+        assert_eq!(a.scrolled(), 0.0);
+        handle.unwrap().move_to_end();
+        a.harness.rebuild();
+        a.assert_caret_in_view("moved to the end");
+    }
+
+    #[test]
+    fn a_handle_that_moves_the_caret_is_no_step_of_undo_and_takes_what_is_composed() {
+        let mut handle = None;
+        let mut a = area("one ", |area| {
+            handle = Some(area.handle());
+            area
+        });
+        let handle = handle.unwrap();
+        a.focus();
+        a.preedit("ni");
+        handle.move_to_end();
+        a.harness.rebuild();
+        assert!(!a.edit.borrow().is_composing());
+        assert_eq!(a.text.get_untracked(), "nione ");
+        assert_eq!(a.selected(), 6..6);
+        handle.undo();
+        a.harness.rebuild();
+        assert_eq!(a.text.get_untracked(), "one ");
+    }
+
+    #[test]
     fn a_handle_only_selects_and_copies_in_a_disabled_area() {
         let _clipboard = crate::platform::clipboard::InMemoryClipboard::install();
         let disabled = RwSignal::new(true);

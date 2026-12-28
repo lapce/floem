@@ -1424,6 +1424,27 @@ mod tests {
     }
 
     #[test]
+    fn a_handle_moves_the_caret_of_an_input_to_the_end() {
+        let root = TestRoot::new();
+        let value = RwSignal::new("one".to_string());
+        let input = TextInput::new_rw(value).style(|s| s.width(200.0).height(30.0));
+        let (edit, handle) = (input.edit.clone(), input.handle());
+        let selected = || edit.borrow().field().selected().range();
+        let mut harness = HeadlessHarness::new_with_size(root, input, 400.0, 200.0);
+        harness.rebuild();
+        for _ in 0..2 {
+            handle.move_to_end();
+            harness.rebuild();
+            assert_eq!(selected(), 3..3);
+            handle.select_all();
+        }
+        value.set("another".to_string());
+        handle.move_to_end();
+        harness.rebuild();
+        assert_eq!(selected(), 7..7);
+    }
+
+    #[test]
     fn a_dialog_that_closes_gives_an_input_the_focus_and_selects_nothing() {
         use crate::style::FocusScope;
         use crate::views::Empty;
