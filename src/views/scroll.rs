@@ -14,6 +14,7 @@ use crate::event::{
     DragEvent, DragSourceEvent, PointerCaptureEvent, RouteKind, ScrollDelta, ScrollSource,
     ScrollTo, is_first_button,
 };
+use crate::message::UpdateMessage;
 use crate::platform::{Duration, Instant};
 use crate::prelude::EventListenerTrait;
 use crate::prelude::listener::UpdatePhaseLayout;
@@ -1190,17 +1191,15 @@ impl Scroll {
         self.jump_to(new_offset);
     }
 
-    fn do_scroll_to_element(&mut self, scroll_to: ScrollTo) -> EventPropagation {
+    /// Scrolls to an element, and returns where it is in the content.
+    fn do_scroll_to_element(&mut self, scroll_to: ScrollTo) -> Option<Rect> {
         let child_element_id = self.child.element_id();
         let box_tree = self.id.box_tree();
         let mut box_tree = box_tree.borrow_mut();
 
-        let Some(target_local_rect) = scroll_to
+        let target_local_rect = scroll_to
             .rect
-            .or_else(|| box_tree.local_bounds(scroll_to.id.0))
-        else {
-            return EventPropagation::Continue;
-        };
+            .or_else(|| box_tree.local_bounds(scroll_to.id.0))?;
 
         let target_transform = box_tree
             .world_transform(scroll_to.id.0)
@@ -1221,15 +1220,7 @@ impl Scroll {
         drop(box_tree);
 
         self.do_ensure_visible(target_rect);
-
-        let viewport_size = self.id.local_content_rect().size();
-        let visible_rect = Rect::from_origin_size(self.end().to_point(), viewport_size);
-
-        if visible_rect.contains_rect(target_rect) {
-            EventPropagation::Stop
-        } else {
-            EventPropagation::Continue
-        }
+        Some(target_rect)
     }
 
     fn set_positions(&mut self) {
@@ -1405,7 +1396,26 @@ impl View for Scroll {
         }
 
         if let Some(scroll_to) = ScrollTo::extract(&cx.event) {
-            return self.do_scroll_to_element(*scroll_to);
+            let Some(rect) = self.do_scroll_to_element(*scroll_to) else {
+                return EventPropagation::Continue;
+            };
+            let view = self.id.local_content_rect();
+            if cx.window_state.scrolls_to_focus {
+                let shown = rect - self.end() + view.origin().to_vec2();
+                // Told anew, as the box of what this one has scrolled is yet to move.
+                self.id.add_update_message(UpdateMessage::ScrollTo {
+                    id: self.id.element_id(),
+                    rect: Some(shown.intersect(view)),
+                    is_focus: true,
+                });
+                return EventPropagation::Stop;
+            }
+            let visible_rect = Rect::from_origin_size(self.end().to_point(), view.size());
+            return if visible_rect.contains_rect(rect) {
+                EventPropagation::Stop
+            } else {
+                EventPropagation::Continue
+            };
         }
         // Handle events targeted at our visual IDs (handles and tracks)
         if cx.phase == Phase::Target {

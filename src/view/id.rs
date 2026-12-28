@@ -1205,6 +1205,7 @@ impl ViewId {
         self.add_update_message(UpdateMessage::ScrollTo {
             id: self.element_id(),
             rect,
+            is_focus: false,
         });
     }
 

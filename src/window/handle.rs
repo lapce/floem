@@ -1927,7 +1927,8 @@ impl WindowHandle {
                     } => {
                         cx.window_state.release_pointer_capture(pointer_id, view_id);
                     }
-                    UpdateMessage::ScrollTo { id, rect } => {
+                    UpdateMessage::ScrollTo { id, rect, is_focus } => {
+                        self.window_state.scrolls_to_focus = is_focus;
                         let event = ScrollTo { id, rect };
                         let event = Event::new_custom(event);
                         // A scroll moves the boxes under its box, which need not be its view's descendants.
