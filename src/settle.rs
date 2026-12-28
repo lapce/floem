@@ -416,15 +416,33 @@ mod tests {
         assert_eq!(result, Ok(()), "after {:?}", start.elapsed());
     }
 
+    /// What every one of some settles leaves pending. A settle can also leave what another test has
+    /// just handed to all threads, as a scope that it disposed of on a thread of its own.
+    #[track_caller]
+    fn left_by_each(mut settle: impl FnMut() -> Result<(), SettleError>) -> Vec<PendingItem> {
+        let mut left: Option<Vec<PendingItem>> = None;
+        for _ in 0..20 {
+            let Err(SettleError::Pending(items)) = settle() else {
+                panic!("the settle did not fail on the guard");
+            };
+            let in_all = match left.take() {
+                Some(before) => before.into_iter().filter(|i| items.contains(i)).collect(),
+                None => items,
+            };
+            if in_all.len() == 1 {
+                return in_all;
+            }
+            left = Some(in_all);
+        }
+        left.unwrap()
+    }
+
     #[test]
     fn a_guard_never_dropped_fails_the_settle_naming_its_label_and_site() {
         let mut harness = harness();
         let _guard = PendingWork::current().guard("never done");
         let made_at = (file!(), line!() - 1);
-        let Err(SettleError::Pending(items)) = harness.settle_within(Duration::from_millis(50))
-        else {
-            panic!("the settle did not fail on the guard");
-        };
+        let items = left_by_each(|| harness.settle_within(Duration::from_millis(50)));
         let [
             PendingItem {
                 kind: PendingKind::Guard,
@@ -539,12 +557,12 @@ mod tests {
         let mut harness = harness();
         let (handle, window) = (harness.automation_handle(), harness.window_id());
         let _guard = PendingWork::current().guard("never done");
-        let result = serve_until(&mut harness, move || {
-            futures::executor::block_on(handle.settle_within(window, Duration::from_millis(50)))
+        let items = left_by_each(|| {
+            let handle = handle.clone();
+            serve_until(&mut harness, move || {
+                futures::executor::block_on(handle.settle_within(window, Duration::from_millis(50)))
+            })
         });
-        let Err(SettleError::Pending(items)) = result else {
-            panic!("{result:?}");
-        };
         let labels: Vec<_> = items.iter().map(|item| item.label.as_deref()).collect();
         assert_eq!(labels, [Some("never done")]);
     }
