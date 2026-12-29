@@ -716,7 +716,8 @@ mod tests {
             Focused,
         }
         use Step::*;
-        let cases: [(&str, bool, &[Step], &[Step], bool); 7] = [
+        type Case = (&'static str, bool, &'static [Step], &'static [Step], bool);
+        let cases: [Case; 7] = [
             ("both", true, &[Restore, Focus], &[Back, Shows(true)], true),
             ("only back", true, &[Restore], &[Back, Shows(true)], false),
             (
