@@ -97,14 +97,14 @@ where
     let id = ViewId::new();
     Effect::new(move |prev_hash_run| {
         let items = each_fn();
-        let items = items.into_iter().collect::<SmallVec<[_; 128]>>();
+        let items = items.into_iter().collect::<Vec<_>>();
         let hashed_items = items.iter().map(&key_fn).collect::<FxIndexSet<_>>();
         let diff = if let Some(HashRun(prev_hash_run)) = prev_hash_run {
             let mut cmds = diff(&prev_hash_run, &hashed_items);
             let mut items = items
                 .into_iter()
                 .map(|i| Some(i))
-                .collect::<SmallVec<[Option<_>; 128]>>();
+                .collect::<Vec<Option<_>>>();
             for added in &mut cmds.added {
                 added.view = Some(items[added.at].take().unwrap());
             }
@@ -161,7 +161,7 @@ impl<T> View for DynStack<T> {
 pub struct Diff<V> {
     pub(crate) removed: SmallVec<[DiffOpRemove; 8]>,
     pub(crate) moved: SmallVec<[DiffOpMove; 8]>,
-    pub(crate) added: SmallVec<[DiffOpAdd<V>; 8]>,
+    pub(crate) added: Vec<DiffOpAdd<V>>,
     pub(crate) clear: bool,
 }
 
@@ -378,11 +378,57 @@ mod tests {
     use super::dyn_stack;
     use crate::headless::{HeadlessHarness, TestRoot};
     use crate::style::{Background, FontSize, NthChild, Style, TextColor};
-    use crate::view::{ParentView, View, ViewId};
-    use crate::views::{Decorators, Empty, Stack};
+    use crate::view::{AnyView, ParentView, View, ViewId};
+    use crate::views::{Decorators, Empty, Stack, Tab, VirtualStack};
     use crate::{HasViewId, IntoView, style_class};
 
     style_class!(Item);
+
+    #[derive(Clone)]
+    struct Large(usize, #[expect(dead_code)] [u8; 4096]);
+
+    /// The main thread of a program on Windows has a stack of 1 MB.
+    #[test]
+    fn a_list_of_large_items_needs_no_large_stack() {
+        type List = fn(RwSignal<Vec<Large>>) -> AnyView;
+        let lists: [(&str, List); 4] = [
+            ("dyn_stack", |items| {
+                dyn_stack(move || items.get(), |it| it.0, |_| Empty::new()).into_any()
+            }),
+            ("keyed_children", |items| {
+                Stack::new()
+                    .keyed_children(move || items.get(), |it| it.0, |_| Empty::new())
+                    .into_any()
+            }),
+            ("Tab", |items| {
+                Tab::new(|| Some(0), move || items.get(), |it| it.0, |_| Empty::new()).into_any()
+            }),
+            ("VirtualStack", |items| {
+                VirtualStack::full(move || items, |it| it.0, |_| Empty::new())
+                    .item_size_fixed(|| 10.0)
+                    .into_any()
+            }),
+        ];
+        for (name, list) in lists {
+            let run = move || {
+                let root = TestRoot::new();
+                let large = |numbers: std::ops::Range<usize>| {
+                    numbers.map(|n| Large(n, [0; 4096])).collect::<Vec<_>>()
+                };
+                let items = RwSignal::new(large(0..3));
+                let list = list(items);
+                let id = list.view_id();
+                let view = Stack::new().children(list).style(|s| s.size(100, 100));
+                let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 100.0);
+                harness.rebuild();
+                items.set(large(2..12));
+                harness.rebuild();
+                assert!(!id.children().is_empty(), "{name}");
+            };
+            let thread = std::thread::Builder::new().stack_size(1 << 20);
+            thread.spawn(run).unwrap().join().unwrap();
+        }
+    }
 
     /// The structural rules under test: first child red, last child blue text, even children
     /// at 20px.

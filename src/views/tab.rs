@@ -2,7 +2,6 @@
 use std::{hash::Hash, marker::PhantomData};
 
 use floem_reactive::{Effect, Scope};
-use smallvec::SmallVec;
 
 use crate::{
     context::{StyleCx, UpdateCx},
@@ -185,14 +184,14 @@ impl<T: 'static> Tab<T> {
 
         Effect::new(move |prev_hash_run| {
             let items = each_fn();
-            let items = items.into_iter().collect::<SmallVec<[_; 128]>>();
+            let items = items.into_iter().collect::<Vec<_>>();
             let hashed_items = items.iter().map(&key_fn).collect::<FxIndexSet<_>>();
             let diff = if let Some(HashRun(prev_hash_run)) = prev_hash_run {
                 let mut cmds = diff(&prev_hash_run, &hashed_items);
                 let mut items = items
                     .into_iter()
                     .map(|i| Some(i))
-                    .collect::<SmallVec<[Option<_>; 128]>>();
+                    .collect::<Vec<Option<_>>>();
                 for added in &mut cmds.added {
                     added.view = Some(items[added.at].take().unwrap());
                 }
