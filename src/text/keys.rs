@@ -1,5 +1,7 @@
 //! What each key does in a text field, on each system.
 
+use std::ops::Range;
+
 use ui_events::keyboard::{Code, Key, KeyboardEvent, Modifiers, NamedKey};
 
 use super::field::Motion;
@@ -21,12 +23,17 @@ impl System {
     };
 }
 
-/// What a key asks of a field.
+/// What a key, or a handle of the field, asks of a field.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum KeyCommand {
-    Go { motion: Motion, select: bool },
+    Go {
+        motion: Motion,
+        select: bool,
+    },
     Delete(Motion),
     Type(String),
+    /// Asked by a handle alone.
+    Select(Range<usize>),
     SelectAll,
     Copy,
     Cut,

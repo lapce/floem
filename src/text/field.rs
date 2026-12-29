@@ -376,6 +376,33 @@ impl TextField {
         self.column = column;
     }
 
+    /// Where `range` of the text is once the preedit is committed. One that begins or ends at the
+    /// preedit does not take it in, and an empty one there is behind it.
+    pub fn with_preedit(&self, range: Range<usize>) -> Range<usize> {
+        let caret = self.selected.head;
+        let len = self.preedit.as_ref().map_or(0, |it| it.text.len());
+        let end = range.end.min(self.buffer.len());
+        let start = range.start.min(end);
+        let behind = |at, is_behind| if is_behind { at + len } else { at };
+        let end_is_behind = end > caret || start == caret;
+        behind(start, start >= caret)..behind(end, end_is_behind)
+    }
+
+    /// Selects `range`, as far as it is in the text and with the whole of each letter that it
+    /// begins or ends in. The caret is at its end.
+    pub fn select(&mut self, range: Range<usize>) {
+        self.commit_preedit();
+        let text = self.text();
+        let end = range.end.min(text.len());
+        let start = letter_start(&text, range.start.min(end));
+        let end = match letter_start(&text, end) {
+            whole if whole == end || range.is_empty() => whole,
+            letter => self.buffer.next_grapheme_offset(letter, 1, text.len()),
+        };
+        self.place(start, self.resting(), false);
+        self.place(end, self.resting(), true);
+    }
+
     pub fn select_all(&mut self) {
         self.commit_preedit();
         self.place(0, self.resting(), false);

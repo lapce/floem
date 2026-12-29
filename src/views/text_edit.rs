@@ -6,10 +6,10 @@
 use std::any::Any;
 use std::cell::RefCell;
 use std::ops::Range;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use floem_editor_core::editor::EditType;
-use floem_reactive::Emitter;
+use floem_reactive::{Emitter, RwSignal, SignalGet, SignalUpdate};
 use floem_renderer::Renderer;
 use peniko::color::palette;
 use peniko::kurbo::{Point, Rect, Size};
@@ -120,7 +120,7 @@ struct Finger {
 }
 
 /// Edits a [`TextInput`](super::TextInput) or a [`TextArea`](super::TextArea) from outside of it,
-/// such as from a menu or a button.
+/// such as from a menu or a button, and tells its text and what is selected in it.
 ///
 /// It comes from the field's `handle`, before the field goes into the views, and can be copied.
 ///
@@ -143,9 +143,11 @@ struct Finger {
 ///
 /// A right click leaves the selection if it is in it, and else puts the caret where it is.
 ///
-/// Each does what its key does in the field, and tells of a change as that does. It is done once
-/// the window handles what it was asked for, soon after the call, and in the order of the calls: a
-/// read of the clipboard right after [`copy`](Self::copy) has what was there before.
+/// [`text`](Self::text) and [`selection`](Self::selection) tell what is there now. What is asked of
+/// the field is done once the window handles it, soon after the call, and in the order of the
+/// calls: a read of the clipboard right after [`copy`](Self::copy) has what was there before. Where
+/// there is a key for it, it does what the key does, and tells of a change as that does.
+///
 /// The field need not have the focus, and does not get it. One that is disabled only selects,
 /// copies and moves its caret, and with one that is gone nothing happens.
 #[derive(Clone, Copy, Debug)]
@@ -153,6 +155,7 @@ pub struct TextFieldHandle {
     field: ViewId,
     /// Comes to the field as a value does that is set beside it: in the order of the calls.
     asks: Emitter<KeyCommand>,
+    edit: RwSignal<Weak<RefCell<TextEdit>>>,
 }
 
 impl TextFieldHandle {
@@ -176,12 +179,68 @@ impl TextFieldHandle {
         self.ask(KeyCommand::SelectAll);
     }
 
+    /// The text as the field holds it, which can be other than the value it was given.
+    ///
+    /// Each `"\r\n"` and each `"\r"` is a `"\n"` in it. In a text input the breaks of lines at
+    /// both ends are left out, and each one within is a space. What an input method has not
+    /// committed is not in it, and neither is a value that was set just before. It is empty once
+    /// the field is gone.
+    ///
+    /// An effect that reads it does not run again when it changes.
+    pub fn text(&self) -> String {
+        self.with_field(|field| field.text())
+    }
+
+    /// Selects the text in `range`, which counts in bytes of [`text`](Self::text), and puts the
+    /// caret at its end and into view. An empty range puts the caret there alone.
+    ///
+    /// A range that reaches beyond the text ends with it, and one that begins or ends inside a
+    /// letter takes the whole letter in. An empty one inside a letter goes to its start, and one
+    /// that starts behind its end is an empty one at that end. What an input method has not
+    /// committed becomes part of the text, and `range` selects what it would without that.
+    ///
+    /// Set beside a new value, it selects in that:
+    ///
+    /// ```rust
+    /// # use floem::prelude::*;
+    /// let comment = RwSignal::new(String::new());
+    /// let area = TextArea::new_rw(comment);
+    /// let handle = area.handle();
+    /// let bold = Button::new().children("Bold").on_click(move |_| {
+    ///     let selected = handle.selection();
+    ///     let mut text = handle.text();
+    ///     text.insert_str(selected.end, "**");
+    ///     text.insert_str(selected.start, "**");
+    ///     comment.set(text);
+    ///     handle.select(selected.start + 2..selected.end + 2);
+    /// });
+    /// ```
+    pub fn select(&self, range: Range<usize>) {
+        self.ask(KeyCommand::Select(range));
+    }
+
+    /// The part of [`text`](Self::text) that is selected, in bytes, or an empty range where the
+    /// caret is. The app's own value can be another text, which these bytes do not count in.
+    ///
+    /// It does not tell at which end the caret is. What was asked for just before is not in it
+    /// yet, and it is empty at 0 once the field is gone.
+    ///
+    /// An effect that reads it does not run again when it changes.
+    pub fn selection(&self) -> Range<usize> {
+        self.with_field(|field| field.selected().range())
+    }
+
+    fn with_field<T: Default>(&self, read: impl FnOnce(&TextField) -> T) -> T {
+        let edit = self
+            .edit
+            .try_get_untracked()
+            .and_then(|edit| edit.upgrade());
+        edit.map_or_else(T::default, |edit| read(&edit.borrow().field))
+    }
+
     /// Puts the caret at the end of the text.
     pub fn move_to_end(&self) {
-        self.ask(KeyCommand::Go {
-            motion: Motion::TextEnd,
-            select: false,
-        });
+        self.select(usize::MAX..usize::MAX);
     }
 
     /// Takes back the last step of what was edited.
@@ -256,7 +315,11 @@ impl TextEdit {
         };
         let mut edit = Self {
             id,
-            handle: TextFieldHandle { field: id, asks },
+            handle: TextFieldHandle {
+                field: id,
+                asks,
+                edit: RwSignal::new(Weak::new()),
+            },
             field: TextField::new(&text, one_line, style, None),
             one_line,
             changed_event,
@@ -281,7 +344,10 @@ impl TextEdit {
         };
         // `read_style` sets it only once a property is not at its default.
         edit.field.set_style(edit.text_style());
-        Rc::new(RefCell::new(edit))
+        let handle = edit.handle;
+        let edit = Rc::new(RefCell::new(edit));
+        handle.edit.set(Rc::downgrade(&edit));
+        edit
     }
 
     pub fn handle(&self) -> TextFieldHandle {
@@ -674,7 +740,7 @@ impl TextEdit {
     /// Does what a [`TextFieldHandle`] asks. Returns whether the view does after it what it does
     /// after an [`event`](Self::event).
     pub fn run_command(&mut self, cx: &mut UpdateCx<'_>, command: KeyCommand) -> bool {
-        let goes = matches!(command, KeyCommand::Go { .. });
+        let goes = matches!(command, KeyCommand::Select(_));
         let edits = !goes && !matches!(command, KeyCommand::Copy | KeyCommand::SelectAll);
         if edits && self.id.is_disabled() {
             return false;
@@ -890,6 +956,11 @@ impl TextEdit {
     /// Does what a key asks. Returns whether the key is used up. One of the clipboard or of undo is
     /// also with nothing to do, or the app would do it to something else.
     fn run(&mut self, command: KeyCommand) -> bool {
+        let command = match command {
+            // It counts in the text from before the commit.
+            KeyCommand::Select(range) => KeyCommand::Select(self.field.with_preedit(range)),
+            command => command,
+        };
         self.commit_preedit();
         match command {
             KeyCommand::Go { motion, select } => {
@@ -897,6 +968,7 @@ impl TextEdit {
                 self.field.go(motion, select);
                 return before != (self.field.selected(), self.caret());
             }
+            KeyCommand::Select(range) => self.field.select(range),
             KeyCommand::SelectAll => self.field.select_all(),
             KeyCommand::Copy => self.copy(),
             KeyCommand::Cut => {
