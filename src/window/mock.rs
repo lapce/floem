@@ -35,7 +35,7 @@ pub struct MockWindow {
     title: Mutex<String>,
     visible: AtomicBool,
     maximized: bool,
-    minimized: bool,
+    minimized: AtomicBool,
     resizable: bool,
     decorated: bool,
     theme: Option<Theme>,
@@ -76,7 +76,7 @@ impl MockWindow {
             title: Mutex::new(String::new()),
             visible: AtomicBool::new(true),
             maximized: false,
-            minimized: false,
+            minimized: AtomicBool::new(false),
             resizable: true,
             decorated: true,
             theme: None,
@@ -166,7 +166,7 @@ impl MockWindow {
     pub(crate) fn maximized_minimized_and_hidden() -> Self {
         Self {
             maximized: true,
-            minimized: true,
+            minimized: AtomicBool::new(true),
             visible: AtomicBool::new(false),
             ..Self::new()
         }
@@ -183,6 +183,12 @@ impl MockWindow {
     #[cfg(test)]
     pub(crate) fn redraws(&self) -> usize {
         self.redraws.load(Ordering::SeqCst)
+    }
+
+    /// Has the window say whether it is minimized. As on macOS, it is not so at once when told.
+    #[cfg(test)]
+    pub(crate) fn say_minimized(&self, minimized: bool) {
+        self.minimized.store(minimized, Ordering::SeqCst);
     }
 
     /// What the window was told since the last call, in order.
@@ -405,7 +411,7 @@ impl Window for MockWindow {
     }
 
     fn is_minimized(&self) -> Option<bool> {
-        Some(self.minimized)
+        Some(self.minimized.load(Ordering::SeqCst))
     }
 
     #[allow(unused_variables)] // only the tests read it

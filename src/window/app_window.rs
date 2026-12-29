@@ -704,6 +704,38 @@ mod tests {
         )
     }
 
+    #[test]
+    fn a_window_told_to_come_back_and_take_the_focus_takes_it_once_it_is_back() {
+        type Tell = fn(Window);
+        let restore: Tell = |w| w.set_minimized(false);
+        let focus: Tell = |w| w.focus();
+        let minimize: Tell = |w| w.set_minimized(true);
+        let cases: [(&str, &[Tell], bool); 4] = [
+            ("both", &[restore, focus], true),
+            ("only back", &[restore], false),
+            ("only the focus", &[focus], false),
+            ("away again", &[restore, focus, minimize], false),
+        ];
+        for (name, tells, is_focused) in cases {
+            let mut handle = open(MockWindow::new());
+            let window = Window::from(handle.window_id());
+            let platform = handle.window.clone();
+            let mock = platform.cast_ref::<MockWindow>().unwrap();
+            mock.say_minimized(true);
+            handle.set_occluded(true);
+            tells.iter().for_each(|tell| tell(window));
+            handle.process_update_messages();
+            mock.take_told();
+            mock.say_minimized(false);
+            handle.set_occluded(false);
+            let focused: &[&str] = if is_focused { &["focus"] } else { &[] };
+            assert_eq!(mock.take_told(), focused, "{name}");
+            handle.set_occluded(true);
+            handle.set_occluded(false);
+            assert_eq!(mock.take_told(), [""; 0], "{name}, shown once more");
+        }
+    }
+
     const NO_ANSWERS: &str =
         "(false, false, false, None, (1.0, 1.0), (None, None), (None, None), None, (None, false))";
 

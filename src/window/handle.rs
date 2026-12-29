@@ -135,6 +135,9 @@ pub(crate) struct WindowHandle {
     /// The app's current pump has painted this headless window.
     pub(crate) painted_in_pump: bool,
     is_occluded: bool,
+    /// The window was told to be minimized no more, and is not back yet.
+    is_coming_back: bool,
+    focuses_once_back: bool,
     /// A headless window's paint state never gets a renderer, so it does not render: rendering
     /// would queue a frame event on every update pass and never paint. It creates no platform
     /// menus either; it records them.
@@ -459,6 +462,8 @@ impl WindowHandle {
             paints_headless_frames: true,
             painted_in_pump: false,
             is_occluded: false,
+            is_coming_back: false,
+            focuses_once_back: false,
             headless,
             recorded_context_menu: None,
             shown: true,
@@ -1669,6 +1674,12 @@ impl WindowHandle {
 
     pub(crate) fn set_occluded(&mut self, is_occluded: bool) {
         self.is_occluded = is_occluded;
+        if !is_occluded {
+            self.is_coming_back = false;
+            if std::mem::take(&mut self.focuses_once_back) {
+                self.window.focus_window();
+            }
+        }
         self.frame_clock.run_display(self.can_tick());
     }
 
@@ -1984,6 +1995,8 @@ impl WindowHandle {
                     UpdateMessage::FocusWindow => {
                         if self.activate {
                             self.window.focus_window();
+                            // macOS gives a window no focus while it is on its way out of the Dock.
+                            self.focuses_once_back = self.is_coming_back;
                         }
                     }
                     UpdateMessage::DragResizeWindow(direction) => {
@@ -1997,6 +2010,11 @@ impl WindowHandle {
                     UpdateMessage::Window(update) => {
                         if let WindowUpdate::Visibility(visible) = update {
                             self.shown = visible;
+                        }
+                        if let WindowUpdate::Minimize(minimized) = update {
+                            self.is_coming_back =
+                                !minimized && self.window.is_minimized() == Some(true);
+                            self.focuses_once_back = false;
                         }
                         if let Some(size) = update_window(&self.window, update, &mut self.put_at) {
                             self.size_applied = Some(size);
