@@ -706,32 +706,83 @@ mod tests {
 
     #[test]
     fn a_window_told_to_come_back_and_take_the_focus_takes_it_once_it_is_back() {
-        type Tell = fn(Window);
-        let restore: Tell = |w| w.set_minimized(false);
-        let focus: Tell = |w| w.focus();
-        let minimize: Tell = |w| w.set_minimized(true);
-        let cases: [(&str, &[Tell], bool); 4] = [
-            ("both", &[restore, focus], true),
-            ("only back", &[restore], false),
-            ("only the focus", &[focus], false),
-            ("away again", &[restore, focus, minimize], false),
+        #[derive(Clone, Copy)]
+        enum Step {
+            Restore,
+            Focus,
+            Minimize,
+            Back,
+            Shows(bool),
+            Focused,
+        }
+        use Step::*;
+        let cases: [(&str, bool, &[Step], &[Step], bool); 7] = [
+            ("both", true, &[Restore, Focus], &[Back, Shows(true)], true),
+            ("only back", true, &[Restore], &[Back, Shows(true)], false),
+            (
+                "only the focus",
+                true,
+                &[Focus],
+                &[Back, Shows(true)],
+                false,
+            ),
+            (
+                "away again",
+                true,
+                &[Restore, Focus, Minimize],
+                &[Back, Shows(true)],
+                false,
+            ),
+            (
+                "it has the focus before it shows",
+                true,
+                &[Restore, Focus],
+                &[Back, Focused, Shows(true)],
+                false,
+            ),
+            (
+                "back before it is told to take the focus",
+                true,
+                &[Restore, Back, Shows(true), Focus],
+                &[Shows(false), Shows(true)],
+                false,
+            ),
+            (
+                "never minimized",
+                false,
+                &[Restore, Focus],
+                &[Shows(false), Shows(true)],
+                false,
+            ),
         ];
-        for (name, tells, is_focused) in cases {
+        for (name, minimized, told, then, asks_again) in cases {
             let mut handle = open(MockWindow::new());
             let window = Window::from(handle.window_id());
             let platform = handle.window.clone();
             let mock = platform.cast_ref::<MockWindow>().unwrap();
-            mock.say_minimized(true);
-            handle.set_occluded(true);
-            tells.iter().for_each(|tell| tell(window));
-            handle.process_update_messages();
+            mock.say_minimized(minimized);
+            handle.set_occluded(minimized);
+            let run = |handle: &mut WindowHandle, steps: &[Step]| {
+                for step in steps {
+                    match *step {
+                        Restore => window.set_minimized(false),
+                        Focus => window.focus(),
+                        Minimize => window.set_minimized(true),
+                        Back => mock.say_minimized(false),
+                        Shows(shows) => handle.set_occluded(!shows),
+                        Focused => handle.focused(true),
+                    }
+                    handle.process_update_messages();
+                }
+            };
+            run(&mut handle, told);
             mock.take_told();
-            mock.say_minimized(false);
-            handle.set_occluded(false);
-            let focused: &[&str] = if is_focused { &["focus"] } else { &[] };
-            assert_eq!(mock.take_told(), focused, "{name}");
-            handle.set_occluded(true);
-            handle.set_occluded(false);
+            run(&mut handle, then);
+            // Elsewhere the window has the focus as soon as it is asked.
+            let again = asks_again && cfg!(target_os = "macos");
+            let expected: &[&str] = if again { &["focus"] } else { &[] };
+            assert_eq!(mock.take_told(), expected, "{name}");
+            run(&mut handle, &[Shows(false), Shows(true)]);
             assert_eq!(mock.take_told(), [""; 0], "{name}, shown once more");
         }
     }

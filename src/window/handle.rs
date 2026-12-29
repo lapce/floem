@@ -1147,6 +1147,9 @@ impl WindowHandle {
 
     pub(crate) fn focused(&mut self, focused: bool) {
         if focused {
+            // A request that is still to come would take the focus from where it goes next.
+            self.is_coming_back = false;
+            self.focuses_once_back = false;
             self.event(Event::Window(WindowEvent::FocusGained));
         } else {
             // Their releases go to another window.
@@ -1996,7 +1999,8 @@ impl WindowHandle {
                         if self.activate {
                             self.window.focus_window();
                             // macOS gives a window no focus while it is on its way out of the Dock.
-                            self.focuses_once_back = self.is_coming_back;
+                            self.focuses_once_back =
+                                cfg!(target_os = "macos") && self.is_coming_back;
                         }
                     }
                     UpdateMessage::DragResizeWindow(direction) => {
