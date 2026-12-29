@@ -1150,6 +1150,9 @@ impl Action {
                     let mut selection = Selection::new();
                     for (line, _, _) in lines.iter() {
                         let start = buffer.offset_of_line(*line) + smallest_indent;
+                        // Lines can be indented with characters of unlike lengths.
+                        let start = buffer.text().at_or_prev_codepoint_boundary(start);
+                        let start = start.unwrap_or_default();
                         selection.add_region(SelRegion::imaginary_caret(start))
                     }
                     buffer.edit(
@@ -1796,6 +1799,35 @@ mod test {
 
         Action::insert(&mut cursor, &mut buffer, "e", &prev_unmatched, true, true);
         assert_eq!("aebc", buffer.slice_to_cow(0..buffer.len()));
+    }
+
+    #[test]
+    fn lines_with_unlike_white_space_are_commented_and_back() {
+        let text = "  a\n\u{3000}\u{3000}b\n \u{a0}c\n";
+        let mut buffer = Buffer::new(text);
+        let all = Selection::region(0, buffer.len(), CursorAffinity::Backward);
+        let mut cursor = Cursor::new(CursorMode::Insert(all), None, None);
+        let mut toggle = || {
+            let conf = EditConf {
+                comment_token: "//",
+                modal: false,
+                smart_tab: false,
+                keep_indent: false,
+                auto_indent: false,
+            };
+            Action::do_edit(
+                &mut cursor,
+                &mut buffer,
+                &EditCommand::ToggleLineComment,
+                &mut NoClipboard,
+                &mut Register::default(),
+                conf,
+            );
+            buffer.to_string()
+        };
+        let commented = "  // a\n// \u{3000}\u{3000}b\n // \u{a0}c\n";
+        assert_eq!(toggle(), commented);
+        assert_eq!(toggle(), text);
     }
 
     /// A hundred lines, those of `changed` with a word before and after what they have.
