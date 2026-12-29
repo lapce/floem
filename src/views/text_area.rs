@@ -1961,6 +1961,7 @@ mod tests {
             (3..4, 3..11),
             (7..12, 3..12),
             (11..12, 11..12),
+            (std::ops::Range { start: 12, end: 3 }, 3..3),
         ] {
             assert_eq!(select(&mut a, asked.clone()), selected, "{asked:?}");
         }
@@ -2062,14 +2063,58 @@ mod tests {
         a.focus();
         a.preedit("ni");
         assert_eq!(handle.selection(), 0..0);
-        handle.select(0..5);
+        handle.select(0..3);
         a.harness.rebuild();
         assert!(!a.edit.borrow().is_composing());
         assert_eq!(a.text.get_untracked(), "nione ");
-        assert_eq!(handle.selection(), 0..5);
+        assert_eq!(handle.selection(), 2..5);
         handle.undo();
         a.harness.rebuild();
         assert_eq!(a.text.get_untracked(), "one ");
+    }
+
+    #[test]
+    fn a_handle_selects_in_the_text_that_has_nothing_composed() {
+        for (asked, selected) in [
+            (8..13, "three"),
+            (0..3, "one"),
+            (4..7, "two"),
+            (0..4, "one "),
+            (0..7, "one nitwo"),
+            (0..100, "one nitwo three"),
+        ] {
+            let mut handle = None;
+            let mut a = area("one two three", |area| {
+                handle = Some(area.handle());
+                area
+            });
+            let handle = handle.unwrap();
+            a.focus();
+            handle.select(4..4);
+            a.harness.rebuild();
+            a.preedit("ni");
+            assert_eq!(handle.text(), "one two three");
+            handle.select(asked.clone());
+            a.harness.rebuild();
+            assert_eq!(handle.text(), "one nitwo three");
+            assert_eq!(&handle.text()[handle.selection()], selected, "{asked:?}");
+        }
+
+        for (asked, caret) in [(0, 0), (4, 6), (7, 9), (100, 15)] {
+            let mut handle = None;
+            let mut a = area("one two three", |area| {
+                handle = Some(area.handle());
+                area
+            });
+            let handle = handle.unwrap();
+            a.focus();
+            handle.select(4..4);
+            a.harness.rebuild();
+            a.preedit("ni");
+            handle.select(asked..asked);
+            a.harness.rebuild();
+            assert_eq!(handle.selection(), caret..caret, "{asked}");
+        }
     }
 
     #[test]

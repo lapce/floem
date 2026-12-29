@@ -143,9 +143,11 @@ struct Finger {
 ///
 /// A right click leaves the selection if it is in it, and else puts the caret where it is.
 ///
-/// Each does what its key does in the field, and tells of a change as that does. It is done once
-/// the window handles what it was asked for, soon after the call, and in the order of the calls: a
-/// read of the clipboard right after [`copy`](Self::copy) has what was there before.
+/// [`text`](Self::text) and [`selection`](Self::selection) tell what is there now. What is asked of
+/// the field is done once the window handles it, soon after the call, and in the order of the
+/// calls: a read of the clipboard right after [`copy`](Self::copy) has what was there before. Where
+/// there is a key for it, it does what the key does, and tells of a change as that does.
+///
 /// The field need not have the focus, and does not get it. One that is disabled only selects,
 /// copies and moves its caret, and with one that is gone nothing happens.
 #[derive(Clone, Copy, Debug)]
@@ -179,20 +181,23 @@ impl TextFieldHandle {
 
     /// The text as the field holds it, which can be other than the value it was given.
     ///
-    /// Each break of a line is a `"\n"` in it, also for a `"\r\n"` or a `"\r"`. In a text input
-    /// the breaks at both ends are left out, and each one within is a space. What an input method has not committed
-    /// is not in it, and neither is a value that was set just before. It is empty once the field
-    /// is gone.
+    /// Each `"\r\n"` and each `"\r"` is a `"\n"` in it. In a text input the breaks of lines at
+    /// both ends are left out, and each one within is a space. What an input method has not
+    /// committed is not in it, and neither is a value that was set just before. It is empty once
+    /// the field is gone.
+    ///
+    /// An effect that reads it does not run again when it changes.
     pub fn text(&self) -> String {
         self.with_field(|field| field.text())
     }
 
-    /// Selects the text in `range`, which counts in bytes of [`text`](Self::text), and puts the caret at its end and into
-    /// view. An empty range puts the caret there alone.
+    /// Selects the text in `range`, which counts in bytes of [`text`](Self::text), and puts the
+    /// caret at its end and into view. An empty range puts the caret there alone.
     ///
     /// A range that reaches beyond the text ends with it, and one that begins or ends inside a
-    /// letter takes the whole letter in. What an input method has not committed becomes part of
-    /// the text before.
+    /// letter takes the whole letter in. An empty one inside a letter goes to its start, and one
+    /// that starts behind its end is an empty one at that end. What an input method has not
+    /// committed becomes part of the text, and `range` selects what it would without that.
     ///
     /// Set beside a new value, it selects in that:
     ///
@@ -219,6 +224,8 @@ impl TextFieldHandle {
     ///
     /// It does not tell at which end the caret is. What was asked for just before is not in it
     /// yet, and it is empty at 0 once the field is gone.
+    ///
+    /// An effect that reads it does not run again when it changes.
     pub fn selection(&self) -> Range<usize> {
         self.with_field(|field| field.selected().range())
     }
@@ -949,6 +956,11 @@ impl TextEdit {
     /// Does what a key asks. Returns whether the key is used up. One of the clipboard or of undo is
     /// also with nothing to do, or the app would do it to something else.
     fn run(&mut self, command: KeyCommand) -> bool {
+        let command = match command {
+            // It counts in the text from before the commit.
+            KeyCommand::Select(range) => KeyCommand::Select(self.field.with_preedit(range)),
+            command => command,
+        };
         self.commit_preedit();
         match command {
             KeyCommand::Go { motion, select } => {
