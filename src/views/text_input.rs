@@ -1472,6 +1472,7 @@ mod tests {
         handle.select(1..2);
         harness.rebuild();
         assert_eq!(handle.selection(), 0..0, "it is gone");
+        assert_eq!(handle.text(), "");
     }
 
     #[test]

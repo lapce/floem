@@ -1623,7 +1623,7 @@ mod tests {
         let mut a = area(&lines(20), |area| area);
         a.focus();
         WRAPS.set(0);
-        a.queue(Key::Character("x".into()), NONE);
+        a.harness.type_text("x");
         a.key(NamedKey::Enter);
         a.key(NamedKey::ArrowDown);
         assert_eq!(WRAPS.get(), 0);
@@ -1974,6 +1974,53 @@ mod tests {
         disabled.set(true);
         a.harness.rebuild();
         assert_eq!(select(&mut a, 8..11), 8..11, "disabled");
+    }
+
+    #[test]
+    fn a_handle_counts_in_the_text_that_it_gives() {
+        use crate::views::TextInput;
+        let own = "\r\n\u{e9}t\u{e9}\r\rtwo\n";
+        for (is_area, range, held, expected) in [
+            (
+                true,
+                1..6,
+                "\n\u{e9}t\u{e9}\n\ntwo\n",
+                "\n**\u{e9}t\u{e9}**\n\ntwo\n",
+            ),
+            (false, 0..5, "\u{e9}t\u{e9}  two", "**\u{e9}t\u{e9}**  two"),
+        ] {
+            let root = TestRoot::new();
+            let value = RwSignal::new(own.to_string());
+            let (view, handle) = match is_area {
+                true => {
+                    let area = TextArea::new_rw(value);
+                    let handle = area.handle();
+                    (area.into_any(), handle)
+                }
+                false => {
+                    let input = TextInput::new_rw(value);
+                    let handle = input.handle();
+                    (input.into_any(), handle)
+                }
+            };
+            let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 200.0);
+            harness.rebuild();
+            assert_eq!(handle.text(), held);
+            assert_eq!(value.get_untracked(), own, "nothing is edited");
+            handle.select(range);
+            harness.rebuild();
+            // As in the example of `select`.
+            let selected = handle.selection();
+            let mut text = handle.text();
+            text.insert_str(selected.end, "**");
+            text.insert_str(selected.start, "**");
+            value.set(text);
+            handle.select(selected.start + 2..selected.end + 2);
+            harness.rebuild();
+            assert_eq!(value.get_untracked(), expected);
+            assert_eq!(handle.text(), expected);
+            assert_eq!(&handle.text()[handle.selection()], "\u{e9}t\u{e9}");
+        }
     }
 
     #[test]

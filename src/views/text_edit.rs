@@ -120,7 +120,7 @@ struct Finger {
 }
 
 /// Edits a [`TextInput`](super::TextInput) or a [`TextArea`](super::TextArea) from outside of it,
-/// such as from a menu or a button, and tells what is selected in it.
+/// such as from a menu or a button, and tells its text and what is selected in it.
 ///
 /// It comes from the field's `handle`, before the field goes into the views, and can be copied.
 ///
@@ -177,7 +177,17 @@ impl TextFieldHandle {
         self.ask(KeyCommand::SelectAll);
     }
 
-    /// Selects the text in `range`, which counts in bytes, and puts the caret at its end and into
+    /// The text as the field holds it, which can be other than the value it was given.
+    ///
+    /// Each break of a line is a `"\n"` in it, also for a `"\r\n"` or a `"\r"`. In a text input
+    /// the breaks at both ends are left out, and each one within is a space. What an input method has not committed
+    /// is not in it, and neither is a value that was set just before. It is empty once the field
+    /// is gone.
+    pub fn text(&self) -> String {
+        self.with_field(|field| field.text())
+    }
+
+    /// Selects the text in `range`, which counts in bytes of [`text`](Self::text), and puts the caret at its end and into
     /// view. An empty range puts the caret there alone.
     ///
     /// A range that reaches beyond the text ends with it, and one that begins or ends inside a
@@ -193,10 +203,10 @@ impl TextFieldHandle {
     /// let handle = area.handle();
     /// let bold = Button::new().children("Bold").on_click(move |_| {
     ///     let selected = handle.selection();
-    ///     comment.update(|text| {
-    ///         text.insert_str(selected.end, "**");
-    ///         text.insert_str(selected.start, "**");
-    ///     });
+    ///     let mut text = handle.text();
+    ///     text.insert_str(selected.end, "**");
+    ///     text.insert_str(selected.start, "**");
+    ///     comment.set(text);
     ///     handle.select(selected.start + 2..selected.end + 2);
     /// });
     /// ```
@@ -204,16 +214,21 @@ impl TextFieldHandle {
         self.ask(KeyCommand::Select(range));
     }
 
-    /// The part of the text that is selected, in bytes, or an empty range where the caret is.
+    /// The part of [`text`](Self::text) that is selected, in bytes, or an empty range where the
+    /// caret is. The app's own value can be another text, which these bytes do not count in.
     ///
     /// It does not tell at which end the caret is. What was asked for just before is not in it
     /// yet, and it is empty at 0 once the field is gone.
     pub fn selection(&self) -> Range<usize> {
+        self.with_field(|field| field.selected().range())
+    }
+
+    fn with_field<T: Default>(&self, read: impl FnOnce(&TextField) -> T) -> T {
         let edit = self
             .edit
             .try_get_untracked()
             .and_then(|edit| edit.upgrade());
-        edit.map_or(0..0, |edit| edit.borrow().field.selected().range())
+        edit.map_or_else(T::default, |edit| read(&edit.borrow().field))
     }
 
     /// Puts the caret at the end of the text.
