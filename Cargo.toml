@@ -203,7 +203,9 @@ windows-sys = { version = "0.61", features = [
 objc2 = { version = "0.6", default-features = false }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFRunLoop"] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
+  "NSArray",
   "NSString",
+  "NSURL",
   "NSUserDefaults",
   "NSValue",
 ] }
@@ -354,6 +356,10 @@ harness = false
 
 [[test]]
 name = "edit_keys"
+harness = false
+
+[[test]]
+name = "open_files"
 harness = false
 
 [[test]]

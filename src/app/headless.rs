@@ -194,6 +194,21 @@ impl HeadlessApp {
         self.pump();
     }
 
+    /// Asks the app to open the files `paths`, as macOS does, then runs the app's work that
+    /// follows. The action of [`Application::on_open_files`] gets them, on every system. The
+    /// files need not exist. A relative path is taken from the current directory, as macOS gives
+    /// whole paths. With no path nothing is asked.
+    pub fn open_files(&mut self, paths: impl IntoIterator<Item = impl Into<PathBuf>>) {
+        let paths = paths.into_iter().map(Into::into);
+        let paths: Vec<PathBuf> = paths
+            .map(|path| std::path::absolute(&path).unwrap_or(path))
+            .collect();
+        if !paths.is_empty() {
+            Application::send_proxy_event(UserEvent::OpenFiles { paths });
+            self.pump();
+        }
+    }
+
     /// Drags the files `paths` from outside the app over `window` and drops them at `position`,
     /// which is from the top left corner of the window's content.
     ///
@@ -2774,6 +2789,37 @@ pub(crate) mod tests {
         };
         app.handle.handle_user_event(&app.event_loop, reopen);
         assert!(Application::update_posted(), "an update is on its way");
+    }
+
+    #[test]
+    fn files_to_open_come_together_outside_windows_with_the_first_ones_open() {
+        use crate::window::Window;
+        let told = Rc::new(RefCell::new(Vec::new()));
+        let heard = told.clone();
+        let mut app = app()
+            .on_open_files(|_| panic!("another action took its place"))
+            .on_open_files(move |paths| {
+                assert_eq!(Window::current().id(), None);
+                heard.borrow_mut().push(paths);
+                Window::open(|_| Empty::new(), None);
+            })
+            .open_window(|_| Empty::new(), None)
+            .run_headless();
+        app.settle().unwrap();
+        let folder = std::path::absolute("a folder").unwrap();
+        app.open_files([folder.join("文 1.txt"), "b.txt".into(), folder.clone()]);
+        app.open_files([""; 0]);
+        let b = std::path::absolute("b.txt").unwrap();
+        assert_eq!(*told.borrow(), [[folder.join("文 1.txt"), b, folder]]);
+        assert_eq!(app.windows().len(), 2, "what the action asks for is done");
+    }
+
+    #[test]
+    fn an_app_that_opens_no_files_goes_on() {
+        let mut app = app().open_window(|_| Empty::new(), None).run_headless();
+        app.open_files(["a.txt"]);
+        app.settle().unwrap();
+        assert_eq!(app.windows().len(), 1);
     }
 
     #[test]
