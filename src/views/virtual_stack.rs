@@ -11,7 +11,6 @@ use floem_reactive::{
     Effect, ReadSignal, RwSignal, Scope, SignalGet, SignalTrack, SignalUpdate, SignalWith,
 };
 use peniko::kurbo::Rect;
-use smallvec::SmallVec;
 use taffy::{Dimension, FlexDirection, tree::NodeId};
 use understory_virtual_list::{
     ExtentModel, FixedExtentModel, IndexStrip, PrefixSumExtentModel, compute_materialized_strip,
@@ -352,10 +351,7 @@ impl<T> VirtualStack<T> {
             let hashed_items = items.iter().map(&key_fn).collect::<FxIndexSet<_>>();
             let (prev_sizes, diff) = if let Some((prev_sizes, HashRun(prev_hash))) = prev {
                 let mut diff = diff(&prev_hash, &hashed_items);
-                let mut items = items
-                    .into_iter()
-                    .map(Some)
-                    .collect::<SmallVec<[Option<_>; 128]>>();
+                let mut items = items.into_iter().map(Some).collect::<Vec<Option<_>>>();
                 for added in &mut diff.added {
                     added.view = Some(items[added.at].take().unwrap());
                 }

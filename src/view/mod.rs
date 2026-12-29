@@ -291,7 +291,6 @@ pub use view_ref::ViewRef;
 use crate::call_site::CallSite;
 use floem_reactive::{Effect, ReadSignal, RwSignal, Scope, SignalGet};
 use peniko::{Brush, kurbo::*};
-use smallvec::SmallVec;
 use std::any::Any;
 use std::hash::Hash;
 use std::rc::Rc;
@@ -700,7 +699,7 @@ pub trait ParentView: HasViewId + Sized {
                 let keyed: Rc<std::cell::RefCell<Vec<(ViewId, Scope)>>> = Rc::default();
 
                 site.effect(move |prev_hash_run: Option<HashRun<FxIndexSet<K>>>| {
-                    let items: SmallVec<[T; 128]> = items_fn().into_iter().collect();
+                    let items: Vec<T> = items_fn().into_iter().collect();
                     let new_keys: FxIndexSet<K> = items.iter().map(&key_fn).collect();
 
                     let mut children: Vec<Option<(ViewId, Scope)>> =
@@ -708,8 +707,7 @@ pub trait ParentView: HasViewId + Sized {
 
                     if let Some(HashRun(prev_keys)) = prev_hash_run {
                         let mut diff_result = diff::<K, T>(&prev_keys, &new_keys);
-                        let mut items: SmallVec<[Option<T>; 128]> =
-                            items.into_iter().map(Some).collect();
+                        let mut items: Vec<Option<T>> = items.into_iter().map(Some).collect();
                         for added in &mut diff_result.added {
                             added.view = items[added.at].take();
                         }
