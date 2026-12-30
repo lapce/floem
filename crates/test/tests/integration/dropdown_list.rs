@@ -135,6 +135,22 @@ fn a_click_takes_the_item_the_current_one_too() {
 }
 
 #[test]
+fn escape_closes_the_list_without_taking_an_item() {
+    let mut open = Open::new(3, 1);
+    press(&mut open.harness, NamedKey::ArrowDown, Code::ArrowDown);
+    assert_eq!(open.selected(), Some(2));
+
+    press(&mut open.harness, NamedKey::Escape, Code::Escape);
+    assert!(!open.is_open());
+    assert_eq!(open.told.take(), ["open false"]);
+
+    // Focus is back on the dropdown.
+    press(&mut open.harness, NamedKey::Enter, Code::Enter);
+    assert!(open.is_open());
+    assert_eq!(open.told.take(), ["open true"]);
+}
+
+#[test]
 fn enter_takes_the_current_item() {
     let mut open = Open::new(3, 1);
     press(&mut open.harness, NamedKey::Enter, Code::Enter);
