@@ -12,6 +12,7 @@ use std::{any::Any, rc::Rc};
 use floem_reactive::{Effect, RwSignal, Scope, SignalGet, SignalUpdate};
 use imbl::OrdMap;
 use peniko::kurbo::{Point, Size};
+use ui_events::keyboard::{Key, NamedKey};
 
 use crate::{
     AnyView, custom_event,
@@ -655,6 +656,13 @@ impl<T: Clone + std::cmp::PartialEq + std::fmt::Debug> Dropdown<T> {
             dropdown_id.update_state(Message::ListSelect(Box::new(val)));
         })
         .style(|s| s.width_full().keyboard_navigable())
+        .on_event(listener::KeyDown, move |_, key| {
+            if key.event.key != Key::Named(NamedKey::Escape) {
+                return EventPropagation::Continue;
+            }
+            dropdown_id.update_state(Message::OpenState(false));
+            EventPropagation::Stop
+        })
         .on_event_stop(listener::FocusLost, move |_, _| {
             dropdown_id.update_state(Message::ListFocusLost);
         })
