@@ -11,11 +11,12 @@ use crate::{
     view::{IntoValue, LayoutNodeCx, View, ViewId},
 };
 
-use crate::style::{PropExtractorExt, TextBoxEdgeProp, TextCenterEdgeProp};
+use crate::style::{PropExtractorExt, TextBoxEdgeProp, TextCenterEdgeProp, TextOverflowProp};
 use crate::text::TextLayoutState;
 
 crate::prop_extractor! {
     RichTextProps {
+        text_overflow: TextOverflowProp,
         text_box_edge: TextBoxEdgeProp,
         text_center_edge: TextCenterEdgeProp,
     }
@@ -160,6 +161,7 @@ impl View for RichText {
     fn style_pass(&mut self, cx: &mut crate::context::StyleCx<'_>) {
         if self.props.read(cx) {
             let mut layout_data = self.layout_data.borrow_mut();
+            layout_data.set_text_overflow(self.props.text_overflow());
             layout_data.set_text_box_edge(self.props.text_box_edge());
             layout_data.set_text_center_edge(self.props.text_center_edge());
             drop(layout_data);
@@ -619,6 +621,29 @@ mod tests {
                 assert!(size.height > line * 1.5, "{what}: {text}");
             }
         }
+    }
+
+    #[test]
+    fn a_rich_text_can_clip_or_ellipsize_instead_of_wrapping() {
+        let shown = |overflow: fn(Style) -> Style| {
+            let root = TestRoot::new();
+            let rich = RichText::new((WORDS.to_string(), AttrsList::new(Attrs::new())))
+                .style(move |s| overflow(s.width(60.0)));
+            let data = rich.layout_data.clone();
+            let view = Stack::vertical().children(rich).style(|s| s.items_start());
+            let mut harness = HeadlessHarness::new_with_size(root, view, 400.0, 400.0);
+            harness.rebuild();
+            data.borrow().with_effective_text_layout(|layout| {
+                (layout.visual_line_count(), layout.text().to_string())
+            })
+        };
+
+        let (lines, clipped) = shown(Style::text_clip);
+        assert_eq!(lines, 1);
+        assert_eq!(clipped, WORDS);
+        let (lines, ellipsized) = shown(Style::text_ellipsis);
+        assert_eq!(lines, 1);
+        assert!(ellipsized.ends_with("..."));
     }
 
     #[test]
