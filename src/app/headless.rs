@@ -324,14 +324,31 @@ impl HeadlessApp {
     /// a 60th of a second apart, all in the order of their times. A window wants a frame for an
     /// action of [`Timer::next_frame`](crate::Timer::next_frame), or while a transition or an
     /// animation runs. The first comes at the time it was asked for.
+    ///
+    /// # Panics
+    ///
+    /// Panics when more timers or frames than an update goes round come due at one moment without
+    /// the clock moving, as a timer of zero that starts itself again does.
     pub fn advance_clock(&mut self, by: Duration) {
         if by.is_zero() {
             return;
         }
         let end = self.now + by;
         self.take_requests();
+        let mut at_one_moment = 0usize;
         while let Some(at) = self.next_due().filter(|at| *at <= end) {
-            self.set_now(at.max(self.now));
+            if at > self.now {
+                at_one_moment = 1;
+                self.set_now(at);
+            } else {
+                at_one_moment += 1;
+                assert!(
+                    at_one_moment <= MAX_UPDATE_ROUNDS,
+                    "advance_clock ran more than {MAX_UPDATE_ROUNDS} timers or frames at one moment \
+                     without the clock moving; a timer of zero that starts itself again never lets \
+                     the clock move on"
+                );
+            }
             self.handle.handle_timer(&self.event_loop);
             for window in self.handle.window_handles.values_mut() {
                 window.tick_if_due(self.now);
@@ -822,6 +839,33 @@ pub(crate) mod tests {
         });
         let error = wait.recv_timeout(Duration::from_secs(60)).unwrap();
         assert!(error.contains("timers due"), "{error}");
+    }
+
+    #[test]
+    fn a_timer_of_zero_that_starts_itself_again_ends_advance_clock_with_a_message() {
+        fn again() {
+            Timer::after(Duration::ZERO, again);
+        }
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut app = app().open_window(|_| Empty::new(), None).run_headless();
+            again();
+            let message = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                app.advance_clock(Duration::from_millis(50));
+            }))
+            .err()
+            .map(|payload| {
+                payload
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default();
+            let _ = done.send(message);
+        });
+        let message = wait.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert!(message.contains("without the clock moving"), "{message}");
     }
 
     /// Its event loop takes the clicks and the close button only between two of its turns.
