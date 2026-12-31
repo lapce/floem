@@ -7,6 +7,7 @@
 A native Rust UI library with fine-grained reactivity and great ergonomics
 
 [![crates.io](https://img.shields.io/crates/v/floem.svg)](https://crates.io/crates/floem)
+[![Guide](https://img.shields.io/badge/guide-lap.dev%2Ffloem%2Fdocs-blue)](https://lap.dev/floem/docs/)
 [![docs.rs](https://docs.rs/floem/badge.svg)](https://docs.rs/floem)
 [![Discord](https://img.shields.io/discord/946858761413328946?color=%237289DA&label=discord)](https://discord.gg/RB6cRYerXX)
 
@@ -42,6 +43,8 @@ fn counter_view() -> impl IntoView {
 
 
 <img src="docs/img/quickstart.jpg" width="300"/>
+
+The [guide](https://lap.dev/floem/docs/) goes on from here, and the [API docs](https://docs.rs/floem) list everything.
 
 
 ## Features
