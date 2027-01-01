@@ -1328,7 +1328,7 @@ impl ViewId {
         let state = VIEW_STORAGE.with_borrow(|s| s.states.get(*self).cloned());
         if let Some(state) = state {
             state.borrow_mut().style.set(offset, style);
-            self.request_style(StyleReason::full_recalc());
+            self.request_style(StyleReason::own_style());
         }
     }
 

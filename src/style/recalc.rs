@@ -379,6 +379,17 @@ impl StyleReason {
         Self::with_target(element_id, inner)
     }
 
+    /// The view's own style changed. Children are marked later, and only if something
+    /// they inherit changed.
+    pub fn own_style() -> Self {
+        let mut s = Self::empty();
+        s.set_view_style();
+        s.set_animation();
+        s.set_transition();
+        s.set_style_pass();
+        s
+    }
+
     /// All flags set — forces a full recalc with no fast paths possible.
     /// Use as a fallback when the specific reason is unknown.
     pub fn full_recalc() -> Self {

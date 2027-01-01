@@ -202,7 +202,9 @@ pub fn compute_style(input: ComputeInput<'_>) -> ComputedStyle {
     } = input;
 
     Style::apply_only_inherited(&mut inherited, combined);
-    let inherited_changed = inherited.merge_id() != previous_inherited.merge_id();
+    // A style closure that runs again gives a new id to the same values.
+    let inherited_changed = inherited.merge_id() != previous_inherited.merge_id()
+        && !inherited.inherited_equal(previous_inherited);
 
     Style::apply_only_class_maps(&mut class_context, combined);
     let changed_classes = class_context.class_maps_eq(previous_class_context);
