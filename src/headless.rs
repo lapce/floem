@@ -2793,6 +2793,32 @@ mod tests {
     }
 
     #[test]
+    fn a_style_change_restyles_children_only_if_they_inherit_it() {
+        use crate::reactive::SignalUpdate;
+        use crate::view::ParentView;
+        let root = TestRoot::new();
+        let y = crate::prelude::RwSignal::new(0.0);
+        let size = crate::prelude::RwSignal::new(10.0);
+        let view = crate::views::Stack::horizontal()
+            .children((Empty::new(), Empty::new(), Empty::new()))
+            .style(move |s| s.translate_y(y.get()))
+            .style(move |s| s.font_size(size.get()));
+        let mut harness = HeadlessHarness::new_with_size(root, view, 100.0, 50.0);
+        harness.settle().unwrap();
+        harness.counts();
+
+        y.set(5.0);
+        harness.settle().unwrap();
+        let counts = harness.counts();
+        assert_eq!(counts.restyles, 1, "{counts:?}");
+
+        size.set(20.0);
+        harness.settle().unwrap();
+        let counts = harness.counts();
+        assert_eq!(counts.restyles, 4, "{counts:?}");
+    }
+
+    #[test]
     fn a_resize_counts_one_layout_pass() {
         let (mut harness, _) = three_views();
 

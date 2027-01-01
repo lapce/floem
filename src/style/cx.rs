@@ -326,10 +326,11 @@ impl<'a> StyleCx<'a> {
                             .mark_style_dirty_with(element_id, StyleReason::inherited());
                     }
                     if class_context_changed {
-                        self.window_state.mark_style_dirty_with(
-                            element_id,
-                            StyleReason::class_cx(changed_classes.clone()),
-                        );
+                        // Any view can style a part of itself by one of the classes, or
+                        // have a child with one, so none is left out.
+                        let mut reason = StyleReason::empty();
+                        reason.set_class_cx();
+                        self.window_state.mark_style_dirty_with(element_id, reason);
                     }
                 }
             }
