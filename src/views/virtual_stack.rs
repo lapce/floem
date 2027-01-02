@@ -23,7 +23,7 @@ use crate::{
     view::{FinalizeFn, IntoView, LayoutNodeCx, View, ViewId},
 };
 
-use super::{Diff, DiffOpAdd, FxIndexSet, HashRun, apply_diff, diff};
+use super::{Diff, DiffOpAdd, HashRun, apply_diff, diff, unique_keys};
 
 type VirtViewFn<T> = Box<dyn Fn(T) -> (Box<dyn View>, Scope)>;
 
@@ -316,7 +316,7 @@ impl<T> VirtualStack<T> {
         });
 
         let picked_from = places.clone();
-        Effect::new(move |prev: Option<([f64; 3], HashRun<FxIndexSet<K>>)>| {
+        Effect::new(move |prev: Option<([f64; 3], HashRun<_>)>| {
             let items_vector = each_fn();
             let total_len = items_vector.total_len();
             let scroll = scroll_offset.get();
@@ -348,7 +348,7 @@ impl<T> VirtualStack<T> {
             };
             let items: Vec<T> = items_vector.slice(picked).collect();
 
-            let hashed_items = items.iter().map(&key_fn).collect::<FxIndexSet<_>>();
+            let hashed_items = unique_keys(&items, &key_fn);
             let (prev_sizes, diff) = if let Some((prev_sizes, HashRun(prev_hash))) = prev {
                 let mut diff = diff(&prev_hash, &hashed_items);
                 let mut items = items.into_iter().map(Some).collect::<Vec<Option<_>>>();
@@ -2251,5 +2251,113 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn repeated_keys_show_every_row_in_order() {
+        let lines = RwSignal::new(vec!["a", "a", "b", "c", "d"]);
+        let shown: Rc<RefCell<Vec<(ViewId, &'static str)>>> = Rc::default();
+        let kept = shown.clone();
+        let list_id = Rc::new(Cell::new(None));
+        let keep_id = list_id.clone();
+        let (mut harness, _) = open("repeated keys", 100, move || {
+            let list = VirtualStack::with_view(
+                move || lines,
+                move |line| {
+                    let row = Label::new(line).style(|s| s.height(20.0));
+                    kept.borrow_mut().push((row.id(), line));
+                    row
+                },
+            );
+            keep_id.set(Some(list.id()));
+            Scroll::new(list).style(|s| s.size(200.0, 200.0)).into_any()
+        });
+
+        let list_id = list_id.get().unwrap();
+        let visible_lines = || {
+            let labels = shown.borrow();
+            list_id
+                .children()
+                .into_iter()
+                .map(|child| {
+                    labels
+                        .iter()
+                        .find(|(id, _)| *id == child)
+                        .map(|(_, line)| *line)
+                        .unwrap()
+                })
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(visible_lines(), vec!["a", "a", "b", "c", "d"]);
+
+        lines.set(vec!["a", "a", "a", "b", "c"]);
+        harness.settle().unwrap();
+        assert_eq!(visible_lines(), vec!["a", "a", "a", "b", "c"]);
+
+        lines.set(vec!["x", "a", "b", "a", "d"]);
+        harness.settle().unwrap();
+        assert_eq!(visible_lines(), vec!["x", "a", "b", "a", "d"]);
+    }
+
+    #[test]
+    fn scrolling_over_repeated_empty_lines_shows_every_row_in_view() {
+        let content: Vec<String> = (0..30)
+            .map(|i| {
+                if i % 3 == 2 {
+                    String::new()
+                } else {
+                    format!("line {i}")
+                }
+            })
+            .collect();
+        let lines = RwSignal::new(content.clone());
+        let shown: Rc<RefCell<Vec<(ViewId, String)>>> = Rc::default();
+        let kept = shown.clone();
+        let list_id = Rc::new(Cell::new(None));
+        let keep_id = list_id.clone();
+        let (mut harness, _) = open("empty lines", 100, move || {
+            let list = VirtualStack::with_view(
+                move || lines,
+                move |line| {
+                    let row = Label::new(line.clone()).style(|s| s.height(20.0));
+                    kept.borrow_mut().push((row.id(), line));
+                    row
+                },
+            );
+            keep_id.set(Some(list.id()));
+            Scroll::new(list).style(|s| s.size(200.0, 200.0)).into_any()
+        });
+
+        let list_id = list_id.get().unwrap();
+        let visible_lines = || {
+            let labels = shown.borrow();
+            list_id
+                .children()
+                .into_iter()
+                .filter(|child| child.is_valid() && child.visual_rect().area() > 0.0)
+                .map(|child| {
+                    labels
+                        .iter()
+                        .find(|(id, _)| *id == child)
+                        .map(|(_, line)| line.clone())
+                        .unwrap()
+                })
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(visible_lines(), content[0..10]);
+
+        harness.scroll(10.0, 10.0, 0.0, -200.0);
+        harness.settle().unwrap();
+        assert_eq!(visible_lines(), content[10..20]);
+
+        harness.scroll(10.0, 10.0, 0.0, -200.0);
+        harness.settle().unwrap();
+        assert_eq!(visible_lines(), content[20..30]);
+
+        harness.scroll(10.0, 10.0, 0.0, 400.0);
+        harness.settle().unwrap();
+        assert_eq!(visible_lines(), content[0..10]);
     }
 }

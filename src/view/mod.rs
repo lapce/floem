@@ -303,7 +303,7 @@ use crate::{
     unit::Length,
     views::{
         DynamicView,
-        dyn_stack::{FxIndexSet, HashRun, diff},
+        dyn_stack::{HashRun, diff, unique_keys},
     },
 };
 use state::ViewStyleProps;
@@ -698,15 +698,15 @@ pub trait ParentView: HasViewId + Sized {
                 let view_fn = move |item| Effect::untrack(|| build(item));
                 let keyed: Rc<std::cell::RefCell<Vec<(ViewId, Scope)>>> = Rc::default();
 
-                site.effect(move |prev_hash_run: Option<HashRun<FxIndexSet<K>>>| {
+                site.effect(move |prev_hash_run: Option<HashRun<_>>| {
                     let items: Vec<T> = items_fn().into_iter().collect();
-                    let new_keys: FxIndexSet<K> = items.iter().map(&key_fn).collect();
+                    let new_keys = unique_keys(&items, &key_fn);
 
                     let mut children: Vec<Option<(ViewId, Scope)>> =
                         keyed.take().into_iter().map(Some).collect();
 
                     if let Some(HashRun(prev_keys)) = prev_hash_run {
-                        let mut diff_result = diff::<K, T>(&prev_keys, &new_keys);
+                        let mut diff_result = diff(&prev_keys, &new_keys);
                         let mut items: Vec<Option<T>> = items.into_iter().map(Some).collect();
                         for added in &mut diff_result.added {
                             added.view = items[added.at].take();
