@@ -317,6 +317,14 @@ impl Renderer {
         }
     }
 
+    pub(crate) fn needs_retry(&self) -> bool {
+        #[cfg(all(not(feature = "vello"), not(feature = "skia")))]
+        if let Renderer::Active(r) = self {
+            return r.atlas_overflowed();
+        }
+        false
+    }
+
     pub(crate) fn debug_info(&self) -> String {
         use crate::Renderer;
 

@@ -794,13 +794,24 @@ impl WindowHandle {
         }
         self.process_update_no_paint();
         self.finish_updates();
-        let previous = self.window_state.capture.replace(CaptureState::default());
-        let image = self.paint().captured();
+        let previous = self.window_state.capture.take();
+        let image = self.paint_captured();
         self.window_state.capture = previous;
         // The capture paint drew to an offscreen target; the window still shows the last frame.
         self.window_state.request_paint = true;
         self.schedule_repaint();
         crate::automation::Screenshot::from_image(&image?.image)
+    }
+
+    fn paint_captured(&mut self) -> Option<peniko::ImageBrush> {
+        loop {
+            self.window_state.capture = Some(CaptureState::default());
+            match self.paint() {
+                FinishedFrame::Captured(image) => return Some(image),
+                FinishedFrame::Dropped if self.paint_state.renderer().needs_retry() => continue,
+                FinishedFrame::Dropped | FinishedFrame::Presented => return None,
+            }
+        }
     }
 
     /// The work this window and its thread did since the previous call.
@@ -1647,7 +1658,7 @@ impl WindowHandle {
         let taffy_duration = self.layout();
         let _box_tree_duration = self.commit_box_tree();
         let post_layout = Instant::now();
-        let window = self.paint().captured();
+        let window = self.paint_captured();
         let end = Instant::now();
         let window_size = self.paint_state.renderer().size() / self.window_state.effective_scale();
 

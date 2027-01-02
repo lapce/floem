@@ -851,6 +851,160 @@ fn clearing_the_glyph_cache_releases_its_font_instances() {
     );
 }
 
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn glyph_that_overflows_a_full_atlas_renders_after_next_begin() {
+    let (device, queue) = setup();
+    let mut vger = Vger::new(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+    );
+
+    let key = |id: u16| GlyphKey {
+        font_blob_id: 0,
+        font_index: 0,
+        glyph_id: id,
+        size_bits: 350.0_f32.to_bits(),
+        subpx: (0, 0),
+        hint: false,
+        embolden_bits: 0,
+        synthetic_bold: false,
+        skew_bits: 0,
+        instance: FontInstance::DEFAULT,
+    };
+    let solid = |side: u32| GlyphImage {
+        data: vec![255_u8; (side * side) as usize].into(),
+        width: side,
+        height: side,
+        left: 0,
+        top: side as i32,
+        colored: false,
+    };
+
+    // Four 350x350 glyphs fill the 2x2 grid of a 1024x1024 atlas (~48% area, below the 70%
+    // threshold), so a fifth 350x350 glyph fails to pack on the next frame.
+    vger.begin(64.0, 64.0, 1.0);
+    let white = vger.color_paint(Color::new(1.0, 1.0, 1.0, 1.0));
+    for id in 0..4 {
+        vger.render_glyph(0.0, 64.0, key(id), || solid(350), white);
+    }
+    assert!(!vger.atlas_overflowed());
+
+    // Second frame: atlas is not cleared by the 70% rule; the 5th glyph overflows.
+    vger.begin(64.0, 64.0, 1.0);
+    let white = vger.color_paint(Color::new(1.0, 1.0, 1.0, 1.0));
+    vger.render_glyph(0.0, 64.0, key(4), || solid(350), white);
+    assert!(
+        vger.atlas_overflowed(),
+        "overflowing the atlas must signal that a retry is needed"
+    );
+
+    // Retry frame: next `begin` clears the atlas, and key(4) must now pack and render pixels.
+    vger.begin(64.0, 64.0, 1.0);
+    let white = vger.color_paint(Color::new(1.0, 1.0, 1.0, 1.0));
+    vger.render_glyph(0.0, 64.0, key(4), || solid(350), white);
+    assert!(!vger.atlas_overflowed());
+    let pixels = render_red(&mut vger, &device, &queue, 64);
+    assert!(
+        pixels.iter().any(|&v| v > 0),
+        "glyph that overflowed the atlas remained missing on the retry frame"
+    );
+}
+
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn single_frame_atlas_overflow_grows_atlas_on_retry() {
+    let (device, queue) = setup();
+    let mut vger = Vger::new(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+    );
+
+    let key = |id: u16| GlyphKey {
+        font_blob_id: 0,
+        font_index: 0,
+        glyph_id: id,
+        size_bits: 350.0_f32.to_bits(),
+        subpx: (0, 0),
+        hint: false,
+        embolden_bits: 0,
+        synthetic_bold: false,
+        skew_bits: 0,
+        instance: FontInstance::DEFAULT,
+    };
+    let solid = |side: u32| GlyphImage {
+        data: vec![255_u8; (side * side) as usize].into(),
+        width: side,
+        height: side,
+        left: 0,
+        top: side as i32,
+        colored: false,
+    };
+
+    // Five 350x350 glyphs in a single frame cannot fit in an empty 1024x1024 atlas.
+    vger.begin(64.0, 64.0, 1.0);
+    let white = vger.color_paint(Color::new(1.0, 1.0, 1.0, 1.0));
+    for id in 0..5 {
+        vger.render_glyph(0.0, 64.0, key(id), || solid(350), white);
+    }
+    assert!(vger.atlas_overflowed());
+    assert_eq!(vger.glyph_cache.size, 1024);
+
+    // Retry frame grows the atlas so all five glyphs fit and render.
+    vger.begin(64.0, 64.0, 1.0);
+    assert_eq!(vger.glyph_cache.size, 2048);
+    let white = vger.color_paint(Color::new(1.0, 1.0, 1.0, 1.0));
+    for id in 0..4 {
+        vger.render_glyph(-400.0, -400.0, key(id), || solid(350), white);
+    }
+    vger.render_glyph(0.0, 64.0, key(4), || solid(350), white);
+    assert!(!vger.atlas_overflowed());
+    let pixels = render_red(&mut vger, &device, &queue, 64);
+    assert!(
+        pixels.iter().any(|&v| v > 0),
+        "fifth glyph must render after the atlas grows"
+    );
+}
+
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn empty_glyph_does_not_flag_atlas_overflow() {
+    let (device, queue) = setup();
+    let mut vger = Vger::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
+
+    vger.begin(64.0, 64.0, 1.0);
+    let white = vger.color_paint(Color::new(1.0, 1.0, 1.0, 1.0));
+    let key = GlyphKey {
+        font_blob_id: 0,
+        font_index: 0,
+        glyph_id: 1,
+        size_bits: 16.0_f32.to_bits(),
+        subpx: (0, 0),
+        hint: false,
+        embolden_bits: 0,
+        synthetic_bold: false,
+        skew_bits: 0,
+        instance: FontInstance::DEFAULT,
+    };
+    vger.render_glyph(
+        0.0,
+        16.0,
+        key,
+        || GlyphImage {
+            data: vec![].into(),
+            width: 0,
+            height: 0,
+            left: 0,
+            top: 0,
+            colored: false,
+        },
+        white,
+    );
+    assert!(!vger.atlas_overflowed());
+}
+
 const EDGE_SIZE: u32 = 64;
 
 /// How much of each pixel `draw` covers, from 0 to 1, by row.
