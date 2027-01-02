@@ -114,6 +114,12 @@ impl SimulatedKeyboard {
         }
     }
 
+    /// Keeps `held` in sync when modifiers change outside [`Self::events`], such as from real
+    /// platform events or non-layout synthetic inputs.
+    pub(crate) fn sync_modifiers(&self, modifiers: Modifiers) {
+        self.held.set(modifiers);
+    }
+
     /// The window events `keyboard` gives for `code` going down or up with `modifiers` held,
     /// starting with the modifier change when they differ from those held.
     pub(crate) fn events(

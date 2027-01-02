@@ -589,10 +589,18 @@ fn answer(request: Request, windows: &mut dyn AutomationWindows) {
                     code,
                     modifiers,
                     keyboard,
-                } => [KeyState::Down, KeyState::Up]
-                    .into_iter()
-                    .flat_map(|state| window.simulated_key_events(keyboard, code, modifiers, state))
-                    .collect(),
+                } => {
+                    let mut events: Vec<_> = [KeyState::Down, KeyState::Up]
+                        .into_iter()
+                        .flat_map(|state| {
+                            window.simulated_key_events(keyboard, code, modifiers, state)
+                        })
+                        .collect();
+                    if !modifiers.is_empty() {
+                        events.push(modifiers_changed(Modifiers::empty()));
+                    }
+                    events
+                }
                 SyntheticInput::Click {
                     point,
                     button,
