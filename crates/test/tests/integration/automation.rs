@@ -626,6 +626,118 @@ fn a_physical_key_reaches_a_view_alike_through_the_harness_and_automation() {
 
 #[test]
 #[serial]
+fn physical_key_releases_modifiers_and_stays_in_sync_with_other_inputs() {
+    use floem::keyboard_layout::{Keyboard, KeyboardLayout, KeyboardOs};
+    let mac_us = Keyboard::new(KeyboardLayout::Us, KeyboardOs::MacOs);
+    let cmd_alt = Modifiers::META | Modifiers::ALT;
+
+    let root = TestRoot::new();
+    let seen: Rc<RefCell<Vec<(Key, Code, Modifiers)>>> = Rc::default();
+    let log = seen.clone();
+    let view = Empty::new()
+        .style(|s| s.size_full().focusable())
+        .on_event_stop(listener::KeyDown, move |_, e| {
+            log.borrow_mut().push((e.key.clone(), e.code, e.modifiers));
+        });
+    let view_id = view.id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+    view_id.request_focus();
+    harness.rebuild();
+
+    let id = harness.window_id();
+    drive(&mut harness, move |h| {
+        // 1. PhysicalKey with Cmd+Option+R.
+        block_on(h.input(
+            id,
+            SyntheticInput::PhysicalKey {
+                code: Code::KeyR,
+                modifiers: cmd_alt,
+                keyboard: mac_us,
+            },
+        ))
+        .expect("first physical key");
+
+        // 2. Plain Key without modifiers must not inherit stuck Cmd+Option.
+        block_on(h.input(
+            id,
+            SyntheticInput::Key {
+                key: Key::Character("a".into()),
+                code: Code::KeyA,
+                modifiers: Modifiers::empty(),
+            },
+        ))
+        .expect("plain key");
+
+        // 3. Click with a modifier resets modifiers to empty on release.
+        block_on(h.input(
+            id,
+            SyntheticInput::Click {
+                point: Point::new(10.0, 10.0),
+                button: SyntheticButton::Primary,
+                modifiers: Modifiers::SHIFT,
+            },
+        ))
+        .expect("shift click");
+
+        // 4. PhysicalKey with Cmd+Option+R again must still carry Cmd+Option (not plain "r").
+        block_on(h.input(
+            id,
+            SyntheticInput::PhysicalKey {
+                code: Code::KeyR,
+                modifiers: cmd_alt,
+                keyboard: mac_us,
+            },
+        ))
+        .expect("second physical key");
+    });
+
+    assert_eq!(
+        seen.take(),
+        vec![
+            (Key::Character("r".into()), Code::KeyR, cmd_alt),
+            (Key::Character("a".into()), Code::KeyA, Modifiers::empty()),
+            (Key::Character("r".into()), Code::KeyR, cmd_alt),
+        ]
+    );
+}
+
+#[test]
+#[serial]
+fn headless_physical_key_stays_in_sync_after_key_press_resets_modifiers() {
+    use floem::keyboard_layout::{Keyboard, KeyboardLayout, KeyboardOs};
+    let mac_us = Keyboard::new(KeyboardLayout::Us, KeyboardOs::MacOs);
+    let cmd_alt = Modifiers::META | Modifiers::ALT;
+
+    let root = TestRoot::new();
+    let seen: Rc<RefCell<Vec<(Key, Code, Modifiers)>>> = Rc::default();
+    let log = seen.clone();
+    let view = Empty::new()
+        .style(|s| s.size_full().focusable())
+        .on_event_stop(listener::KeyDown, move |_, e| {
+            log.borrow_mut().push((e.key.clone(), e.code, e.modifiers));
+        });
+    let view_id = view.id();
+    let mut harness = HeadlessHarness::new_with_size(root, view, 200.0, 200.0);
+    view_id.request_focus();
+    harness.rebuild();
+
+    harness.set_keyboard(mac_us);
+    harness.physical_key_press(Code::KeyR, cmd_alt);
+    harness.key_press(Key::Character("a".into()), Code::KeyA, Modifiers::empty());
+    harness.physical_key_press(Code::KeyR, cmd_alt);
+
+    assert_eq!(
+        seen.take(),
+        vec![
+            (Key::Character("r".into()), Code::KeyR, cmd_alt),
+            (Key::Character("a".into()), Code::KeyA, Modifiers::empty()),
+            (Key::Character("r".into()), Code::KeyR, cmd_alt),
+        ]
+    );
+}
+
+#[test]
+#[serial]
 fn a_text_input_gets_the_character_a_dead_key_composes_on_every_os() {
     use floem::keyboard_layout::{Keyboard, KeyboardLayout, KeyboardOs};
     for os in KeyboardOs::ALL {

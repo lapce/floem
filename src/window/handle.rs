@@ -2597,6 +2597,7 @@ impl WindowHandle {
             modifiers.set(Modifiers::ALT_GRAPH, true);
         }
         self.modifiers = modifiers;
+        self.simulated_keyboard.sync_modifiers(modifiers);
     }
 
     /// Removes the views queued for removal in this window, until none are queued.
