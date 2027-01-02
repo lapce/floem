@@ -145,6 +145,12 @@ impl VgerRenderer {
     pub fn size(&self) -> Size {
         Size::new(self.config.width as f64, self.config.height as f64)
     }
+
+    /// Whether the active atlas overflowed during the last frame and another pass can clear or
+    /// grow it.
+    pub fn atlas_overflowed(&self) -> bool {
+        self.vger.atlas_overflowed()
+    }
 }
 
 /// How the system puts a window's surface over what is behind it. What is drawn is premultiplied.
@@ -382,6 +388,9 @@ impl Renderer for VgerRenderer {
     }
 
     fn finish(&mut self, pre_present: impl FnOnce()) -> FinishedFrame {
+        if self.vger.atlas_overflowed() {
+            return FinishedFrame::Dropped;
+        }
         if self.capture {
             let image = self.render_image();
             image.map_or(FinishedFrame::Dropped, FinishedFrame::Captured)

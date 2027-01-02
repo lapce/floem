@@ -355,6 +355,12 @@ impl Vger {
         });
     }
 
+    /// Whether a glyph, image, or SVG failed to fit in an atlas during the current frame and
+    /// redrawing after the next [`begin`](Self::begin) can clear or grow the atlas to fit it.
+    pub fn atlas_overflowed(&self) -> bool {
+        self.glyph_cache.atlas_overflowed()
+    }
+
     /// Saves rendering state (transform and scissor rect).
     pub fn save(&mut self) {
         self.tx_stack.push(*self.tx_stack.last().unwrap());

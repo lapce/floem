@@ -96,28 +96,52 @@ impl FontInstances {
     }
 }
 
+const INITIAL_ATLAS_SIZE: u32 = 1024;
+const MAX_ATLAS_SIZE: u32 = 4096;
+
 pub struct GlyphCache {
     pub size: u32,
+    max_size: u32,
     pub mask_atlas: Atlas,
     pub color_atlas: Atlas,
     glyph_infos: HashMap<GlyphKey, AtlasInfo>,
     instances: FontInstances,
     svg_infos: HashMap<Vec<u8>, HashMap<(u32, u32), AtlasInfo>>,
     img_infos: HashMap<Vec<u8>, AtlasInfo>,
+    overflowed: bool,
+    started_empty: bool,
 }
 
 impl GlyphCache {
     pub fn new(device: &wgpu::Device) -> Self {
-        let size = 1024;
+        let size = INITIAL_ATLAS_SIZE;
+        let max_size = device
+            .limits()
+            .max_texture_dimension_2d
+            .min(MAX_ATLAS_SIZE)
+            .max(size);
         Self {
             size,
+            max_size,
             mask_atlas: Atlas::new(device, AtlasContent::Mask, size, size),
             color_atlas: Atlas::new(device, AtlasContent::Color, size, size),
             glyph_infos: HashMap::new(),
             instances: FontInstances::default(),
             img_infos: HashMap::new(),
             svg_infos: HashMap::new(),
+            overflowed: false,
+            started_empty: true,
         }
+    }
+
+    /// Whether a non-empty entry failed to fit in an atlas during the current frame and clearing
+    /// or growing the atlas on the next [`check_usage`](Self::check_usage) can recover.
+    pub fn atlas_overflowed(&self) -> bool {
+        self.overflowed && (!self.started_empty || self.size < self.max_size)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.glyph_infos.is_empty() && self.img_infos.is_empty() && self.svg_infos.is_empty()
     }
 
     pub fn get_image_mask(&mut self, hash: &[u8], image_fn: impl FnOnce() -> Image) -> AtlasInfo {
@@ -126,6 +150,17 @@ impl GlyphCache {
         }
 
         let image = image_fn();
+        if image.width == 0 || image.height == 0 {
+            let info = AtlasInfo {
+                rect: None,
+                left: 0,
+                top: 0,
+                colored: true,
+            };
+            self.img_infos.insert(hash.to_vec(), info);
+            return info;
+        }
+
         let rect = self
             .color_atlas
             .add_region(image.data.data(), image.width, image.height);
@@ -135,7 +170,11 @@ impl GlyphCache {
             top: 0,
             colored: true,
         };
-        self.img_infos.insert(hash.to_vec(), info);
+        if rect.is_some() {
+            self.img_infos.insert(hash.to_vec(), info);
+        } else {
+            self.overflowed = true;
+        }
 
         info
     }
@@ -147,15 +186,26 @@ impl GlyphCache {
         height: u32,
         image: impl FnOnce() -> Vec<u8>,
     ) -> AtlasInfo {
-        if !self.svg_infos.contains_key(hash) {
-            self.svg_infos.insert(hash.to_vec(), HashMap::new());
+        if let Some(info) = self
+            .svg_infos
+            .get(hash)
+            .and_then(|svg_infos| svg_infos.get(&(width, height)))
+        {
+            return *info;
         }
 
-        {
-            let svg_infos = self.svg_infos.get(hash).unwrap();
-            if let Some(info) = svg_infos.get(&(width, height)) {
-                return *info;
-            }
+        if width == 0 || height == 0 {
+            let info = AtlasInfo {
+                rect: None,
+                left: 0,
+                top: 0,
+                colored: true,
+            };
+            self.svg_infos
+                .entry(hash.to_vec())
+                .or_default()
+                .insert((width, height), info);
+            return info;
         }
 
         let data = image();
@@ -167,8 +217,14 @@ impl GlyphCache {
             colored: true,
         };
 
-        let svg_infos = self.svg_infos.get_mut(hash).unwrap();
-        svg_infos.insert((width, height), info);
+        if rect.is_some() {
+            self.svg_infos
+                .entry(hash.to_vec())
+                .or_default()
+                .insert((width, height), info);
+        } else {
+            self.overflowed = true;
+        }
 
         info
     }
@@ -190,6 +246,17 @@ impl GlyphCache {
         }
 
         let image = image();
+        if image.width == 0 || image.height == 0 {
+            let info = AtlasInfo {
+                rect: None,
+                left: image.left,
+                top: image.top,
+                colored: image.colored,
+            };
+            self.glyph_infos.insert(key, info);
+            return info;
+        }
+
         let rect = if image.colored {
             self.color_atlas
                 .add_region(image.data.data(), image.width, image.height)
@@ -203,7 +270,11 @@ impl GlyphCache {
             top: image.top,
             colored: image.colored,
         };
-        self.glyph_infos.insert(key, info);
+        if rect.is_some() {
+            self.glyph_infos.insert(key, info);
+        } else {
+            self.overflowed = true;
+        }
         info
     }
 
@@ -213,20 +284,33 @@ impl GlyphCache {
     }
 
     pub fn check_usage(&mut self, device: &wgpu::Device) -> bool {
-        let max_seen = (self.mask_atlas.max_seen as f32 * 2.0)
-            .max(self.color_atlas.max_seen as f32 * 2.0) as u32;
-        if max_seen > self.size {
-            self.size = max_seen;
+        let max_seen = ((self.mask_atlas.max_seen as f32 * 2.0)
+            .max(self.color_atlas.max_seen as f32 * 2.0) as u32)
+            .min(self.max_size);
+        let overflowed = std::mem::take(&mut self.overflowed);
+
+        let resized = if max_seen > self.size
+            || (overflowed && self.started_empty && self.size < self.max_size)
+        {
+            let grown = if overflowed && self.started_empty {
+                self.size.saturating_mul(2)
+            } else {
+                self.size
+            };
+            self.size = max_seen.max(grown).min(self.max_size);
             self.mask_atlas.resize(device, self.size, self.size);
             self.color_atlas.resize(device, self.size, self.size);
             self.clear();
             true
-        } else if self.mask_atlas.usage() > 0.7 || self.color_atlas.usage() > 0.7 {
+        } else if overflowed || self.mask_atlas.usage() > 0.7 || self.color_atlas.usage() > 0.7 {
             self.clear();
             false
         } else {
             false
-        }
+        };
+
+        self.started_empty = self.is_empty();
+        resized
     }
 
     pub fn clear(&mut self) {
@@ -236,6 +320,8 @@ impl GlyphCache {
         self.instances.clear();
         self.svg_infos.clear();
         self.img_infos.clear();
+        self.overflowed = false;
+        self.started_empty = true;
     }
 }
 
