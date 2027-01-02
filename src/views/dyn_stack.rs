@@ -4,7 +4,7 @@ use std::{
 };
 
 use floem_reactive::{Effect, Scope};
-use rustc_hash::FxHasher;
+use rustc_hash::{FxHashMap, FxHasher};
 use smallvec::SmallVec;
 
 use crate::{
@@ -15,6 +15,31 @@ use crate::{
 };
 
 pub(crate) type FxIndexSet<T> = indexmap::IndexSet<T, BuildHasherDefault<FxHasher>>;
+
+/// Keys for `items` in order, numbering repeated keys by occurrence so the set has one entry per
+/// item and every index in [`diff`] matches `items`.
+pub(crate) fn unique_keys<T, K: Eq + Hash>(
+    items: &[T],
+    key_fn: impl Fn(&T) -> K,
+) -> FxIndexSet<(K, usize)> {
+    let mut keys = FxIndexSet::with_capacity_and_hasher(items.len(), Default::default());
+    let mut duplicate_counts: FxHashMap<K, usize> = FxHashMap::default();
+    for item in items {
+        let key = key_fn(item);
+        if let Some(next) = duplicate_counts.get_mut(&key) {
+            let occurrence = *next;
+            *next += 1;
+            keys.insert((key, occurrence));
+        } else if !keys.insert((key, 0)) {
+            duplicate_counts.insert(key_fn(item), 2);
+            let mut occurrence = 1;
+            while !keys.insert((key_fn(item), occurrence)) {
+                occurrence += 1;
+            }
+        }
+    }
+    keys
+}
 
 type ViewFn<T> = Box<dyn Fn(T) -> (Box<dyn View>, Scope)>;
 
@@ -98,7 +123,7 @@ where
     Effect::new(move |prev_hash_run| {
         let items = each_fn();
         let items = items.into_iter().collect::<Vec<_>>();
-        let hashed_items = items.iter().map(&key_fn).collect::<FxIndexSet<_>>();
+        let hashed_items = unique_keys(&items, &key_fn);
         let diff = if let Some(HashRun(prev_hash_run)) = prev_hash_run {
             let mut cmds = diff(&prev_hash_run, &hashed_items);
             let mut items = items
@@ -111,7 +136,7 @@ where
             cmds
         } else {
             let mut diff = Diff::default();
-            for (i, item) in each_fn().into_iter().enumerate() {
+            for (i, item) in items.into_iter().enumerate() {
                 diff.added.push(DiffOpAdd {
                     at: i,
                     view: Some(item),
@@ -876,6 +901,84 @@ mod tests {
                 removed,
                 "{step}: each removed row is still taken out of the stack on its own"
             );
+        }
+    }
+
+    #[test]
+    fn repeated_keys_in_keyed_children_dyn_stack_and_tab_update_without_dropping_rows() {
+        type List =
+            fn(RwSignal<Vec<&'static str>>, Rc<RefCell<HashMap<ViewId, &'static str>>>) -> AnyView;
+        let lists: [(&str, List); 3] = [
+            ("keyed_children", |items, labels| {
+                Stack::new()
+                    .keyed_children(
+                        move || items.get(),
+                        |line| *line,
+                        move |line| {
+                            let row = Empty::new().style(|s| s.size(10.0, 10.0));
+                            labels.borrow_mut().insert(row.id(), line);
+                            row
+                        },
+                    )
+                    .into_any()
+            }),
+            ("dyn_stack", |items, labels| {
+                dyn_stack(
+                    move || items.get(),
+                    |line| *line,
+                    move |line| {
+                        let row = Empty::new().style(|s| s.size(10.0, 10.0));
+                        labels.borrow_mut().insert(row.id(), line);
+                        row
+                    },
+                )
+                .into_any()
+            }),
+            ("Tab", |items, labels| {
+                Tab::new(
+                    || Some(0),
+                    move || items.get(),
+                    |line| *line,
+                    move |line| {
+                        let row = Empty::new().style(|s| s.size(10.0, 10.0));
+                        labels.borrow_mut().insert(row.id(), line);
+                        row
+                    },
+                )
+                .into_any()
+            }),
+        ];
+
+        for (name, build) in lists {
+            let root = TestRoot::new();
+            let items = RwSignal::new(vec!["a", "a", "b", "c", "d"]);
+            let labels: Rc<RefCell<HashMap<ViewId, &'static str>>> = Rc::default();
+            let list = build(items, labels.clone());
+            let id = list.view_id();
+            let mut harness = HeadlessHarness::new_with_size(root, list, 100.0, 100.0);
+            harness.rebuild();
+
+            let current = || {
+                let map = labels.borrow();
+                id.children()
+                    .into_iter()
+                    .map(|child| map[&child])
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(current(), vec!["a", "a", "b", "c", "d"], "{name} initial");
+
+            for next in [
+                vec!["a", "a", "b", "c", "d", "e"],
+                vec!["a", "b", "c"],
+                vec!["a", "a", "a"],
+                vec!["d", "a", "d", "a"],
+                vec![],
+                vec!["a", "a"],
+            ] {
+                items.set(next.clone());
+                harness.rebuild();
+                assert_eq!(current(), next, "{name} updated to {next:?}");
+            }
         }
     }
 }

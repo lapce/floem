@@ -10,7 +10,7 @@ use crate::{
     view::{IntoValue, IntoView, View, ViewId},
 };
 
-use super::{Diff, DiffOpAdd, FxIndexSet, HashRun, apply_diff, diff};
+use super::{Diff, DiffOpAdd, HashRun, apply_diff, diff, unique_keys};
 
 type ViewFn<T> = Box<dyn Fn(T) -> (Box<dyn View>, Scope)>;
 
@@ -185,7 +185,7 @@ impl<T: 'static> Tab<T> {
         Effect::new(move |prev_hash_run| {
             let items = each_fn();
             let items = items.into_iter().collect::<Vec<_>>();
-            let hashed_items = items.iter().map(&key_fn).collect::<FxIndexSet<_>>();
+            let hashed_items = unique_keys(&items, &key_fn);
             let diff = if let Some(HashRun(prev_hash_run)) = prev_hash_run {
                 let mut cmds = diff(&prev_hash_run, &hashed_items);
                 let mut items = items
@@ -198,7 +198,7 @@ impl<T: 'static> Tab<T> {
                 cmds
             } else {
                 let mut diff = Diff::default();
-                for (i, item) in each_fn().into_iter().enumerate() {
+                for (i, item) in items.into_iter().enumerate() {
                     diff.added.push(DiffOpAdd {
                         at: i,
                         view: Some(item),
